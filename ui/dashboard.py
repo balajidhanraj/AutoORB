@@ -273,6 +273,17 @@ def create_app(orchestrator: Any) -> FastAPI:
     def api_status() -> JSONResponse:
         return JSONResponse(content=orchestrator.get_status_snapshot())
 
+    @app.post("/api/dashboard/refresh")
+    def api_dashboard_refresh() -> JSONResponse:
+        snap = orchestrator.refresh_dashboard_snapshot()
+        return JSONResponse(
+            content={
+                "ok": True,
+                "message": "Dashboard refreshed",
+                "snapshot": snap,
+            }
+        )
+
     @app.get("/api/logs")
     def api_logs(limit: int = 150) -> JSONResponse:
         from utils.logger import get_recent_logs
@@ -874,6 +885,7 @@ def create_app(orchestrator: Any) -> FastAPI:
     app.state.handlers = {
         "index": index,
         "api_status": api_status,
+        "api_dashboard_refresh": api_dashboard_refresh,
         "api_kill_switch": api_kill_switch,
         "api_oauth_login": api_oauth_login,
         "api_toggle_mode": api_toggle_mode,

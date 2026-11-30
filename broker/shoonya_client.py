@@ -24,6 +24,36 @@ except ImportError:
     _UpstreamNorenApi = None
 
 
+def is_sane_option_ltp(
+    ltp: Optional[float],
+    strike: int,
+    option_type: str,
+    spot_price: Optional[float] = None,
+) -> bool:
+    """Validate an option LTP so underlying index spot/futures quotes never leak into option legs."""
+    try:
+        val = float(ltp)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if not (val > 0.0) or val != val:
+        return False
+    if spot_price is not None:
+        try:
+            sp = float(spot_price)
+        except (TypeError, ValueError):
+            sp = 0.0
+        if sp > 0.0:
+            opt = str(option_type or "").strip().upper()
+            intrinsic = max(0.0, sp - float(strike)) if opt == "CE" else max(0.0, float(strike) - sp)
+            if val >= sp * 0.50:
+                return False
+            if abs(val - sp) <= sp * 0.05:
+                return False
+            if val > intrinsic + max(1500.0, sp * 0.25):
+                return False
+    return True
+
+
 class CompatibleNorenApi:
     """Lightweight REST + WebSocket compatible Shoonya OAuth API client fallback."""
 
@@ -48,6 +78,7 @@ class CompatibleNorenApi:
         self.username: str = user_id.strip().upper()
         self.account_id: str = user_id.strip().upper()
         self._session = requests.Session()
+        self._http_lock = threading.RLock()
         self._ws_app: Optional[websocket.WebSocketApp] = None
         self._ws_thread: Optional[threading.Thread] = None
         self._ws_connected = False
@@ -158,86 +189,91 @@ class CompatibleNorenApi:
         _retry: bool = True,
         _allow_jkey_fallback: bool = True,
     ) -> Any:
-        use_bearer = bool(getattr(self, "_use_bearer", False) and getattr(self, "access_token", ""))
-        token_to_send = getattr(self, "susertoken", "") or getattr(self, "access_token", "")
-        if use_bearer:
-            data = f"jData={json.dumps(body)}"
-        elif token_to_send:
-            data = f"jData={json.dumps(body)}&jKey={token_to_send}"
-        else:
-            data = f"jData={json.dumps(body)}"
+        res: Any = None
         try:
-            resp = self._session.post(f"{self.host}{endpoint}", data=data, timeout=15)
+            with self._http_lock:
+                use_bearer = bool(getattr(self, "_use_bearer", False) and getattr(self, "access_token", ""))
+                token_to_send = getattr(self, "susertoken", "") or getattr(self, "access_token", "")
+                if use_bearer:
+                    data = f"jData={json.dumps(body)}"
+                elif token_to_send:
+                    data = f"jData={json.dumps(body)}&jKey={token_to_send}"
+                else:
+                    data = f"jData={json.dumps(body)}"
 
-            # Parse JSON before status checks so empty/holiday book responses ("no data")
-            # never trigger false 401 re-authentication loops.
-            res: Any = None
-            try:
-                res = resp.json()
-            except ValueError:
-                res = None
+                resp = self._session.post(f"{self.host}{endpoint}", data=data, timeout=15)
 
-            if endpoint in ("PositionBook", "OrderBook", "TradeBook"):
-                if isinstance(res, dict) and res.get("stat") == "Not_Ok":
-                    if "no data" in str(res.get("emsg") or "").lower():
+                # Parse JSON before status checks so empty/holiday book responses ("no data")
+                # never trigger false 401 re-authentication loops.
+                try:
+                    res = resp.json()
+                except ValueError:
+                    res = None
+
+                if endpoint in ("PositionBook", "OrderBook", "TradeBook"):
+                    if isinstance(res, dict) and res.get("stat") == "Not_Ok":
+                        if "no data" in str(res.get("emsg") or "").lower():
+                            return []
+                    if res is None and resp.status_code == 404:
+                        logger.debug("Shoonya %s returned HTTP 404 without JSON; treating as empty book []", endpoint)
                         return []
-                if res is None and resp.status_code == 404:
-                    logger.debug("Shoonya %s returned HTTP 404 without JSON; treating as empty book []", endpoint)
-                    return []
 
-            if resp.status_code == 401:
-                raw_txt = getattr(resp, "text", "")
-                resp_snippet = raw_txt.strip()[:140] if isinstance(raw_txt, str) else ""
-                if _allow_jkey_fallback and use_bearer:
-                    alt_tok = (
-                        getattr(self, "_quick_susertoken", "")
-                        or getattr(self, "susertoken", "")
-                        or getattr(self, "access_token", "")
-                    )
-                    if alt_tok:
-                        logger.warning(
-                            "Shoonya API returned 401 on %s (Bearer, body=%s); trying jKey session fallback...",
-                            endpoint,
-                            resp_snippet or "<empty>",
+                if resp.status_code == 401:
+                    raw_txt = getattr(resp, "text", "")
+                    resp_snippet = raw_txt.strip()[:140] if isinstance(raw_txt, str) else ""
+                    if _allow_jkey_fallback and use_bearer:
+                        alt_tok = (
+                            getattr(self, "_quick_susertoken", "")
+                            or getattr(self, "susertoken", "")
+                            or getattr(self, "access_token", "")
                         )
-                        orig_auth = self._session.headers.pop("Authorization", None)
-                        try:
-                            fb_resp = self._session.post(
-                                f"{self.host}{endpoint}",
-                                data=f"jData={json.dumps(body)}&jKey={alt_tok}",
-                                timeout=15,
+                        if alt_tok:
+                            logger.warning(
+                                "Shoonya API returned 401 on %s (Bearer, body=%s); trying jKey session fallback...",
+                                endpoint,
+                                resp_snippet or "<empty>",
                             )
-                        except Exception:
-                            if orig_auth:
-                                self._session.headers["Authorization"] = orig_auth
-                            raise
-                        fb_res: Any = None
-                        try:
-                            fb_res = fb_resp.json()
-                        except ValueError:
-                            fb_res = None
-                        if endpoint in ("PositionBook", "OrderBook", "TradeBook") and isinstance(fb_res, dict):
-                            if fb_res.get("stat") == "Not_Ok" and "no data" in str(fb_res.get("emsg") or "").lower():
+                            orig_auth = self._session.headers.pop("Authorization", None)
+                            try:
+                                fb_resp = self._session.post(
+                                    f"{self.host}{endpoint}",
+                                    data=f"jData={json.dumps(body)}&jKey={alt_tok}",
+                                    timeout=15,
+                                )
+                            except Exception:
+                                if orig_auth:
+                                    self._session.headers["Authorization"] = orig_auth
+                                raise
+                            fb_res: Any = None
+                            try:
+                                fb_res = fb_resp.json()
+                            except ValueError:
+                                fb_res = None
+                            if endpoint in ("PositionBook", "OrderBook", "TradeBook") and isinstance(fb_res, dict):
+                                if fb_res.get("stat") == "Not_Ok" and "no data" in str(fb_res.get("emsg") or "").lower():
+                                    self._use_bearer = False
+                                    self.access_token = ""
+                                    self.susertoken = alt_tok
+                                    return []
+                            if fb_resp.status_code != 401:
                                 self._use_bearer = False
                                 self.access_token = ""
                                 self.susertoken = alt_tok
-                                return []
-                        if fb_resp.status_code != 401:
-                            self._use_bearer = False
-                            self.access_token = ""
-                            self.susertoken = alt_tok
-                            resp = fb_resp
-                            res = fb_res
-                        elif orig_auth:
-                            self._session.headers["Authorization"] = orig_auth
-                if resp.status_code == 401 and _retry and self._reauth_callback:
-                    logger.warning(
-                        "Shoonya API returned 401 on %s (body=%s); attempting automatic re-auth...",
-                        endpoint,
-                        resp_snippet or "<empty>",
-                    )
-                    if self._reauth_callback():
-                        return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
+                                resp = fb_resp
+                                res = fb_res
+                            elif orig_auth:
+                                self._session.headers["Authorization"] = orig_auth
+                else:
+                    resp_snippet = ""
+
+            if resp.status_code == 401 and _retry and self._reauth_callback:
+                logger.warning(
+                    "Shoonya API returned 401 on %s (body=%s); attempting automatic re-auth...",
+                    endpoint,
+                    resp_snippet or "<empty>",
+                )
+                if self._reauth_callback():
+                    return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
 
             if res is None:
                 if resp.status_code == 404 and endpoint in ("PositionBook", "OrderBook", "TradeBook", "Holdings"):
@@ -671,9 +707,37 @@ class ShoonyaClient:
     def searchscrip(self, exchange: str, searchtext: str) -> Dict[str, Any]:
         return self.api.searchscrip(exchange=exchange, searchtext=searchtext)
 
-    def get_quotes(self, exchange: str, token: str) -> Dict[str, Any]:
-        if hasattr(self.api, "get_quotes"):
-            return self.api.get_quotes(exchange=exchange, token=token)
+    def get_quotes(self, exchange: str, token: str, expected_tsym: str = "") -> Dict[str, Any]:
+        """Fetch quotes and validate response identity against requested exchange, token, and symbol."""
+        if not hasattr(self.api, "get_quotes"):
+            return {}
+        req_exch = str(exchange or "").strip().upper()
+        req_tok = str(token or "").strip()
+        req_tsym = str(expected_tsym or "").strip().upper()
+        for attempt in range(1, 3):
+            resp = self.api.get_quotes(exchange=exchange, token=token)
+            if not isinstance(resp, dict) or not resp:
+                return {}
+            resp_tok = str(resp.get("token") or "").strip()
+            resp_exch = str(resp.get("exch") or "").strip().upper()
+            resp_tsym = str(resp.get("tsym") or "").strip().upper()
+            mismatch = (
+                (bool(resp_tok) and resp_tok != req_tok)
+                or (bool(resp_exch) and resp_exch != req_exch)
+                or (bool(req_tsym) and bool(resp_tsym) and resp_tsym != req_tsym)
+            )
+            if not mismatch:
+                return resp
+            logger.warning(
+                "Shoonya GetQuotes identity mismatch (attempt %d/2): requested %s|%s (%s), got %s|%s (%s)",
+                attempt,
+                req_exch,
+                req_tok,
+                req_tsym or "--",
+                resp_exch or "--",
+                resp_tok or "--",
+                resp_tsym or "--",
+            )
         return {}
 
     def get_time_price_series(

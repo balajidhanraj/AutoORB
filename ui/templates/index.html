@@ -192,6 +192,10 @@
 
           <!-- Header Actions -->
           <div class="flex items-center gap-1">
+            <button id="btn-hdr-refresh" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="Refresh Dashboard Quotes &amp; Positions">
+              <span class="material-symbols-outlined text-[15px] text-profit">refresh</span>
+              <span class="hidden xl:inline font-label-caps tracking-wide">REFRESH</span>
+            </button>
             <button id="btn-hdr-manual" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="Manual Broker Order">
               <span class="material-symbols-outlined text-[15px] text-profit">bolt</span>
               <span class="hidden xl:inline font-label-caps tracking-wide">ONE-CLICK</span>
@@ -2486,7 +2490,25 @@
         renderAll();
         A.showToast(r.message);
       });
-      document.getElementById('btn-rad-refresh').addEventListener('click', pollStatus);
+      async function handleDesktopRefresh(btnEl) {
+        const icon = btnEl ? btnEl.querySelector('.material-symbols-outlined') : null;
+        if (icon) icon.classList.add('animate-spin');
+        try {
+          const r = await A.api.refreshDashboard();
+          if (r && r.snapshot) snap = r.snapshot;
+        } catch (_e) {
+          try { snap = await A.api.getStatus(); } catch (__e) {}
+        } finally {
+          if (icon) icon.classList.remove('animate-spin');
+        }
+        if (snap && snap.logs && snap.logs.length) logLines = snap.logs;
+        renderAll();
+        if (activeTab === 'logs') await refreshLogs();
+        else if (activeTab === 'analytics') await loadBacktest();
+        A.showToast('Dashboard refreshed');
+      }
+      document.getElementById('btn-hdr-refresh').addEventListener('click', (e) => handleDesktopRefresh(e.currentTarget));
+      document.getElementById('btn-rad-refresh').addEventListener('click', (e) => handleDesktopRefresh(e.currentTarget));
       document.getElementById('btn-sync-broker').addEventListener('click', async () => {
         const r = await A.api.refreshBroker();
         snap = r.snapshot || snap;

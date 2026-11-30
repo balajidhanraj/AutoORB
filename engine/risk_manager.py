@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from broker.instrument_mapper import InstrumentContract, InstrumentMapper
-from broker.shoonya_client import ShoonyaClient
+from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import INDEX_SPECS, IST, AppSettings, IndexSpec
 from engine.strategy_orb import ORBSignal
 from utils.logger import get_logger
@@ -458,16 +458,57 @@ class RiskManager:
             self.client.register_symbol_token(contract.tradingsymbol, contract.exchange, contract.token)
             self.client.subscribe([token_key])
 
-            ltp = option_ltp if option_ltp is not None else self.client.get_ltp(token_key)
+            if option_ltp is not None:
+                if is_sane_option_ltp(option_ltp, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                    ltp = float(option_ltp)
+                else:
+                    logger.warning(
+                        "Rejected suspect explicit option_ltp for %s: %.2f vs spot %.2f",
+                        contract.tradingsymbol,
+                        float(option_ltp),
+                        signal.spot_close,
+                    )
+                    ltp = None
+            else:
+                cached = self.client.get_ltp(token_key)
+                if cached is not None and cached > 0:
+                    if is_sane_option_ltp(cached, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                        ltp = float(cached)
+                    else:
+                        logger.warning(
+                            "Dropped suspect cached option LTP for %s: %.2f vs spot %.2f",
+                            contract.tradingsymbol,
+                            float(cached),
+                            signal.spot_close,
+                        )
+                        if hasattr(self.client, "ltp_cache") and isinstance(self.client.ltp_cache, dict):
+                            self.client.ltp_cache.pop(token_key, None)
+                        ltp = None
+                else:
+                    ltp = None
+
             if ltp is None or ltp <= 0:
                 try:
-                    quote = self.client.get_quotes(contract.exchange, contract.token)
+                    quote = self.client.get_quotes(
+                        contract.exchange,
+                        contract.token,
+                        expected_tsym=contract.tradingsymbol,
+                    )
                     if isinstance(quote, dict):
                         raw_lp = quote.get("lp") or quote.get("sp1") or quote.get("bp1") or quote.get("c")
                         if raw_lp is not None and float(raw_lp) > 0:
-                            ltp = float(raw_lp)
-                            self.client.update_ltp(token_key, ltp)
-                            logger.info("Fetched live REST quote for %s: %.2f", contract.tradingsymbol, ltp)
+                            cand_lp = float(raw_lp)
+                            if is_sane_option_ltp(cand_lp, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                                ltp = cand_lp
+                                self.client.update_ltp(token_key, ltp)
+                                logger.info("Fetched live REST quote for %s: %.2f", contract.tradingsymbol, ltp)
+                            else:
+                                logger.warning(
+                                    "Rejected suspect REST option quote for %s: %.2f vs spot %.2f",
+                                    contract.tradingsymbol,
+                                    cand_lp,
+                                    signal.spot_close,
+                                )
                 except Exception as exc:
                     logger.debug("REST get_quotes failed for %s: %s", contract.tradingsymbol, exc)
 
@@ -475,9 +516,19 @@ class RiskManager:
                 deadline = time.monotonic() + 1.5
                 while time.monotonic() < deadline:
                     time.sleep(0.1)
-                    ltp = self.client.get_ltp(token_key)
-                    if ltp is not None and ltp > 0:
-                        break
+                    cand_ws = self.client.get_ltp(token_key)
+                    if cand_ws is not None and cand_ws > 0:
+                        if is_sane_option_ltp(cand_ws, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                            ltp = float(cand_ws)
+                            break
+                        logger.warning(
+                            "Rejected suspect WS option LTP for %s: %.2f vs spot %.2f",
+                            contract.tradingsymbol,
+                            float(cand_ws),
+                            signal.spot_close,
+                        )
+                        if hasattr(self.client, "ltp_cache") and isinstance(self.client.ltp_cache, dict):
+                            self.client.ltp_cache.pop(token_key, None)
 
             if (ltp is None or ltp <= 0) and contract.token.startswith("SIM_"):
                 try:
@@ -501,13 +552,25 @@ class RiskManager:
                                     contract.tradingsymbol = real_tsym
                                     token_key = f"{contract.exchange}|{contract.token}"
                                     self.client.subscribe([token_key])
-                                    q = self.client.get_quotes(contract.exchange, real_token)
+                                    q = self.client.get_quotes(
+                                        contract.exchange,
+                                        real_token,
+                                        expected_tsym=real_tsym,
+                                    )
                                     raw_lp = q.get("lp") or q.get("sp1") or q.get("bp1") or q.get("c")
                                     if raw_lp is not None and float(raw_lp) > 0:
-                                        ltp = float(raw_lp)
-                                        self.client.update_ltp(token_key, ltp)
-                                        logger.info("Resolved real live option LTP via searchscrip for %s: %.2f", real_tsym, ltp)
-                                        break
+                                        cand_lp = float(raw_lp)
+                                        if is_sane_option_ltp(cand_lp, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                                            ltp = cand_lp
+                                            self.client.update_ltp(token_key, ltp)
+                                            logger.info("Resolved real live option LTP via searchscrip for %s: %.2f", real_tsym, ltp)
+                                            break
+                                        logger.warning(
+                                            "Rejected suspect searchscrip quote for %s: %.2f vs spot %.2f",
+                                            real_tsym,
+                                            cand_lp,
+                                            signal.spot_close,
+                                        )
                 except Exception as exc:
                     logger.warning("Live searchscrip resolution failed: %s", exc)
 
@@ -728,6 +791,23 @@ class RiskManager:
 
     def _process_position_tick_locked(self, pos: ActivePosition, ltp: float) -> bool:
         index_name = pos.index_name
+        spec_for_tick = INDEX_SPECS.get(index_name)
+        spot_px = self.client.get_ltp(spec_for_tick.spot_key) if spec_for_tick else None
+        if not is_sane_option_ltp(
+            float(ltp),
+            pos.contract.strike,
+            pos.contract.option_type,
+            spot_price=spot_px,
+        ):
+            logger.warning(
+                "Ignored suspect option tick for %s: %.2f (spot=%s, entry=%.2f)",
+                pos.contract.tradingsymbol,
+                float(ltp),
+                spot_px,
+                pos.entry_avg_price,
+            )
+            return False
+
         pos.last_ltp = float(ltp)
         pos.highest_ltp = max(pos.highest_ltp, float(ltp))
 
@@ -806,6 +886,35 @@ class RiskManager:
     def _execute_partial_target1_locked(self, pos: ActivePosition, ltp: float, spec: IndexSpec) -> None:
         partial_qty = min(pos.remaining_qty, pos.contract.lot_size * max(1, spec.default_lots // 2))
         rem_qty = pos.remaining_qty - partial_qty
+
+        if rem_qty <= 0:
+            if pos.sl_order_id:
+                try:
+                    self.client.cancel_order(pos.sl_order_id)
+                except Exception as exc:
+                    logger.warning("Error cancelling SL order %s at Target 1 close: %s", pos.sl_order_id, exc)
+            exit_lmt = round(max(0.05, ltp - 1.0), 1)
+            prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
+            resp = self.client.place_order(
+                buy_or_sell="S",
+                exchange=pos.contract.exchange,
+                tradingsymbol=pos.contract.tradingsymbol,
+                quantity=partial_qty,
+                price_type="LMT",
+                price=exit_lmt,
+                product_type=prd_type,
+                retention="DAY",
+                discloseqty=0,
+                remarks=self.settings.sebi_algo_id,
+            )
+            fill_px = float(ltp)
+            if isinstance(resp, dict) and resp.get("stat") == "Ok":
+                pos.target1_order_id = str(resp.get("norenordno"))
+                status_info = self.client.get_order_status(pos.target1_order_id)
+                if status_info and float(status_info.get("avgprc") or 0) > 0:
+                    fill_px = float(status_info["avgprc"])
+            self._close_position_record_locked(pos, fill_px, "TARGET_1")
+            return
 
         # Step A: Reduce resting SL-LMT quantity FIRST (and lift SL at least to breakeven) to avoid margin lock
         new_trig = round(max(pos.sl_trigger_price, pos.entry_avg_price), 1)
@@ -996,7 +1105,19 @@ class RiskManager:
                 logger.warning("Error cancelling SL order %s: %s", pos.sl_order_id, e)
 
         token_key = f"{pos.contract.exchange}|{pos.contract.token}"
-        ltp = self.client.get_ltp(token_key) or pos.last_ltp or pos.entry_avg_price
+        spec_for_exit = INDEX_SPECS.get(pos.index_name)
+        spot_px = self.client.get_ltp(spec_for_exit.spot_key) if spec_for_exit else None
+        cached_ltp = self.client.get_ltp(token_key)
+        if cached_ltp is not None and is_sane_option_ltp(
+            cached_ltp, pos.contract.strike, pos.contract.option_type, spot_price=spot_px
+        ):
+            ltp = float(cached_ltp)
+        elif pos.last_ltp > 0 and is_sane_option_ltp(
+            pos.last_ltp, pos.contract.strike, pos.contract.option_type, spot_price=spot_px
+        ):
+            ltp = float(pos.last_ltp)
+        else:
+            ltp = float(pos.entry_avg_price)
         aggr_limit = round(max(0.05, float(ltp) - 5.0), 1)
         prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
         resp = self.client.place_order(

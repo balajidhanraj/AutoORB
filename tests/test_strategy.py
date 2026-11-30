@@ -2276,3 +2276,154 @@ def test_eod_report_sends_csv_document_to_telegram(tmp_path: Path, monkeypatch) 
         assert b"NIFTY01DEC26C25300" in calls[0]["uploaded"][1]
     finally:
         orch.notifier.stop()
+
+
+def test_option_quote_rejects_spot_price_leak_and_dashboard_refresh(tmp_path: Path, monkeypatch) -> None:
+    """Verify option quotes/ticks reject underlying spot-price leaks, 1-lot T1 closes cleanly,
+    POST /api/dashboard/refresh works, and Desktop/Mobile UIs expose Refresh buttons."""
+    from fastapi.testclient import TestClient
+
+    from broker.instrument_mapper import InstrumentContract
+    from broker.shoonya_client import is_sane_option_ltp
+    from database.connection import get_db
+
+    # 1. Option LTP sanity bounds
+    assert is_sane_option_ltp(1411.0, strike=63800, option_type="CE", spot_price=63920.7) is True
+    assert is_sane_option_ltp(130.0, strike=25250, option_type="CE", spot_price=25300.0) is True
+    assert is_sane_option_ltp(63973.7, strike=63800, option_type="CE", spot_price=63973.7) is False
+    assert is_sane_option_ltp(64019.4, strike=63900, option_type="CE", spot_price=64013.25) is False
+    assert is_sane_option_ltp(25850.0, strike=25800, option_type="CE", spot_price=25850.0) is False
+
+    # 2. ShoonyaClient.get_quotes rejects mismatched identity and succeeds on retry
+    raw_api = MagicMock()
+    raw_api.get_quotes.side_effect = [
+        {"stat": "Ok", "exch": "NSE", "token": "26009", "tsym": "NIFTY BANK", "lp": "64019.40"},
+        {"stat": "Ok", "exch": "NFO", "token": "59953", "tsym": "BANKNIFTY29DEC26C63900", "lp": "1368.85"},
+    ]
+    client = ShoonyaClient(_make_settings(tmp_path / "qtest", mode="PAPER"), raw_api=raw_api)
+    q_ok = client.get_quotes("NFO", "59953", expected_tsym="BANKNIFTY29DEC26C63900")
+    assert q_ok.get("lp") == "1368.85"
+    assert raw_api.get_quotes.call_count == 2
+
+    raw_api.get_quotes.reset_mock()
+    raw_api.get_quotes.side_effect = [
+        {"stat": "Ok", "exch": "NSE", "token": "26009", "tsym": "NIFTY BANK", "lp": "64019.40"},
+        {"stat": "Ok", "exch": "NSE", "token": "26009", "tsym": "NIFTY BANK", "lp": "64019.40"},
+    ]
+    q_bad = client.get_quotes("NFO", "59953", expected_tsym="BANKNIFTY29DEC26C63900")
+    assert q_bad == {}
+
+    # 3. execute_entry rejects spot-leaked REST quote in LIVE mode (does not enter at 64020.40)
+    live_raw = MagicMock()
+    live_raw.get_quotes.return_value = {
+        "stat": "Ok",
+        "exch": "NFO",
+        "token": "59953",
+        "tsym": "BANKNIFTY29DEC26C63900",
+        "lp": "64019.40",
+    }
+    live_settings = _make_settings(tmp_path / "live", mode="LIVE")
+    live_client = ShoonyaClient(live_settings, raw_api=live_raw)
+    live_client.update_ltp("NSE|26009", 64013.25)
+    live_mapper = InstrumentMapper(live_client)
+    exp = get_target_expiry("BANKNIFTY", ref_date=date(2026, 11, 30))
+    live_mapper._resolved_expiries["BANKNIFTY"] = exp
+    live_mapper._contracts[("BANKNIFTY", exp, "CE", 63900)] = InstrumentContract(
+        index_name="BANKNIFTY",
+        tradingsymbol="BANKNIFTY29DEC26C63900",
+        token="59953",
+        exchange="NFO",
+        lot_size=30,
+        strike=63900,
+        option_type="CE",
+        expiry=exp,
+    )
+    live_rm = RiskManager(live_settings, live_client, live_mapper)
+    sig_bad = ORBSignal(
+        index_name="BANKNIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 11, 30, 9, 36, 0),
+        spot_close=64013.25,
+        orh=63900.80,
+        orl=63528.05,
+        vwap=63864.09,
+        rsi=80.2,
+        india_vix=15.89,
+    )
+    assert live_rm.execute_entry(sig_bad, lots=1) is None
+    live_raw.place_order.assert_not_called()
+
+    # 4. on_option_tick ignores spot-leaked tick (63973.70) and 1-lot Target 1 closes cleanly
+    p_settings = _make_settings(tmp_path / "paper", mode="PAPER")
+    p_client = ShoonyaClient(p_settings)
+    p_client.update_ltp("NSE|26009", 63973.70)
+    p_mapper = InstrumentMapper(p_client)
+    p_mapper._resolved_expiries["BANKNIFTY"] = exp
+    p_mapper._contracts[("BANKNIFTY", exp, "CE", 63800)] = InstrumentContract(
+        index_name="BANKNIFTY",
+        tradingsymbol="BANKNIFTY29DEC26C63800",
+        token="59951",
+        exchange="NFO",
+        lot_size=30,
+        strike=63800,
+        option_type="CE",
+        expiry=exp,
+    )
+    p_rm = RiskManager(p_settings, p_client, p_mapper)
+    sig_good = ORBSignal(
+        index_name="BANKNIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 11, 30, 9, 31, 0),
+        spot_close=63920.70,
+        orh=63900.80,
+        orl=63528.05,
+        vwap=63821.13,
+        rsi=78.5,
+        india_vix=15.89,
+    )
+    pos = p_rm.execute_entry(sig_good, option_ltp=1410.0, lots=1)
+    assert pos is not None
+    sl_oid = pos.sl_order_id
+    entry_px = pos.entry_avg_price
+    assert 1400.0 <= entry_px <= 1420.0
+
+    # Spot-leaked tick must be ignored completely (no false Target 1 or Trailing SL)
+    p_rm.on_option_tick("BANKNIFTY", 63973.70)
+    assert "BANKNIFTY" in p_rm.positions
+    assert len(p_rm.completed_trades) == 0
+    assert p_rm.positions["BANKNIFTY"].last_ltp == 1410.0
+
+    # Real Target 1 on 1-lot (30 qty) closes full position cleanly and cancels SL order
+    t1_ltp = round(entry_px + 85.0, 2)
+    p_client.update_ltp("NFO|59951", t1_ltp)
+    p_rm.on_option_tick("BANKNIFTY", t1_ltp)
+    assert "BANKNIFTY" not in p_rm.positions
+    assert len(p_rm.completed_trades) == 1
+    assert p_rm.completed_trades[0].exit_reason == "TARGET_1"
+    assert p_rm.completed_trades[0].quantity == 30
+    assert p_rm.completed_trades[0].exit_price < 2000.0
+    if sl_oid:
+        sl_state = p_client.get_order_status(sl_oid)
+        assert sl_state and sl_state.get("status") == "CANCELED"
+
+    # 5. POST /api/dashboard/refresh + Desktop & Mobile Refresh UI markers
+    orch = TradingSystemOrchestrator(settings=_make_settings(tmp_path / "ui", mode="PAPER"))
+    orch.client.update_ltp("NSE|26000", 25850.0)
+    orch.client.update_ltp("NSE|26009", 63955.0)
+    orch.client.update_ltp("NSE|26017", 15.8)
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as client_api:
+        resp = client_api.post("/api/dashboard/refresh")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "snapshot" in body and "indices" in body["snapshot"]
+
+    root = Path(__file__).resolve().parent.parent
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    assert "btn-hdr-refresh" in desk_html and "btn-rad-refresh" in desk_html
+    assert "m-btn-refresh" in mob_html and "m-pill-refresh" in mob_html
+    assert "m-btn-refresh" in www_html and "m-pill-refresh" in www_html

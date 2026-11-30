@@ -15,7 +15,7 @@ import uvicorn
 
 from broker.auth import ShoonyaAuthenticator
 from broker.instrument_mapper import InstrumentMapper, round_to_strike
-from broker.shoonya_client import ShoonyaClient
+from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
     INDEX_SPECS,
     INDIA_VIX_EXCHANGE,
@@ -682,6 +682,18 @@ class TradingSystemOrchestrator:
         for name, pos in list(self.risk_manager.positions.items()):
             opt_key = f"{pos.contract.exchange}|{pos.contract.token}"
             if key == opt_key:
+                spec_pos = INDEX_SPECS.get(pos.index_name)
+                spot_px = self.client.get_ltp(spec_pos.spot_key) if spec_pos else None
+                if not is_sane_option_ltp(ltp, pos.contract.strike, pos.contract.option_type, spot_price=spot_px):
+                    logger.warning(
+                        "Ignored suspect WS tick for %s: %.2f (spot=%s)",
+                        pos.contract.tradingsymbol,
+                        ltp,
+                        spot_px,
+                    )
+                    if hasattr(self.client, "ltp_cache") and isinstance(self.client.ltp_cache, dict):
+                        self.client.ltp_cache.pop(opt_key, None)
+                    return
                 self.risk_manager.on_option_tick(name, ltp)
 
     def _on_candle_closed(
@@ -839,6 +851,99 @@ class TradingSystemOrchestrator:
         if self.settings.mode == "LIVE":
             self.sync_live_broker_archive(trigger_event="MANUAL_REFRESH", force_refresh=False, sync=False)
         return snap
+
+    def _refresh_spot_and_vix_via_rest(self, dt: datetime, force: bool = False) -> None:
+        """Refresh India VIX and index spot quotes via REST when WS ticks are absent or stale."""
+        vix = self.client.get_ltp(INDIA_VIX_KEY)
+        if vix is None or force:
+            try:
+                q_vix = self.client.get_quotes(INDIA_VIX_EXCHANGE, INDIA_VIX_TOKEN)
+                if isinstance(q_vix, dict):
+                    raw_vix = q_vix.get("lp") or q_vix.get("c")
+                    if raw_vix is not None and float(raw_vix) > 0:
+                        self.client.update_ltp(INDIA_VIX_KEY, float(raw_vix))
+            except Exception as exc:
+                logger.debug("VIX REST refresh skipped: %s", exc)
+
+        for name, spec in INDEX_SPECS.items():
+            if force or self.client.get_ltp(spec.spot_key) is None:
+                try:
+                    q_spot = self.client.get_quotes(spec.spot_exchange, spec.spot_token)
+                    if isinstance(q_spot, dict):
+                        raw_lp = q_spot.get("lp") or q_spot.get("c")
+                        if raw_lp is not None and float(raw_lp) > 0:
+                            lp = float(raw_lp)
+                            vol = 0
+                            try:
+                                if q_spot.get("v") is not None:
+                                    vol = int(float(q_spot["v"]))
+                            except (TypeError, ValueError):
+                                vol = 0
+                            self.client.update_ltp(spec.spot_key, lp, volume=vol if vol > 0 else None)
+                            self.candle_builders[name].on_tick(
+                                price=lp,
+                                tick_time=dt,
+                                volume=vol,
+                                is_cumulative_volume=True,
+                            )
+                except Exception as exc:
+                    logger.debug("Spot REST refresh skipped for %s: %s", name, exc)
+
+    def _refresh_active_options_via_rest(self, force: bool = False) -> None:
+        """Refresh active position option quotes via REST with identity and spot-sanity guards."""
+        for pos_key, pos in list(self.risk_manager.positions.items()):
+            c = pos.contract
+            if not c.token or str(c.token).startswith("SIM_"):
+                continue
+            opt_key = f"{c.exchange}|{c.token}"
+            if force or self.client.get_ltp(opt_key) is None:
+                try:
+                    q_opt = self.client.get_quotes(
+                        c.exchange,
+                        c.token,
+                        expected_tsym=c.tradingsymbol,
+                    )
+                    if isinstance(q_opt, dict):
+                        raw_opt = (
+                            q_opt.get("lp")
+                            or q_opt.get("bp1")
+                            or q_opt.get("sp1")
+                            or q_opt.get("c")
+                        )
+                        if raw_opt is not None and float(raw_opt) > 0:
+                            opt_lp = float(raw_opt)
+                            spec_pos = INDEX_SPECS.get(pos.index_name)
+                            spot_px = self.client.get_ltp(spec_pos.spot_key) if spec_pos else None
+                            if not is_sane_option_ltp(opt_lp, c.strike, c.option_type, spot_price=spot_px):
+                                logger.warning(
+                                    "Rejected suspect REST option quote for %s: %.2f vs spot %s",
+                                    c.tradingsymbol,
+                                    opt_lp,
+                                    spot_px,
+                                )
+                                continue
+                            self.client.update_ltp(opt_key, opt_lp)
+                            self.risk_manager.on_option_tick(pos_key, opt_lp)
+                except Exception as exc:
+                    logger.debug("Option REST refresh skipped for %s: %s", c.tradingsymbol, exc)
+
+    def refresh_dashboard_snapshot(self) -> Dict[str, Any]:
+        """Force-refresh market quotes, active option LTPs, broker books (when authed), and status snapshot."""
+        dt = datetime.now(IST)
+        tick_stale = (
+            not self.client.ws_connected
+            or self.client.last_tick_monotonic <= 0
+            or (time.monotonic() - self.client.last_tick_monotonic) > 5.0
+        )
+        if tick_stale:
+            self._refresh_spot_and_vix_via_rest(dt, force=True)
+            self._refresh_active_options_via_rest(force=True)
+        if self.auth.last_token_date or self.settings.mode == "LIVE":
+            try:
+                self.client.get_live_broker_snapshot(force=True)
+            except Exception as exc:
+                logger.debug("Dashboard refresh broker snapshot skipped: %s", exc)
+        return self.get_status_snapshot()
 
     def place_manual_broker_order(
         self,
@@ -1621,41 +1726,7 @@ class TradingSystemOrchestrator:
             or (time.monotonic() - self.client.last_tick_monotonic) > 15.0
         )
 
-        vix = self.client.get_ltp(INDIA_VIX_KEY)
-        if vix is None or tick_stale:
-            try:
-                q_vix = self.client.get_quotes(INDIA_VIX_EXCHANGE, INDIA_VIX_TOKEN)
-                if isinstance(q_vix, dict):
-                    raw_vix = q_vix.get("lp") or q_vix.get("c")
-                    if raw_vix is not None and float(raw_vix) > 0:
-                        vix = float(raw_vix)
-                        self.client.update_ltp(INDIA_VIX_KEY, vix)
-            except Exception as exc:
-                logger.debug("1m VIX REST refresh skipped: %s", exc)
-
-        for name, spec in INDEX_SPECS.items():
-            if tick_stale or self.client.get_ltp(spec.spot_key) is None:
-                try:
-                    q_spot = self.client.get_quotes(spec.spot_exchange, spec.spot_token)
-                    if isinstance(q_spot, dict):
-                        raw_lp = q_spot.get("lp") or q_spot.get("c")
-                        if raw_lp is not None and float(raw_lp) > 0:
-                            lp = float(raw_lp)
-                            vol = 0
-                            try:
-                                if q_spot.get("v") is not None:
-                                    vol = int(float(q_spot["v"]))
-                            except (TypeError, ValueError):
-                                vol = 0
-                            self.client.update_ltp(spec.spot_key, lp, volume=vol if vol > 0 else None)
-                            self.candle_builders[name].on_tick(
-                                price=lp,
-                                tick_time=dt,
-                                volume=vol,
-                                is_cumulative_volume=True,
-                            )
-                except Exception as exc:
-                    logger.debug("1m spot REST refresh skipped for %s: %s", name, exc)
+        self._refresh_spot_and_vix_via_rest(dt, force=tick_stale)
 
         for builder in self.candle_builders.values():
             builder.flush_due_candles(dt)
@@ -1667,27 +1738,7 @@ class TradingSystemOrchestrator:
                     self.strategy.lock_opening_range(name, builder.get_candles(), session_date=dt.date())
 
         # Refresh active option LTP via REST when WS ticks are stale so PAPER/LIVE MTM & SL stay live
-        for pos_key, pos in list(self.risk_manager.positions.items()):
-            c = pos.contract
-            if not c.token or str(c.token).startswith("SIM_"):
-                continue
-            opt_key = f"{c.exchange}|{c.token}"
-            if tick_stale or self.client.get_ltp(opt_key) is None:
-                try:
-                    q_opt = self.client.get_quotes(c.exchange, c.token)
-                    if isinstance(q_opt, dict):
-                        raw_opt = (
-                            q_opt.get("lp")
-                            or q_opt.get("bp1")
-                            or q_opt.get("sp1")
-                            or q_opt.get("c")
-                        )
-                        if raw_opt is not None and float(raw_opt) > 0:
-                            opt_lp = float(raw_opt)
-                            self.client.update_ltp(opt_key, opt_lp)
-                            self.risk_manager.on_option_tick(pos_key, opt_lp)
-                except Exception as exc:
-                    logger.debug("1m option REST refresh skipped for %s: %s", c.tradingsymbol, exc)
+        self._refresh_active_options_via_rest(force=tick_stale)
 
         vix = self.client.get_ltp(INDIA_VIX_KEY)
         cur_bucket = dt.replace(minute=(dt.minute // 5) * 5, second=0, microsecond=0)
@@ -2103,7 +2154,9 @@ class TradingSystemOrchestrator:
                 actual_symbol_ce = c.tradingsymbol
                 token_key = f"{c.exchange}|{c.token}"
                 cached_ltp = self.client.get_ltp(token_key)
-                if cached_ltp is not None and cached_ltp > 0:
+                if cached_ltp is not None and is_sane_option_ltp(
+                    cached_ltp, c.strike, c.option_type, spot_price=spot_ltp
+                ):
                     atm_premium = float(cached_ltp)
             except Exception:
                 pass
