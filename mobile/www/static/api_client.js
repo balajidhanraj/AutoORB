@@ -1046,6 +1046,7 @@
     formatLogsForCopy,
     api: {
       getStatus: () => request('/api/status', { silent: true, timeoutMs: 15000 }),
+      refreshDashboard: () => postJson('/api/dashboard/refresh'),
       getLogs: (limit = 150) => request(`/api/logs?limit=${limit}`, { silent: true, timeoutMs: 15000 }),
       getBacktestTrades: () => request('/api/backtest/trades'),
       runBacktest: (payload = {}) => postJson('/api/backtest/run', payload),

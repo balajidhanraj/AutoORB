@@ -751,6 +751,8 @@
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF SwingLen</label><input id="ms-nf-swing" type="number" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF Buf ATR</label><input id="ms-nf-buf" type="number" step="0.05" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF Stop ATR</label><input id="ms-nf-stop" type="number" step="0.1" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF Prem (₹)</label><input id="ms-nf-prem" type="number" step="10" min="0" max="2000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BNF Prem (₹)</label><input id="ms-bnf-prem" type="number" step="25" min="0" max="5000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 pt-1 font-label-caps text-[10px]">
             <label class="inline-flex items-center gap-1.5"><input id="ms-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -1623,6 +1625,8 @@
         setV('ms-nf-swing', cfg.nifty_htf_swing_len ?? 2);
         setV('ms-nf-buf', cfg.nifty_htf_break_buf_atr ?? 0.1);
         setV('ms-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
+        setV('ms-nf-prem', cfg.nifty_target_premium ?? 200);
+        setV('ms-bnf-prem', cfg.banknifty_target_premium ?? 600);
         setC('ms-use-st', cfg.use_supertrend_filter !== false);
         setC('ms-use-ema', cfg.use_ema_filter !== false);
         setC('ms-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -2024,6 +2028,8 @@
             nifty_htf_swing_len: Number(document.getElementById('ms-nf-swing').value),
             nifty_htf_break_buf_atr: Number(document.getElementById('ms-nf-buf').value),
             nifty_htf_stop_atr_mult: Number(document.getElementById('ms-nf-stop').value),
+            nifty_target_premium: Number(document.getElementById('ms-nf-prem').value),
+            banknifty_target_premium: Number(document.getElementById('ms-bnf-prem').value),
             use_supertrend_filter: document.getElementById('ms-use-st').checked,
             use_ema_filter: document.getElementById('ms-use-ema').checked,
             daily_bias_filter: document.getElementById('ms-daily-bias').checked,

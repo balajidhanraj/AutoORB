@@ -446,12 +446,20 @@ class RiskManager:
                     return None
 
             spec: IndexSpec = INDEX_SPECS[signal.index_name]
+            target_prem = (
+                self.settings.get_target_premium(signal.index_name)
+                if hasattr(self.settings, "get_target_premium")
+                else float(getattr(spec, "target_premium", 0.0))
+            )
             contract = self.mapper.select_option_contract(
                 index_name=signal.index_name,
                 spot_price=signal.spot_close,
                 option_type=signal.signal_type,
                 vix=signal.india_vix,
                 ref_date=signal.candle_time.date(),
+                target_premium=target_prem,
+                prefer_live_quotes=(option_ltp is None),
+                force_refresh=(option_ltp is None),
             )
             opt_key = f"{contract.exchange}|{contract.tradingsymbol}"
             token_key = f"{contract.exchange}|{contract.token}"

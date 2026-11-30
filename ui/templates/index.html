@@ -1108,6 +1108,8 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Swing Len</label><input id="cfg-nf-swing" type="number" min="1" max="10" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Break Buf ATR</label><input id="cfg-nf-buf" type="number" step="0.05" min="0" max="2" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Stop ATR Mult</label><input id="cfg-nf-stop" type="number" step="0.1" min="0.1" max="3" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">NIFTY Target Prem (₹)</label><input id="cfg-nf-prem" type="number" step="10" min="0" max="2000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF Target Prem (₹)</label><input id="cfg-bnf-prem" type="number" step="25" min="0" max="5000" placeholder="600 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -1799,11 +1801,11 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/25 font-data-mono-sm text-on-surface-variant">
                   <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-[16px] text-primary">radar</span>
-                    <span>No active open leg for <b class="text-on-surface">${esc(idx)}</b> &bull; Armed ATM Candidates:</span>
+                    <span>No active open leg for <b class="text-on-surface">${esc(idx)}</b> &bull; ${Number(r.target_premium || 0) > 0 ? `Armed ~₹${Math.round(Number(r.target_premium))} Candidates:` : 'Armed ATM Candidates:'}</span>
                   </div>
                   <div class="flex items-center gap-3 flex-wrap">
-                    <span><b class="text-profit">CE:</b> <span class="text-on-surface">${esc(r.actual_symbol_ce || r.candidate_ce || '--')}</span></span>
-                    <span><b class="text-loss">PE:</b> <span class="text-on-surface">${esc(r.actual_symbol_pe || r.candidate_pe || '--')}</span></span>
+                    <span><b class="text-profit">CE:</b> <span class="text-on-surface">${esc(r.actual_symbol_ce || r.candidate_ce || '--')}${r.selected_ce_ltp ? ` @ ₹${A.fmtNum(r.selected_ce_ltp, 1)}` : ''}</span></span>
+                    <span><b class="text-loss">PE:</b> <span class="text-on-surface">${esc(r.actual_symbol_pe || r.candidate_pe || '--')}${r.selected_pe_ltp ? ` @ ₹${A.fmtNum(r.selected_pe_ltp, 1)}` : ''}</span></span>
                   </div>
                 </div>
               `}
@@ -2579,6 +2581,8 @@
         setV('cfg-nf-swing', cfg.nifty_htf_swing_len ?? 2);
         setV('cfg-nf-buf', cfg.nifty_htf_break_buf_atr ?? 0.1);
         setV('cfg-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
+        setV('cfg-nf-prem', cfg.nifty_target_premium ?? 200);
+        setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 600);
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
         setC('cfg-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -2658,6 +2662,8 @@
             nifty_htf_swing_len: Number(document.getElementById('cfg-nf-swing').value),
             nifty_htf_break_buf_atr: Number(document.getElementById('cfg-nf-buf').value),
             nifty_htf_stop_atr_mult: Number(document.getElementById('cfg-nf-stop').value),
+            nifty_target_premium: Number(document.getElementById('cfg-nf-prem').value),
+            banknifty_target_premium: Number(document.getElementById('cfg-bnf-prem').value),
             use_supertrend_filter: document.getElementById('cfg-use-st').checked,
             use_ema_filter: document.getElementById('cfg-use-ema').checked,
             daily_bias_filter: document.getElementById('cfg-daily-bias').checked,

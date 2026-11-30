@@ -7,14 +7,15 @@ import csv
 import io
 import math
 import re
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 
-from broker.shoonya_client import ShoonyaClient
+from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient, is_sane_option_ltp
 from config.settings import INDEX_SPECS, IST, IndexSpec
 from utils.logger import get_logger
 
@@ -120,6 +121,28 @@ def estimate_option_delta(
     return abs(call_delta - 1.0)
 
 
+def estimate_option_price(
+    spot_price: float,
+    strike: float,
+    option_type: str,
+    vix: float = 15.0,
+    days_to_expiry: float = 3.0,
+) -> float:
+    """Estimate fair option premium using Black-76 with India VIX as IV proxy."""
+    if spot_price <= 0 or strike <= 0:
+        return 0.05
+    sigma = max(0.08, float(vix) / 100.0)
+    t_years = max(0.25 / 365.0, float(days_to_expiry) / 365.0)
+    vol_sqrt_t = sigma * math.sqrt(t_years)
+    d1 = (math.log(spot_price / strike) + 0.5 * (sigma**2) * t_years) / vol_sqrt_t
+    d2 = d1 - vol_sqrt_t
+    if option_type.upper() == "CE":
+        price = spot_price * _norm_cdf(d1) - strike * _norm_cdf(d2)
+    else:
+        price = strike * _norm_cdf(-d2) - spot_price * _norm_cdf(-d1)
+    return max(0.05, float(price))
+
+
 def format_shoonya_option_symbol(
     index_name: str,
     expiry: date,
@@ -133,12 +156,61 @@ def format_shoonya_option_symbol(
 
 
 class InstrumentMapper:
-    """Caches active NFO OPTIDX contracts and resolves ATM/1-Strike ITM contracts."""
+    """Caches active NFO OPTIDX contracts and resolves premium-targeted or ATM contracts."""
 
-    def __init__(self, client: ShoonyaClient) -> None:
+    def __init__(self, client: ShoonyaClient, settings: Optional[Any] = None) -> None:
         self.client = client
+        self.settings = settings or getattr(client, "settings", None)
         self._contracts: Dict[Tuple[str, date, str, int], InstrumentContract] = {}
         self._resolved_expiries: Dict[str, date] = {}
+        self._quote_cache: Dict[str, Tuple[float, float]] = {}
+        self._premium_selection_cache: Dict[
+            Tuple[str, str, float], Tuple[InstrumentContract, float, float, float]
+        ] = {}
+
+    def clear_premium_cache(self) -> None:
+        """Invalidate cached premium-based strike selections after config updates."""
+        self._premium_selection_cache.clear()
+
+    def _can_query_live_quotes(self) -> bool:
+        """Return True if client has an active broker session or a mocked get_quotes method."""
+        if "get_quotes" in getattr(self.client, "__dict__", {}) or (
+            type(self.client).get_quotes is not ShoonyaClient.get_quotes
+        ):
+            return True
+        api = getattr(self.client, "api", None)
+        if api is None:
+            return False
+        if "get_quotes" in getattr(api, "__dict__", {}) or type(api) is not CompatibleNorenApi:
+            return hasattr(api, "get_quotes")
+        return bool(
+            getattr(api, "susertoken", "")
+            or getattr(api, "access_token", "")
+            or getattr(api, "_quick_susertoken", "")
+        )
+
+    def get_cached_option_ltp(
+        self,
+        contract: InstrumentContract,
+        spot_price: Optional[float],
+        max_age_sec: float = 120.0,
+    ) -> Optional[float]:
+        """Return a sane cached option LTP from quote cache or WebSocket cache (zero REST calls)."""
+        token_key = f"{contract.exchange}|{contract.token}"
+        now_m = time.monotonic()
+        q_entry = self._quote_cache.get(token_key)
+        if q_entry is not None:
+            q_lp, q_ts = q_entry
+            if (now_m - q_ts) <= max_age_sec and is_sane_option_ltp(
+                q_lp, contract.strike, contract.option_type, spot_price=spot_price
+            ):
+                return float(q_lp)
+        ws_lp = self.client.get_ltp(token_key)
+        if ws_lp is not None and is_sane_option_ltp(
+            ws_lp, contract.strike, contract.option_type, spot_price=spot_price
+        ):
+            return float(ws_lp)
+        return None
 
     @property
     def cached_count(self) -> int:
@@ -188,6 +260,41 @@ class InstrumentMapper:
             return in_band[0][1]
 
         return fallback_itm
+
+    def select_strike_by_theoretical_premium(
+        self,
+        index_name: str,
+        spot_price: float,
+        option_type: str,
+        target_premium: float,
+        vix: float = 15.0,
+        ref_date: Optional[date] = None,
+    ) -> int:
+        """Select strike closest to target_premium using Black-76 theoretical option pricing."""
+        spec = INDEX_SPECS[index_name]
+        step = spec.strike_step
+        atm = round_to_strike(spot_price, step)
+        opt = option_type.upper()
+        if target_premium <= 0:
+            return self.select_strike(index_name, spot_price, opt, vix=vix, ref_date=ref_date)
+
+        expiry = self._resolve_expiry(index_name, ref_date=ref_date)
+        today = ref_date or datetime.now(IST).date()
+        dte = max(0.5, float((expiry - today).days) + 0.5)
+        max_steps = 30 if index_name == "NIFTY" else 40
+
+        best_strike = atm
+        best_score = (float("inf"), float("inf"))
+        for offset in range(-max_steps, max_steps + 1):
+            strike = atm + offset * step
+            if strike <= 0:
+                continue
+            est_px = estimate_option_price(spot_price, float(strike), opt, vix=vix, days_to_expiry=dte)
+            score = (abs(est_px - float(target_premium)), abs(strike - atm))
+            if score < best_score:
+                best_score = score
+                best_strike = strike
+        return best_strike
 
     def refresh_instrument_cache(
         self,
@@ -351,19 +458,18 @@ class InstrumentMapper:
                 continue
         raise ValueError(f"Unsupported expiry format: {raw}")
 
-    def select_option_contract(
+    def resolve_contract_by_strike(
         self,
         index_name: str,
-        spot_price: float,
+        strike: int,
         option_type: str,
-        vix: float = 15.0,
         ref_date: Optional[date] = None,
+        allow_searchscrip: bool = True,
     ) -> InstrumentContract:
-        """Select the cached option contract matching target delta/strike and expiry."""
+        """Resolve an exact strike contract from cache, live searchscrip, or SIM fallback."""
         spec: IndexSpec = INDEX_SPECS[index_name]
         opt = option_type.upper()
         expiry = self._resolve_expiry(index_name, ref_date=ref_date)
-        strike = self.select_strike(index_name, spot_price, opt, vix=vix, ref_date=ref_date)
 
         contract = self._contracts.get((index_name, expiry, opt, strike))
         if contract is not None:
@@ -380,43 +486,50 @@ class InstrumentMapper:
                 )
                 return c
 
-        # Live Shoonya SearchScrip fallback if missing from cache
-        try:
-            logger.info(
-                "Contract (%s, %s, %s, %s) not in cache; querying live searchscrip...",
-                index_name,
-                expiry,
-                opt,
-                strike,
-            )
-            resp = self.client.searchscrip(exchange=spec.opt_exchange, searchtext=f"{index_name} {strike}")
-            values = resp.get("values", []) if isinstance(resp, dict) else []
-            for item in values:
-                if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == opt:
-                    raw_stk = item.get("strike") or item.get("strprc")
-                    tsym_str = str(item.get("tsym") or "").strip()
-                    if raw_stk is not None and str(raw_stk).strip() != "":
-                        stk_val = int(float(raw_stk))
-                    else:
-                        m = re.search(r'[CP](\d+)$', tsym_str)
-                        stk_val = int(m.group(1)) if m else 0
-                    if stk_val == strike:
-                        exp_dt = self._parse_expiry_str(item.get("exd", ""))
-                        live_contract = InstrumentContract(
-                            index_name=index_name,
-                            tradingsymbol=tsym_str,
-                            token=str(item.get("token") or "").strip(),
-                            exchange=spec.opt_exchange,
-                            lot_size=int(float(item.get("ls") or spec.lot_size)),
-                            strike=strike,
-                            option_type=opt,
-                            expiry=exp_dt,
-                        )
-                        self._contracts[(index_name, exp_dt, opt, strike)] = live_contract
-                        logger.info("Discovered live contract via searchscrip: %s (token=%s)", live_contract.tradingsymbol, live_contract.token)
-                        return live_contract
-        except Exception as exc:
-            logger.warning("Live searchscrip fallback error for %s: %s", index_name, exc)
+        # Live Shoonya SearchScrip fallback if missing from cache (only when session/mock is available)
+        if allow_searchscrip and (
+            self._can_query_live_quotes() or "searchscrip" in getattr(self.client, "__dict__", {})
+        ):
+            try:
+                logger.info(
+                    "Contract (%s, %s, %s, %s) not in cache; querying live searchscrip...",
+                    index_name,
+                    expiry,
+                    opt,
+                    strike,
+                )
+                resp = self.client.searchscrip(exchange=spec.opt_exchange, searchtext=f"{index_name} {strike}")
+                values = resp.get("values", []) if isinstance(resp, dict) else []
+                for item in values:
+                    if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == opt:
+                        raw_stk = item.get("strike") or item.get("strprc")
+                        tsym_str = str(item.get("tsym") or "").strip()
+                        if raw_stk is not None and str(raw_stk).strip() != "":
+                            stk_val = int(float(raw_stk))
+                        else:
+                            m = re.search(r"[CP](\d+)$", tsym_str)
+                            stk_val = int(m.group(1)) if m else 0
+                        if stk_val == strike:
+                            exp_dt = self._parse_expiry_str(item.get("exd", ""))
+                            live_contract = InstrumentContract(
+                                index_name=index_name,
+                                tradingsymbol=tsym_str,
+                                token=str(item.get("token") or "").strip(),
+                                exchange=spec.opt_exchange,
+                                lot_size=int(float(item.get("ls") or spec.lot_size)),
+                                strike=strike,
+                                option_type=opt,
+                                expiry=exp_dt,
+                            )
+                            self._contracts[(index_name, exp_dt, opt, strike)] = live_contract
+                            logger.info(
+                                "Discovered live contract via searchscrip: %s (token=%s)",
+                                live_contract.tradingsymbol,
+                                live_contract.token,
+                            )
+                            return live_contract
+            except Exception as exc:
+                logger.warning("Live searchscrip fallback error for %s: %s", index_name, exc)
 
         # Deterministic synthetic fallback for PAPER mode / offline tests
         tsym = format_shoonya_option_symbol(index_name, expiry, opt, strike)
@@ -430,4 +543,261 @@ class InstrumentMapper:
             strike=strike,
             option_type=opt,
             expiry=expiry,
+        )
+
+    def _select_contract_by_live_premium(
+        self,
+        index_name: str,
+        spot_price: float,
+        option_type: str,
+        target_premium: float,
+        expiry: date,
+        vix: float = 15.0,
+        ref_date: Optional[date] = None,
+        quote_ttl_sec: float = 5.0,
+    ) -> Optional[Tuple[InstrumentContract, float]]:
+        """Binary-search cached option chain using live Shoonya quotes to match target_premium."""
+        spec: IndexSpec = INDEX_SPECS[index_name]
+        opt = option_type.upper()
+
+        all_chain = sorted(
+            [
+                c
+                for (sym, exp, opt_t, _stk), c in self._contracts.items()
+                if sym == index_name and opt_t == opt and exp == expiry
+            ],
+            key=lambda item: item.strike,
+        )
+        if not all_chain:
+            alt_exps = sorted(
+                {exp for (sym, exp, opt_t, _stk) in self._contracts if sym == index_name and opt_t == opt}
+            )
+            if alt_exps:
+                pick_exp = alt_exps[0]
+                all_chain = sorted(
+                    [
+                        c
+                        for (sym, exp, opt_t, _stk), c in self._contracts.items()
+                        if sym == index_name and opt_t == opt and exp == pick_exp
+                    ],
+                    key=lambda item: item.strike,
+                )
+        if not all_chain:
+            return None
+
+        atm = round_to_strike(spot_price, spec.strike_step)
+        max_steps = 30 if index_name == "NIFTY" else 40
+        windowed = [
+            c
+            for c in all_chain
+            if (atm - max_steps * spec.strike_step) <= c.strike <= (atm + max_steps * spec.strike_step)
+        ]
+        chain = windowed if len(windowed) >= 3 else all_chain
+
+        probed: Dict[int, Optional[float]] = {}
+        rest_probes = 0
+        max_probes = 10
+
+        def probe(idx: int) -> Optional[float]:
+            nonlocal rest_probes
+            if idx < 0 or idx >= len(chain):
+                return None
+            if idx in probed:
+                return probed[idx]
+            c = chain[idx]
+            token_key = f"{c.exchange}|{c.token}"
+            now_m = time.monotonic()
+            q_entry = self._quote_cache.get(token_key)
+            if q_entry is not None and (now_m - q_entry[1]) <= quote_ttl_sec:
+                cached_lp = float(q_entry[0])
+                if is_sane_option_ltp(cached_lp, c.strike, c.option_type, spot_price=spot_price):
+                    probed[idx] = cached_lp
+                    return cached_lp
+
+            if rest_probes >= max_probes:
+                return None
+            rest_probes += 1
+            try:
+                quote = self.client.get_quotes(c.exchange, c.token, expected_tsym=c.tradingsymbol)
+            except Exception as exc:
+                logger.debug("Live premium probe failed for %s: %s", c.tradingsymbol, exc)
+                probed[idx] = None
+                return None
+
+            cand_lp: Optional[float] = None
+            if isinstance(quote, dict):
+                raw_lp = quote.get("lp") or quote.get("sp1") or quote.get("bp1") or quote.get("c")
+                if raw_lp is not None:
+                    try:
+                        val = float(raw_lp)
+                        if val > 0 and is_sane_option_ltp(val, c.strike, c.option_type, spot_price=spot_price):
+                            cand_lp = val
+                    except (TypeError, ValueError):
+                        cand_lp = None
+            if cand_lp is not None:
+                self._quote_cache[token_key] = (cand_lp, time.monotonic())
+                self.client.update_ltp(token_key, cand_lp)
+            probed[idx] = cand_lp
+            return cand_lp
+
+        theo_strike = self.select_strike_by_theoretical_premium(
+            index_name, spot_price, opt, target_premium=target_premium, vix=vix, ref_date=ref_date
+        )
+        start_idx = min(range(len(chain)), key=lambda i: abs(chain[i].strike - theo_strike))
+        start_lp = probe(start_idx)
+        if start_lp is None:
+            atm_idx = min(range(len(chain)), key=lambda i: abs(chain[i].strike - atm))
+            if atm_idx != start_idx:
+                start_idx = atm_idx
+                start_lp = probe(start_idx)
+        if start_lp is None:
+            return None
+
+        best_idx = start_idx
+        best_lp = start_lp
+        best_diff = abs(start_lp - target_premium)
+
+        def update_best(idx: int, lp_val: float) -> None:
+            nonlocal best_idx, best_lp, best_diff
+            diff = abs(lp_val - target_premium)
+            if diff < best_diff or (
+                abs(diff - best_diff) < 1e-6
+                and abs(chain[idx].strike - atm) < abs(chain[best_idx].strike - atm)
+            ):
+                best_idx = idx
+                best_lp = lp_val
+                best_diff = diff
+
+        def move_dir(lp_val: float) -> int:
+            # CE premium decreases as strike increases; PE premium increases as strike increases
+            if opt == "CE":
+                return 1 if lp_val > target_premium else (-1 if lp_val < target_premium else 0)
+            return 1 if lp_val < target_premium else (-1 if lp_val > target_premium else 0)
+
+        d0 = move_dir(start_lp)
+        near_tol = max(3.0, target_premium * 0.02)
+        if d0 != 0 and best_diff <= near_tol:
+            adj_idx = start_idx + d0
+            adj_lp = probe(adj_idx)
+            if adj_lp is not None:
+                update_best(adj_idx, adj_lp)
+            lo, hi = 1, 0
+        elif d0 > 0:
+            lo, hi = start_idx + 1, len(chain) - 1
+        elif d0 < 0:
+            lo, hi = 0, start_idx - 1
+        else:
+            lo, hi = 1, 0
+
+        while lo <= hi and rest_probes < max_probes:
+            mid = (lo + hi) // 2
+            mid_lp = probe(mid)
+            if mid_lp is None:
+                # Try moving inward toward start_idx/best_idx if a single strike quote failed
+                if mid < best_idx:
+                    lo = mid + 1
+                elif mid > best_idx:
+                    hi = mid - 1
+                else:
+                    break
+                continue
+            update_best(mid, mid_lp)
+            dm = move_dir(mid_lp)
+            if dm > 0:
+                lo = mid + 1
+            elif dm < 0:
+                hi = mid - 1
+            else:
+                break
+
+        for nb_idx in (best_idx - 1, best_idx + 1):
+            if 0 <= nb_idx < len(chain) and nb_idx not in probed and rest_probes < max_probes:
+                nb_lp = probe(nb_idx)
+                if nb_lp is not None:
+                    update_best(nb_idx, nb_lp)
+
+        best_contract = chain[best_idx]
+        cache_key = (index_name, opt, round(float(target_premium), 1))
+        self._premium_selection_cache[cache_key] = (
+            best_contract,
+            float(best_lp),
+            float(spot_price),
+            time.monotonic(),
+        )
+        logger.info(
+            "Selected %s %s strike %d (%s) at live premium ₹%.2f (target ~₹%.0f, spot %.2f)",
+            index_name,
+            opt,
+            best_contract.strike,
+            best_contract.tradingsymbol,
+            best_lp,
+            target_premium,
+            spot_price,
+        )
+        return best_contract, float(best_lp)
+
+    def select_option_contract(
+        self,
+        index_name: str,
+        spot_price: float,
+        option_type: str,
+        vix: float = 15.0,
+        ref_date: Optional[date] = None,
+        target_premium: Optional[float] = None,
+        prefer_live_quotes: bool = False,
+        force_refresh: bool = False,
+    ) -> InstrumentContract:
+        """Select the option contract matching target premium (or ATM/delta when target <= 0)."""
+        spec: IndexSpec = INDEX_SPECS[index_name]
+        opt = option_type.upper()
+        expiry = self._resolve_expiry(index_name, ref_date=ref_date)
+
+        if target_premium is not None:
+            eff_target = max(0.0, float(target_premium))
+        elif self.settings is not None and hasattr(self.settings, "get_target_premium"):
+            eff_target = max(0.0, float(self.settings.get_target_premium(index_name)))
+        else:
+            eff_target = max(0.0, float(getattr(spec, "target_premium", 0.0)))
+
+        if eff_target > 0:
+            cache_key = (index_name, opt, round(eff_target, 1))
+            cached = self._premium_selection_cache.get(cache_key)
+            if cached is not None and not force_refresh:
+                c_contract, _c_ltp, c_spot, c_ts = cached
+                if (
+                    (time.monotonic() - c_ts) <= 60.0
+                    and abs(float(spot_price) - c_spot) <= spec.strike_step
+                    and c_contract.expiry == expiry
+                ):
+                    return c_contract
+
+            if prefer_live_quotes and self._can_query_live_quotes():
+                live_res = self._select_contract_by_live_premium(
+                    index_name=index_name,
+                    spot_price=spot_price,
+                    option_type=opt,
+                    target_premium=eff_target,
+                    expiry=expiry,
+                    vix=vix,
+                    ref_date=ref_date,
+                    quote_ttl_sec=5.0 if force_refresh else 15.0,
+                )
+                if live_res is not None:
+                    return live_res[0]
+
+            strike = self.select_strike_by_theoretical_premium(
+                index_name,
+                spot_price,
+                opt,
+                target_premium=eff_target,
+                vix=vix,
+                ref_date=ref_date,
+            )
+            return self.resolve_contract_by_strike(
+                index_name, strike, opt, ref_date=ref_date, allow_searchscrip=prefer_live_quotes
+            )
+
+        strike = self.select_strike(index_name, spot_price, opt, vix=vix, ref_date=ref_date)
+        return self.resolve_contract_by_strike(
+            index_name, strike, opt, ref_date=ref_date, allow_searchscrip=prefer_live_quotes
         )

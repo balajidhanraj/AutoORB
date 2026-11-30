@@ -60,6 +60,7 @@ class IndexSpec:
     trail_step_pts: float
     target_delta_min: float = 0.55
     target_delta_max: float = 0.65
+    target_premium: float = 0.0
     product_type: str = "M"
 
     @property
@@ -94,6 +95,7 @@ INDEX_SPECS: Dict[str, IndexSpec] = {
         breakeven_trigger_pts=20.0,
         target1_pts=40.0,
         trail_step_pts=15.0,
+        target_premium=200.0,
         product_type="M",
     ),
     "BANKNIFTY": IndexSpec(
@@ -110,6 +112,7 @@ INDEX_SPECS: Dict[str, IndexSpec] = {
         breakeven_trigger_pts=45.0,
         target1_pts=80.0,
         trail_step_pts=30.0,
+        target_premium=600.0,
         product_type="M",
     ),
 }
@@ -174,6 +177,8 @@ class AppSettings(BaseModel):
     gann_stop_atr_mult: float = Field(default=0.5)
     banknifty_be_pyramiding: bool = Field(default=False)
     allow_concurrent_indices: bool = Field(default=True)
+    nifty_target_premium: float = Field(default=200.0)
+    banknifty_target_premium: float = Field(default=600.0)
     tuesday_expiry_boost: bool = Field(default=True)
     max_weekly_losses: int = Field(default=0)
     entry_slippage_buffer: float = Field(default=2.5)
@@ -216,6 +221,16 @@ class AppSettings(BaseModel):
         if normalized not in {"PAPER", "LIVE"}:
             raise ValueError("MODE must be either 'PAPER' or 'LIVE'")
         return normalized
+
+    def get_target_premium(self, index_name: str) -> float:
+        """Return configured target option buying premium for an index (0 = ATM/delta mode)."""
+        key = str(index_name or "").strip().upper()
+        if key == "NIFTY":
+            return max(0.0, float(self.nifty_target_premium))
+        if key == "BANKNIFTY":
+            return max(0.0, float(self.banknifty_target_premium))
+        spec = INDEX_SPECS.get(key)
+        return max(0.0, float(spec.target_premium)) if spec else 0.0
 
 
 def _parse_bool(raw: str | None, default: bool = True) -> bool:
@@ -295,6 +310,8 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         gann_stop_atr_mult=float(os.getenv("GANN_STOP_ATR_MULT", "0.5") or 0.5),
         banknifty_be_pyramiding=_parse_bool(os.getenv("BANKNIFTY_BE_PYRAMIDING"), default=False),
         allow_concurrent_indices=_parse_bool(os.getenv("ALLOW_CONCURRENT_INDICES"), default=True),
+        nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "200.0") or 200.0),
+        banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "600.0") or 600.0),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=True),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
         signal_check_interval_sec=float(os.getenv("SIGNAL_CHECK_INTERVAL_SEC", "60.0") or 60.0),

@@ -147,7 +147,9 @@ def test_strike_rounding_and_delta_selection(tmp_path: Path) -> None:
     assert ce_strike in (24450, 24500)
     assert pe_strike in (24500, 24550)
 
-    bnf_contract = mapper.select_option_contract("BANKNIFTY", 51500.0, "CE", vix=15.0, ref_date=date(2026, 11, 16))
+    bnf_contract = mapper.select_option_contract(
+        "BANKNIFTY", 51500.0, "CE", vix=15.0, ref_date=date(2026, 11, 16), target_premium=0.0
+    )
     assert bnf_contract.lot_size == 30
     assert bnf_contract.strike in (51400, 51500)
 
@@ -1963,7 +1965,8 @@ def test_gann_box_5m_strategy_atm_protection_and_persist(tmp_path: Path) -> None
     assert ap["protection_enabled"] is True
     assert ap["indices"]["NIFTY"]["atm_strike"] == 25100
     assert ap["indices"]["NIFTY"]["htf_view"] == 1
-    assert "ATM 25100 CE" in ap["indices"]["NIFTY"]["recommended_label"]
+    assert ap["indices"]["NIFTY"]["recommended_side"] == "CE"
+    assert "BUY " in ap["indices"]["NIFTY"]["recommended_label"] and "CE (~₹200)" in ap["indices"]["NIFTY"]["recommended_label"]
     assert ap["indices"]["BANKNIFTY"]["atm_strike"] == 60100
 
     # Switch profile & persist across restart
@@ -2427,3 +2430,192 @@ def test_option_quote_rejects_spot_price_leak_and_dashboard_refresh(tmp_path: Pa
     assert "btn-hdr-refresh" in desk_html and "btn-rad-refresh" in desk_html
     assert "m-btn-refresh" in mob_html and "m-pill-refresh" in mob_html
     assert "m-btn-refresh" in www_html and "m-pill-refresh" in www_html
+
+
+def test_premium_targeted_strike_selection_nifty_200_banknifty_600(tmp_path: Path) -> None:
+    """Verify NIFTY targets ~₹200 and BANKNIFTY targets ~₹600 via live chain search & offline fallback."""
+    from fastapi.testclient import TestClient
+    from broker.instrument_mapper import InstrumentContract
+    from database.connection import get_db
+
+    # 1. Default target premiums in AppSettings
+    default_settings = _make_settings(tmp_path / "def", mode="PAPER")
+    assert default_settings.nifty_target_premium == 200.0
+    assert default_settings.banknifty_target_premium == 600.0
+    assert default_settings.get_target_premium("NIFTY") == 200.0
+    assert default_settings.get_target_premium("BANKNIFTY") == 600.0
+
+    # 2. Populate synthetic NFO option chains and monotonic live prices
+    quote_book: Dict[str, Dict[str, Any]] = {}
+    quote_calls = 0
+
+    def fake_get_quotes(exchange: str, token: str, expected_tsym: str = "") -> Dict[str, Any]:
+        nonlocal quote_calls
+        quote_calls += 1
+        return dict(quote_book.get(token, {}))
+
+    client = ShoonyaClient(default_settings)
+    client.get_quotes = fake_get_quotes  # type: ignore[method-assign]
+    mapper = InstrumentMapper(client, settings=default_settings)
+
+    nf_exp = get_target_expiry("NIFTY", ref_date=date(2026, 11, 30))
+    bnf_exp = get_target_expiry("BANKNIFTY", ref_date=date(2026, 11, 30))
+    mapper._resolved_expiries["NIFTY"] = nf_exp
+    mapper._resolved_expiries["BANKNIFTY"] = bnf_exp
+
+    def register_contract(idx: str, exp: date, opt: str, strike: int, lot_size: int, lp: float) -> None:
+        tok = f"TOK_{idx}_{opt}_{strike}"
+        tsym = f"{idx}{exp.strftime('%d%b%y').upper()}{'C' if opt == 'CE' else 'P'}{strike}"
+        mapper._contracts[(idx, exp, opt, strike)] = InstrumentContract(
+            index_name=idx,
+            tradingsymbol=tsym,
+            token=tok,
+            exchange="NFO",
+            lot_size=lot_size,
+            strike=strike,
+            option_type=opt,
+            expiry=exp,
+        )
+        quote_book[tok] = {
+            "stat": "Ok",
+            "exch": "NFO",
+            "token": tok,
+            "tsym": tsym,
+            "lp": f"{lp:.2f}",
+        }
+
+    for stk in range(25000, 26650, 50):
+        ce_lp = max(5.0, round(135.0 + 0.67 * (25800 - stk) if stk <= 25800 else 135.0 * (0.88 ** ((stk - 25800) / 50.0)), 2))
+        pe_lp = max(5.0, round(140.0 + 0.64 * (stk - 25800) if stk >= 25800 else 140.0 * (0.88 ** ((25800 - stk) / 50.0)), 2))
+        register_contract("NIFTY", nf_exp, "CE", stk, 65, ce_lp)
+        register_contract("NIFTY", nf_exp, "PE", stk, 65, pe_lp)
+
+    for stk in range(62300, 65700, 100):
+        ce_lp = max(
+            10.0,
+            round(
+                1410.0 + 0.65 * (63900 - stk)
+                if stk <= 63900
+                else (
+                    1410.0 - 80.5 * ((stk - 63900) / 100.0)
+                    if stk <= 65400
+                    else 200.0 * (0.85 ** ((stk - 65400) / 100.0))
+                ),
+                2,
+            ),
+        )
+        pe_lp = max(
+            10.0,
+            round(
+                1395.0 + 0.65 * (stk - 63900)
+                if stk >= 63900
+                else (
+                    1395.0 - 80.0 * ((63900 - stk) / 100.0)
+                    if stk >= 62300
+                    else 115.0 * (0.85 ** ((62300 - stk) / 100.0))
+                ),
+                2,
+            ),
+        )
+        register_contract("BANKNIFTY", bnf_exp, "CE", stk, 30, ce_lp)
+        register_contract("BANKNIFTY", bnf_exp, "PE", stk, 30, pe_lp)
+
+    # 3. Binary search picks ~₹200 NIFTY and ~₹600 BANKNIFTY using <= 10 REST probes each
+    quote_calls = 0
+    nf_ce = mapper.select_option_contract("NIFTY", 25800.0, "CE", vix=15.0, ref_date=date(2026, 11, 30), prefer_live_quotes=True, force_refresh=True)
+    assert quote_calls <= 10
+    assert nf_ce.strike == 25700  # ₹202.00 vs 25650=₹235.50 / 25750=₹168.50
+
+    quote_calls = 0
+    nf_pe = mapper.select_option_contract("NIFTY", 25800.0, "PE", vix=15.0, ref_date=date(2026, 11, 30), prefer_live_quotes=True, force_refresh=True)
+    assert quote_calls <= 10
+    assert nf_pe.strike == 25900  # ₹204.00
+
+    quote_calls = 0
+    bnf_ce = mapper.select_option_contract("BANKNIFTY", 63900.0, "CE", vix=15.8, ref_date=date(2026, 11, 30), prefer_live_quotes=True, force_refresh=True)
+    assert quote_calls <= 10
+    assert bnf_ce.strike == 64900  # ₹605.00 (skips ₹1410 ATM 63900 CE!)
+
+    quote_calls = 0
+    bnf_pe = mapper.select_option_contract("BANKNIFTY", 63900.0, "PE", vix=15.8, ref_date=date(2026, 11, 30), prefer_live_quotes=True, force_refresh=True)
+    assert quote_calls <= 10
+    assert bnf_pe.strike == 62900  # ₹595.00
+
+    # 4. End-to-end RiskManager.execute_entry uses the ~₹200 NIFTY and ~₹600 BANKNIFTY contracts
+    rm = RiskManager(default_settings, client, mapper)
+    client.update_ltp("NSE|26000", 25805.0)
+    client.update_ltp("NSE|26009", 63920.0)
+
+    sig_bnf = ORBSignal(
+        index_name="BANKNIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 11, 30, 10, 5, 0),
+        spot_close=63920.0,
+        orh=63900.0,
+        orl=63600.0,
+        vwap=63820.0,
+        rsi=72.0,
+        india_vix=15.8,
+    )
+    pos_bnf = rm.execute_entry(sig_bnf, lots=1)
+    assert pos_bnf is not None
+    assert pos_bnf.contract.strike == 64900
+    assert 600.0 <= pos_bnf.entry_avg_price <= 615.0
+
+    sig_nf = ORBSignal(
+        index_name="NIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 11, 30, 10, 6, 0),
+        spot_close=25805.0,
+        orh=25790.0,
+        orl=25650.0,
+        vwap=25740.0,
+        rsi=71.0,
+        india_vix=15.0,
+    )
+    pos_nf = rm.execute_entry(sig_nf, lots=1)
+    assert pos_nf is not None
+    assert pos_nf.contract.strike == 25700
+    assert 195.0 <= pos_nf.entry_avg_price <= 210.0
+
+    # 5. Offline unauthenticated fallback uses Black-76 theoretical selection cleanly
+    offline_client = ShoonyaClient(_make_settings(tmp_path / "off", mode="PAPER"))
+    offline_mapper = InstrumentMapper(offline_client, settings=default_settings)
+    assert offline_mapper._can_query_live_quotes() is False
+    off_bnf = offline_mapper.select_option_contract("BANKNIFTY", 63900.0, "CE", vix=15.8, ref_date=date(2026, 11, 25))
+    assert off_bnf.strike > 63900  # ~34 DTE monthly option ~₹600 target picks OTM strike > 63900
+    off_bnf_near = offline_mapper.select_option_contract("BANKNIFTY", 63900.0, "CE", vix=15.8, ref_date=date(2026, 11, 23))
+    assert off_bnf_near.strike < 63900  # 1 DTE expiry (~₹250 ATM) picks ITM strike < 63900 to reach ~₹600
+    off_nf = offline_mapper.select_option_contract("NIFTY", 25800.0, "CE", vix=15.0, ref_date=date(2026, 11, 30))
+    assert 25000 <= off_nf.strike <= 26500
+
+    # 6. Strategy config API persists updates & setting 0 reverts to ATM/delta mode, plus UI inputs exist
+    orch = TradingSystemOrchestrator(settings=_make_settings(tmp_path / "api", mode="PAPER"))
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as api_c:
+        get_r = api_c.get("/api/settings/strategy")
+        assert get_r.status_code == 200
+        assert get_r.json()["strategy_config"]["nifty_target_premium"] == 200.0
+        assert get_r.json()["strategy_config"]["banknifty_target_premium"] == 600.0
+
+        post_r = api_c.post(
+            "/api/settings/strategy",
+            json={"nifty_target_premium": 0.0, "banknifty_target_premium": 0.0},
+        )
+        assert post_r.status_code == 200
+        assert post_r.json()["ok"] is True
+        assert orch.settings.nifty_target_premium == 0.0
+        assert orch.settings.banknifty_target_premium == 0.0
+
+    atm_bnf = orch.mapper.select_option_contract("BANKNIFTY", 51500.0, "CE", vix=15.0, ref_date=date(2026, 11, 16))
+    assert atm_bnf.strike in (51400, 51500)
+
+    root = Path(__file__).resolve().parent.parent
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    assert "cfg-nf-prem" in desk_html and "cfg-bnf-prem" in desk_html
+    assert "ms-nf-prem" in mob_html and "ms-bnf-prem" in mob_html
+    assert "ms-nf-prem" in www_html and "ms-bnf-prem" in www_html
+

@@ -52,7 +52,7 @@ class TradingSystemOrchestrator:
         )
         self.client = ShoonyaClient(self.settings)
         self.auth = ShoonyaAuthenticator(self.settings, self.client.api, notifier=self.notifier)
-        self.mapper = InstrumentMapper(self.client)
+        self.mapper = InstrumentMapper(self.client, settings=self.settings)
         self.strategy = ORBStrategy(self.settings)
         self.risk_manager = RiskManager(
             self.settings,
@@ -927,6 +927,36 @@ class TradingSystemOrchestrator:
                 except Exception as exc:
                     logger.debug("Option REST refresh skipped for %s: %s", c.tradingsymbol, exc)
 
+    def _warm_premium_strike_candidates(self, force_refresh: bool = False) -> None:
+        """Warm live option quotes & premium-targeted strikes in the background without blocking /api/status."""
+        if self.mapper.cached_count == 0 or not self.mapper._can_query_live_quotes():
+            return
+        vix = self.client.get_ltp(INDIA_VIX_KEY) or 15.0
+        for index_name, spec in INDEX_SPECS.items():
+            target_prem = (
+                self.settings.get_target_premium(index_name)
+                if hasattr(self.settings, "get_target_premium")
+                else float(getattr(spec, "target_premium", 0.0))
+            )
+            if target_prem <= 0:
+                continue
+            spot_ltp = self.client.get_ltp(spec.spot_key)
+            if spot_ltp is None or spot_ltp <= 0:
+                continue
+            for side in ("CE", "PE"):
+                try:
+                    self.mapper.select_option_contract(
+                        index_name=index_name,
+                        spot_price=float(spot_ltp),
+                        option_type=side,
+                        vix=float(vix),
+                        target_premium=target_prem,
+                        prefer_live_quotes=True,
+                        force_refresh=force_refresh,
+                    )
+                except Exception as exc:
+                    logger.debug("Premium strike warm skipped for %s %s: %s", index_name, side, exc)
+
     def refresh_dashboard_snapshot(self) -> Dict[str, Any]:
         """Force-refresh market quotes, active option LTPs, broker books (when authed), and status snapshot."""
         dt = datetime.now(IST)
@@ -938,6 +968,7 @@ class TradingSystemOrchestrator:
         if tick_stale:
             self._refresh_spot_and_vix_via_rest(dt, force=True)
             self._refresh_active_options_via_rest(force=True)
+        self._warm_premium_strike_candidates(force_refresh=True)
         if self.auth.last_token_date or self.settings.mode == "LIVE":
             try:
                 self.client.get_live_broker_snapshot(force=True)
@@ -971,7 +1002,7 @@ class TradingSystemOrchestrator:
             try:
                 if self.mapper.cached_count == 0:
                     self.run_instrument_cache()
-                resolved_c = self.mapper.select_option_contract(idx_name, float(strike), opt_type)
+                resolved_c = self.mapper.resolve_contract_by_strike(idx_name, strike, opt_type)
                 if resolved_c and resolved_c.tradingsymbol:
                     tsym = resolved_c.tradingsymbol
             except Exception as e:
@@ -1274,6 +1305,8 @@ class TradingSystemOrchestrator:
                 "tuesday_expiry_boost": bool(s.tuesday_expiry_boost),
                 "banknifty_be_pyramiding": bool(s.banknifty_be_pyramiding),
                 "allow_concurrent_indices": bool(getattr(s, "allow_concurrent_indices", True)),
+                "nifty_target_premium": float(getattr(s, "nifty_target_premium", 200.0)),
+                "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 600.0)),
             }
 
     @staticmethod
@@ -1373,6 +1406,8 @@ class TradingSystemOrchestrator:
             "gann_stop_atr_mult": (0.05, 3.0, float),
             "max_trades_per_day": (1, 20, int),
             "max_weekly_losses": (0, 10, int),
+            "nifty_target_premium": (0.0, 2000.0, float),
+            "banknifty_target_premium": (0.0, 5000.0, float),
         }
         parsed_nums: Dict[str, Any] = {}
         for k, (lo, hi, caster) in num_specs.items():
@@ -1446,6 +1481,9 @@ class TradingSystemOrchestrator:
             setattr(s, k, val)
         for k, val in parsed_bools.items():
             setattr(s, k, val)
+
+        if "nifty_target_premium" in parsed_nums or "banknifty_target_premium" in parsed_nums:
+            self.mapper.clear_premium_cache()
 
         return orb_or_ind_changed
 
@@ -1739,6 +1777,8 @@ class TradingSystemOrchestrator:
 
         # Refresh active option LTP via REST when WS ticks are stale so PAPER/LIVE MTM & SL stay live
         self._refresh_active_options_via_rest(force=tick_stale)
+        if is_nse_trading_day(dt.date()) and self.settings.market_open_time <= dt.time() < self.settings.market_close_time:
+            self._warm_premium_strike_candidates(force_refresh=False)
 
         vix = self.client.get_ltp(INDIA_VIX_KEY)
         cur_bucket = dt.replace(minute=(dt.minute // 5) * 5, second=0, microsecond=0)
@@ -2145,24 +2185,49 @@ class TradingSystemOrchestrator:
         alloc_pct = 75 if is_tuesday else 50
         alloc_fund = round(avail_fund * (alloc_pct / 100.0), 2)
 
+        target_prem = (
+            self.settings.get_target_premium(index_name)
+            if hasattr(self.settings, "get_target_premium")
+            else float(getattr(spec, "target_premium", 0.0))
+        )
         actual_symbol_ce = ""
         actual_symbol_pe = ""
-        atm_premium = 120.0 if index_name == "NIFTY" else 260.0
+        ce_strike_sel: Optional[int] = None
+        pe_strike_sel: Optional[int] = None
+        ce_ltp: Optional[float] = None
+        pe_ltp: Optional[float] = None
+        atm_premium = target_prem if target_prem > 0 else (120.0 if index_name == "NIFTY" else 260.0)
         if spot_ltp is not None and spot_ltp > 0:
             try:
-                c = self.mapper.select_option_contract(index_name, spot_ltp, "CE", vix=vix or 15.0)
+                c = self.mapper.select_option_contract(
+                    index_name,
+                    spot_ltp,
+                    "CE",
+                    vix=vix or 15.0,
+                    target_premium=target_prem,
+                    prefer_live_quotes=False,
+                )
                 actual_symbol_ce = c.tradingsymbol
-                token_key = f"{c.exchange}|{c.token}"
-                cached_ltp = self.client.get_ltp(token_key)
-                if cached_ltp is not None and is_sane_option_ltp(
-                    cached_ltp, c.strike, c.option_type, spot_price=spot_ltp
-                ):
-                    atm_premium = float(cached_ltp)
+                ce_strike_sel = c.strike
+                ce_ltp = self.mapper.get_cached_option_ltp(c, spot_ltp)
+                if ce_ltp is not None:
+                    atm_premium = float(ce_ltp)
             except Exception:
                 pass
             try:
-                c_pe = self.mapper.select_option_contract(index_name, spot_ltp, "PE", vix=vix or 15.0)
+                c_pe = self.mapper.select_option_contract(
+                    index_name,
+                    spot_ltp,
+                    "PE",
+                    vix=vix or 15.0,
+                    target_premium=target_prem,
+                    prefer_live_quotes=False,
+                )
                 actual_symbol_pe = c_pe.tradingsymbol
+                pe_strike_sel = c_pe.strike
+                pe_ltp = self.mapper.get_cached_option_ltp(c_pe, spot_ltp)
+                if ce_ltp is None and pe_ltp is not None:
+                    atm_premium = float(pe_ltp)
             except Exception:
                 pass
 
@@ -2184,20 +2249,42 @@ class TradingSystemOrchestrator:
             if (spot_ltp is not None and spot_ltp > 0)
             else None
         )
+        disp_ce_strike = ce_strike_sel if ce_strike_sel is not None else atm_strike
+        disp_pe_strike = pe_strike_sel if pe_strike_sel is not None else atm_strike
         candidate_ce = "--"
         candidate_pe = "--"
-        if atm_strike is not None:
+        if disp_ce_strike is not None:
             lots_lbl = f"{lots} lot{'s' if lots > 1 else ''}"
-            candidate_ce = f"{index_name} {atm_strike} CE ({total_qty} qty / {lots_lbl} [{product_type_label}])"
-            candidate_pe = f"{index_name} {atm_strike} PE ({total_qty} qty / {lots_lbl} [{product_type_label}])"
+            ce_prem_tag = (
+                f" @ ₹{ce_ltp:.0f}"
+                if ce_ltp is not None
+                else (f" ~₹{target_prem:.0f}" if target_prem > 0 else "")
+            )
+            pe_prem_tag = (
+                f" @ ₹{pe_ltp:.0f}"
+                if pe_ltp is not None
+                else (f" ~₹{target_prem:.0f}" if target_prem > 0 else "")
+            )
+            candidate_ce = f"{index_name} {disp_ce_strike} CE{ce_prem_tag} ({total_qty} qty / {lots_lbl} [{product_type_label}])"
+            candidate_pe = f"{index_name} {disp_pe_strike} PE{pe_prem_tag} ({total_qty} qty / {lots_lbl} [{product_type_label}])"
 
         rec_side = "CE" if htf_view == 1 else ("PE" if htf_view == -1 else None)
         rec_symbol = actual_symbol_ce if rec_side == "CE" else (actual_symbol_pe if rec_side == "PE" else "")
-        rec_label = (
-            f"BUY ATM {atm_strike} {rec_side}"
-            if (atm_strike is not None and rec_side is not None)
-            else (f"ATM {atm_strike} — WAIT (NO VIEW)" if atm_strike is not None else "WAIT")
-        )
+        rec_strike = disp_ce_strike if rec_side == "CE" else (disp_pe_strike if rec_side == "PE" else atm_strike)
+        rec_ltp = ce_ltp if rec_side == "CE" else (pe_ltp if rec_side == "PE" else None)
+        if rec_strike is not None and rec_side is not None:
+            if target_prem > 0:
+                rec_label = f"BUY {rec_strike} {rec_side} (~₹{int(round(rec_ltp or target_prem))})"
+            else:
+                rec_label = f"BUY ATM {rec_strike} {rec_side}"
+        elif atm_strike is not None:
+            rec_label = (
+                f"~₹{int(round(target_prem))} ({atm_strike}) — WAIT (NO VIEW)"
+                if target_prem > 0
+                else f"ATM {atm_strike} — WAIT (NO VIEW)"
+            )
+        else:
+            rec_label = "WAIT"
         atm_prot_ok = (ce_rsi_ok if ce_price_ok else (pe_rsi_ok if pe_price_ok else (htf_view != 0 if use_gann_prot else True)))
 
         ce_score = sum([system_ready, vix_ready, orb_ready, ce_price_ok, ce_rsi_ok])
@@ -2348,6 +2435,11 @@ class TradingSystemOrchestrator:
             "lot_size": spec.lot_size,
             "total_qty": total_qty,
             "atm_premium": round(atm_premium, 2),
+            "target_premium": round(target_prem, 2),
+            "selected_ce_strike": disp_ce_strike,
+            "selected_pe_strike": disp_pe_strike,
+            "selected_ce_ltp": round(ce_ltp, 2) if ce_ltp is not None else None,
+            "selected_pe_ltp": round(pe_ltp, 2) if pe_ltp is not None else None,
             "est_margin": est_margin,
         }
 
@@ -2544,6 +2636,9 @@ class TradingSystemOrchestrator:
             atm_panel_indices[name] = {
                 "spot_ltp": spot_ltp,
                 "atm_strike": radar.get("atm_strike"),
+                "target_premium": radar.get("target_premium", 0.0),
+                "selected_ce_strike": radar.get("selected_ce_strike"),
+                "selected_pe_strike": radar.get("selected_pe_strike"),
                 "htf_view": radar.get("htf_view", 0),
                 "htf_view_label": radar.get("htf_view_label", "NEUTRAL"),
                 "htf_swing_high": st.htf_swing_high,
