@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=13"></script>
+  <script src="/static/api_client.js?v=14"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -82,76 +82,60 @@
       </div>
     </section>
 
-    <!-- Horizon & Index Filters -->
-    <section class="flex flex-wrap items-center justify-between gap-3 bg-surface-container-low glass-panel rounded-xl p-3">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="font-label-caps text-on-surface-variant mr-1">HORIZON:</span>
-        <button data-horizon="ALL" type="button" class="bt-horizon px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps font-bold cursor-pointer">ALL</button>
-        <button data-horizon="180" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">180D</button>
-        <button data-horizon="90" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">90D</button>
-        <button data-horizon="30" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">30D</button>
-        <button data-horizon="7" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">7D</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="font-label-caps text-on-surface-variant mr-1">INDEX:</span>
-        <button data-idx="ALL" type="button" class="bt-idx px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps font-bold cursor-pointer">ALL</button>
-        <button data-idx="NIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">NIFTY</button>
-        <button data-idx="BANKNIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">BANKNIFTY</button>
-      </div>
-    </section>
-
-    <!-- Core Performance KPIs -->
-    <section class="grid grid-cols-2 md:grid-cols-5 gap-3 tabular-nums">
-      <div class="p-4 rounded-xl bg-surface-container-low glass-panel">
-        <span class="font-label-caps text-on-surface-variant block">NET REALIZED P&amp;L</span>
-        <span id="bt-net-pnl" class="font-display-lg text-[24px] font-bold text-profit mt-1 block">--</span>
-      </div>
-      <div class="p-4 rounded-xl bg-surface-container-low glass-panel">
-        <span class="font-label-caps text-on-surface-variant block">WIN RATE</span>
-        <span id="bt-win-rate" class="font-display-lg text-[24px] font-bold text-on-surface mt-1 block">--</span>
-      </div>
-      <div class="p-4 rounded-xl bg-surface-container-low glass-panel">
-        <span class="font-label-caps text-on-surface-variant block">PROFIT FACTOR</span>
-        <span id="bt-pf" class="font-display-lg text-[24px] font-bold text-primary mt-1 block">--</span>
-      </div>
-      <div class="p-4 rounded-xl bg-surface-container-low glass-panel">
-        <span class="font-label-caps text-on-surface-variant block">MAX DRAWDOWN</span>
-        <span id="bt-dd" class="font-display-lg text-[24px] font-bold text-loss mt-1 block">--</span>
-      </div>
-      <div class="p-4 rounded-xl bg-surface-container-low glass-panel col-span-2 md:col-span-1">
-        <span class="font-label-caps text-on-surface-variant block">TRADES (W / L)</span>
-        <span id="bt-wl" class="font-display-lg text-[24px] font-bold text-on-surface mt-1 block">--</span>
-      </div>
-    </section>
-
-    <!-- Equity Curve + Histogram & Index Breakdown -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-8 bg-surface-container-low glass-panel rounded-xl p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="font-headline-md text-on-surface">Cumulative Equity Curve</h2>
-          <span id="bt-peak-label" class="font-data-mono-sm text-profit font-bold">PEAK: --</span>
-        </div>
-        <div id="bt-equity-svg" class="w-full min-h-[180px] rounded-lg bg-surface-container-lowest/60 p-2"></div>
-        <div>
-          <span class="font-label-caps text-on-surface-variant block mb-2">LAST 28 TRADES DISTRIBUTION</span>
-          <div id="bt-histogram" class="h-20 flex items-end gap-1 bg-surface-container-lowest/50 rounded-lg p-2"></div>
-        </div>
-      </div>
-
-      <div class="lg:col-span-4 bg-surface-container-low glass-panel rounded-xl p-4 space-y-3">
-        <h2 class="font-headline-md text-on-surface">Index Attribution</h2>
-        <div id="bt-index-breakdown" class="space-y-2 font-data-mono-sm"></div>
-      </div>
-    </section>
-
-    <!-- Monthly P&L Performance Chart -->
-    <section class="bg-surface-container-low glass-panel rounded-xl p-4 space-y-3">
+    <!-- On-the-Fly Finvasia Strategy Runner & Filters -->
+    <section class="flex flex-col gap-3 bg-surface-container-low glass-panel rounded-xl p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-headline-md text-on-surface">Monthly Net P&amp;L Performance</h2>
-        <span id="bt-monthly-summary" class="font-data-mono-sm text-profit font-bold">--</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-label-caps text-profit font-bold">ON-THE-FLY STRATEGY BACKTEST:</span>
+          <select id="bt-run-strategy" class="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface">
+            <option value="NIFTY_04011_ST" selected>09:15 ±0.4011% + ST(10,4)</option>
+            <option value="DUAL_ORB_HYBRID">Dual ORB / Hybrid</option>
+            <option value="GANN_BOX_5M">1st 5m Gann + ATM</option>
+          </select>
+          <select id="bt-run-lookback" class="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface">
+            <option value="30">Last 30D</option>
+            <option value="90">Last 90D</option>
+            <option value="180" selected>Last 180D</option>
+            <option value="365">Last 365D</option>
+          </select>
+          <select id="bt-run-source" class="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface">
+            <option value="AUTO" selected>Auto (Finvasia Live)</option>
+            <option value="FINVASIA">Finvasia Live Only</option>
+            <option value="CACHE">Local Cache</option>
+            <option value="YAHOO">Yahoo Live (≤60D)</option>
+          </select>
+          <button id="bt-run-live-btn" type="button" class="h-8 px-3.5 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN LIVE BACKTEST</button>
+        </div>
+        <span id="bt-source-badge" class="px-2.5 py-1 rounded-lg bg-surface-container text-profit font-data-mono-sm text-[11px] font-bold">SOURCE: AUTO</span>
       </div>
-      <div id="bt-monthly-chart" class="w-full min-h-[210px] rounded-lg bg-surface-container-lowest/60 p-3 overflow-x-auto"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-outline-variant/20">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-label-caps text-on-surface-variant mr-1">HORIZON:</span>
+          <button data-horizon="ALL" type="button" class="bt-horizon px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps font-bold cursor-pointer">ALL</button>
+          <button data-horizon="180" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">180D</button>
+          <button data-horizon="90" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">90D</button>
+          <button data-horizon="30" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">30D</button>
+          <button data-horizon="7" type="button" class="bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">7D</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-label-caps text-on-surface-variant mr-1">INDEX:</span>
+          <button data-idx="ALL" type="button" class="bt-idx px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps font-bold cursor-pointer">ALL</button>
+          <button data-idx="NIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">NIFTY</button>
+          <button data-idx="BANKNIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">BANKNIFTY</button>
+        </div>
+      </div>
     </section>
+
+    <!-- Full Backtest Insights Suite (7 KPIs, Run Summary Equity Curve, Year/Heatmap, Transactions Analytics) -->
+    <section id="bt-insights-root"></section>
+
+    <!-- Legacy Hidden Anchors for Compat -->
+    <div class="hidden">
+      <span id="bt-net-pnl"></span><span id="bt-win-rate"></span><span id="bt-pf"></span><span id="bt-dd"></span><span id="bt-wl"></span>
+      <span id="bt-peak-label"></span><div id="bt-equity-svg"></div><div id="bt-histogram"></div><div id="bt-index-breakdown"></div>
+      <span id="bt-monthly-summary"></span><div id="bt-monthly-chart"></div>
+    </div>
 
     <!-- Full Trade Ledger Table -->
     <section class="bg-surface-container-low glass-panel rounded-xl p-4 space-y-3">
@@ -188,6 +172,9 @@
       let liveSnap = {};
       let btHorizon = 'ALL';
       let btIndex = 'ALL';
+      let btMeta = {};
+      let btSource = 'AUTO';
+      let autoRanOnce = false;
 
       function updateThemeIcon() {
         const ic = document.getElementById('bt-theme-icon');
@@ -217,6 +204,45 @@
         };
       }
 
+      function updateSourceBadge() {
+        const el = document.getElementById('bt-source-badge');
+        if (!el) return;
+        const cov = (btMeta.start_date || (btMeta.data_meta && btMeta.data_meta.coverage_start))
+          ? ` • ${btMeta.start_date || btMeta.data_meta.coverage_start} → ${btMeta.end_date || btMeta.data_meta.coverage_end}`
+          : '';
+        el.textContent = `${btSource || 'AUTO'} • ${btMeta.strategy_profile || 'NIFTY_04011_ST'}${cov}`;
+      }
+
+      async function runLiveBacktest(forceRefresh = false) {
+        const btn = document.getElementById('bt-run-live-btn');
+        if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
+        try {
+          const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
+          const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 180);
+          const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
+          const indices = btIndex === 'ALL' ? (strat === 'NIFTY_04011_ST' ? ['NIFTY'] : ['NIFTY', 'BANKNIFTY']) : [btIndex];
+          const res = await A.api.runBacktest({
+            strategy_profile: strat,
+            lookback_days: lookback,
+            data_source: source,
+            force_refresh: forceRefresh,
+            indices,
+            use_live_gates: true,
+            save: false,
+          });
+          allTrades = (res.trades || []).map(t => normalizeTrade(t, 'BACKTEST'));
+          btMeta = res.meta || {};
+          btSource = res.data_source || btMeta.data_source || source;
+          updateSourceBadge();
+          renderBacktest();
+          A.showToast(res.message || `Backtest complete (${btSource})`, 'info');
+        } catch (err) {
+          A.showToast(err.message || 'Backtest failed', 'error');
+        } finally {
+          if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
+        }
+      }
+
       async function syncData(isManual = false) {
         if (isManual && A.setButtonLoading) {
           A.setButtonLoading('bt-refresh-btn', true, 'SYNCING...');
@@ -227,8 +253,15 @@
             A.api.getStatus().catch(() => ({}))
           ]);
           liveSnap = stRes || {};
+          btMeta = (btRes && btRes.meta) || btMeta || {};
+          btSource = (btRes && (btRes.data_source || btMeta.data_source)) || btSource;
           const rawBt = (btRes && btRes.trades) || [];
           const rawLive = (liveSnap && liveSnap.completed_trades) || [];
+          if (!rawBt.length && !autoRanOnce) {
+            autoRanOnce = true;
+            await runLiveBacktest(false);
+            return;
+          }
           const seen = new Set();
           const merged = [];
           for (const t of rawBt) {
@@ -243,6 +276,7 @@
           }
           merged.sort((a, b) => (a.date + a.in_t).localeCompare(b.date + b.in_t));
           allTrades = merged;
+          updateSourceBadge();
           renderLiveStrip();
           renderBacktest();
         } catch (err) {
@@ -344,6 +378,11 @@
         }).join('') || '<div class="text-on-surface-variant">No data for current filter.</div>';
 
         renderMonthlyChart(trades);
+        if (A.renderBacktestInsights) {
+          A.renderBacktestInsights('bt-insights-root', trades, {
+            capital: Number(liveSnap.capital) > 0 ? Number(liveSnap.capital) : 100000
+          });
+        }
 
         const rows = trades.slice().reverse().slice(0, 200);
         document.getElementById('bt-ledger-body').innerHTML = rows.map(t => `
@@ -444,6 +483,8 @@
 
       document.getElementById('bt-search').addEventListener('input', renderBacktest);
       document.getElementById('bt-refresh-btn').addEventListener('click', () => syncData(true));
+      const runLiveBtn = document.getElementById('bt-run-live-btn');
+      if (runLiveBtn) runLiveBtn.addEventListener('click', () => runLiveBacktest(true));
 
       syncData(false);
       setInterval(() => syncData(false), 15000);

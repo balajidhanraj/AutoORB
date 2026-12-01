@@ -2815,3 +2815,179 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert "NIFTY_04011_ST" in www_html and "ms-04011-pct" in www_html and "ms-04011-max" in www_html
 
 
+def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
+    """Verify on-the-fly Finvasia TPSeries fetch (no local disk), memory TTL caching, and full Insights API/UI."""
+    from fastapi.testclient import TestClient
+    from database.connection import get_db
+    from engine.backtest_insights import clear_in_memory_cache, compute_backtest_insights
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    clear_in_memory_cache()
+    prod_settings = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "daily_token.json"),
+        data_dir=str(tmp_path / "data"),
+        log_dir=str(tmp_path / "logs"),
+    )
+    orch = TradingSystemOrchestrator(settings=prod_settings)
+
+    # Synthesize 3 trading days (Mon Nov 16, Tue Nov 17, Wed Nov 18, 2026) directly as Finvasia TPSeries rows
+    nf_rows: list[dict[str, Any]] = []
+    vix_rows: list[dict[str, Any]] = []
+    days = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)]
+    for day_idx, d in enumerate(days):
+        t_cur = _ist_dt(d.year, d.month, d.day, 9, 15)
+        t_end = _ist_dt(d.year, d.month, d.day, 15, 25)
+        bar_n = 0
+        while t_cur <= t_end:
+            if day_idx == 0:
+                # Day 1: C0=24000 -> breaks above 24096.26 at 09:30 -> strong CE rally (win)
+                px = 24000.0 if bar_n == 0 else (24050.0 if bar_n < 3 else 24115.0 + (bar_n - 3) * 6.0)
+            elif day_idx == 1:
+                # Day 2: C0=24300 -> breaks below 24202.53 at 09:30 -> snaps back sharply (loss)
+                px = 24300.0 if bar_n == 0 else (24250.0 if bar_n < 3 else (24160.0 if bar_n < 6 else 24360.0 + (bar_n - 6) * 4.0))
+            else:
+                # Day 3: C0=24400 -> breaks above 24497.87 at 09:30 -> steady CE rally (win)
+                px = 24400.0 if bar_n == 0 else (24440.0 if bar_n < 3 else 24520.0 + (bar_n - 3) * 5.0)
+            ssboe = str(int(t_cur.timestamp()))
+            nf_rows.append(
+                {
+                    "ssboe": ssboe,
+                    "into": f"{px - 3:.2f}",
+                    "inth": f"{px + 12:.2f}",
+                    "intl": f"{px - 12:.2f}",
+                    "intc": f"{px:.2f}",
+                    "intv": "100000",
+                }
+            )
+            vix_rows.append(
+                {
+                    "ssboe": ssboe,
+                    "into": "15.2",
+                    "inth": "15.5",
+                    "intl": "15.0",
+                    "intc": "15.3",
+                    "intv": "0",
+                }
+            )
+            t_cur += timedelta(minutes=5)
+            bar_n += 1
+
+    fetch_calls = {"26000": 0, "26017": 0}
+
+    def fake_tpseries(exchange: str, token: str, starttime: int, endtime: int | None = None, intrv: str = "5") -> list[dict[str, Any]]:
+        fetch_calls[token] = fetch_calls.get(token, 0) + 1
+        src = vix_rows if token == "26017" else nf_rows
+        return [
+            r for r in src
+            if starttime <= int(r["ssboe"]) <= (endtime or 9999999999)
+        ]
+
+    orch.client.get_time_price_series = fake_tpseries  # type: ignore[method-assign]
+
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as api_c:
+        # 1. Run NIFTY_04011_ST directly on Finvasia stream
+        r1 = api_c.post(
+            "/api/backtest/run",
+            json={
+                "strategy_profile": "NIFTY_04011_ST",
+                "data_source": "FINVASIA",
+                "start_date": "2026-11-16",
+                "end_date": "2026-11-18",
+                "indices": ["NIFTY"],
+                "use_live_gates": True,
+                "save": False,
+            },
+        )
+        assert r1.status_code == 200
+        j1 = r1.json()
+        assert j1["ok"] is True
+        assert j1["data_source"] == "FINVASIA_LIVE"
+        assert j1["count"] == 3
+        assert fetch_calls["26000"] == 1
+        assert fetch_calls["26017"] == 1
+
+        ins = j1["insights"]
+        k = ins["kpis"]
+        assert k["total_trades"] == 3
+        assert k["wins"] == 2 and k["losses"] == 1
+        assert k["win_loss_ratio"] == "2:1"
+        assert k["winning_probability"] == 66.67
+        assert k["risk_per_trade_pct"] > 0
+        assert k["max_drawdown"] > 0
+        assert k["drawdown_days"] >= 1
+        assert k["win_streak"] == 1 and k["loss_streak"] == 1
+        assert len(ins["equity_curve"]) == 3
+        assert ins["by_year"][0]["year"] == "2026"
+        assert ins["monthly_heatmap"]["2026"]["11"]["trades"] == 3
+        assert ins["by_instrument"][0]["name"] == "NIFTY"
+        assert {t["name"] for t in ins["by_trade_type"]} == {"Call Option Long", "Put Option Long"}
+        assert [d["name"] for d in ins["by_day_of_week"]] == ["Monday", "Tuesday", "Wednesday"]
+
+        # 2. Second identical call reuses in-memory cache (no new Finvasia API hits)
+        r2 = api_c.post(
+            "/api/backtest/run",
+            json={
+                "strategy_profile": "NIFTY_04011_ST",
+                "data_source": "FINVASIA",
+                "start_date": "2026-11-16",
+                "end_date": "2026-11-18",
+                "indices": ["NIFTY"],
+                "use_live_gates": True,
+                "save": False,
+            },
+        )
+        assert r2.status_code == 200 and fetch_calls["26000"] == 1
+
+        # 3. force_refresh=True bypasses in-memory cache cleanly
+        r3 = api_c.post(
+            "/api/backtest/run",
+            json={
+                "strategy_profile": "NIFTY_04011_ST",
+                "data_source": "FINVASIA",
+                "force_refresh": True,
+                "start_date": "2026-11-16",
+                "end_date": "2026-11-18",
+                "indices": ["NIFTY"],
+                "use_live_gates": True,
+                "save": False,
+            },
+        )
+        assert r3.status_code == 200 and fetch_calls["26000"] == 2
+
+        # 4. GET /api/backtest/trades & /api/backtest/csv serve the in-memory run directly
+        get_tr = api_c.get("/api/backtest/trades")
+        assert get_tr.status_code == 200
+        gj = get_tr.json()
+        assert gj["count"] == 3
+        assert gj["data_source"] == "FINVASIA_LIVE"
+        assert gj["insights"]["kpis"]["win_loss_ratio"] == "2:1"
+
+        csv_r = api_c.get("/api/backtest/csv")
+        assert csv_r.status_code == 200
+        assert "NIFTY17NOV26C" in csv_r.text
+
+    # Direct compute_backtest_insights sanity on empty input
+    empty_ins = compute_backtest_insights([], capital=100000.0)
+    assert empty_ins["kpis"]["total_trades"] == 0
+
+    root = Path(__file__).resolve().parent.parent
+    api_js = (root / "ui" / "static" / "api_client.js").read_text(encoding="utf-8")
+    bt_html = (root / "ui" / "templates" / "backtest.html").read_text(encoding="utf-8")
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    www_js = (root / "mobile" / "www" / "static" / "api_client.js").read_text(encoding="utf-8")
+
+    assert "renderBacktestInsights" in api_js and "computeBacktestInsights" in api_js
+    assert "renderBacktestInsights" in www_js and "computeBacktestInsights" in www_js
+    assert "bt-insights-root" in bt_html and "bt-run-source" in bt_html and "NIFTY_04011_ST" in bt_html
+    assert "bt-insights-root" in desk_html and "bt-run-source" in desk_html
+    assert "m-bt-insights-root" in mob_html and "m-bt-source" in mob_html
+    assert "m-bt-insights-root" in www_html and "m-bt-source" in www_html
+
+
+

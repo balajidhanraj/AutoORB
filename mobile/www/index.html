@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=13"></script>
+  <script src="./static/api_client.js?v=14"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -915,15 +915,34 @@
           <div>
             <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Strategy Engine</label>
             <select id="m-bt-strategy" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm">
+              <option value="NIFTY_04011_ST" selected>09:15 ±0.4011% + ST(10,4)</option>
               <option value="DUAL_ORB_HYBRID">Dual ORB / Hybrid</option>
               <option value="GANN_BOX_5M">1st 5m Gann + ATM</option>
             </select>
           </div>
           <div>
+            <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Data Source</label>
+            <select id="m-bt-source" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm">
+              <option value="AUTO" selected>Auto (Finvasia Live)</option>
+              <option value="FINVASIA">Finvasia Live Only</option>
+              <option value="CACHE">Local Cache</option>
+              <option value="YAHOO">Yahoo (≤60D)</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Lookback</label>
+            <select id="m-bt-lookback" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm">
+              <option value="30">Last 30D</option>
+              <option value="90">Last 90D</option>
+              <option value="180" selected>Last 180D</option>
+              <option value="365">Last 365D</option>
+            </select>
+          </div>
+          <div>
             <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">ORB Min</label>
             <select id="m-bt-orb" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm">
-              <option value="5">5m</option>
-              <option value="15" selected>15m</option>
+              <option value="5" selected>5m</option>
+              <option value="15">15m</option>
               <option value="30">30m</option>
               <option value="45">45m</option>
               <option value="60">60m</option>
@@ -931,14 +950,14 @@
           </div>
           <div>
             <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Order Start</label>
-            <input id="m-bt-start" type="time" value="09:30" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+            <input id="m-bt-start" type="time" value="09:20" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
           </div>
           <div>
             <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Order Cutoff</label>
-            <input id="m-bt-end" type="time" value="15:00" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+            <input id="m-bt-end" type="time" value="14:00" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
           </div>
         </div>
-        <button id="m-bt-run-btn" onclick="runMobileBacktest()" type="button" class="w-full h-9 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN 09:30–15:00 BACKTEST</button>
+        <button id="m-bt-run-btn" onclick="runMobileBacktest(true)" type="button" class="w-full h-9 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN ON-THE-FLY BACKTEST</button>
       </div>
 
       <!-- Filter Pills -->
@@ -976,6 +995,9 @@
       <!-- Attribution + Monthly -->
       <div id="m-bt-indices" class="grid grid-cols-2 gap-2"></div>
       <div id="m-bt-months" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+
+      <!-- Full Strategy Insights (KPIs, Run Summary Curve, Year/Heatmap, Transactions Analytics) -->
+      <div id="m-bt-insights-root" class="space-y-3"></div>
 
       <!-- Ledger -->
       <div class="space-y-1.5 pb-2">
@@ -1728,7 +1750,8 @@
         const badge = document.getElementById('m-bt-meta-badge');
         if (badge && mBtMeta) {
           const profLbl = (mBtMeta.strategy_profile === 'NIFTY_04011_ST') ? '0.4011% + ST' : (mBtMeta.strategy_profile === 'GANN_BOX_5M') ? '1st 5m Gann' : 'Dual Engine';
-          badge.textContent = `${profLbl} • ${mBtMeta.entry_start_time || '09:20'}–${mBtMeta.entry_cutoff_time || '14:00'} IST • ${mBtMeta.orb_window_minutes || 5}m • ${trades.length} trades`;
+          const srcLbl = mBtMeta.data_source || 'AUTO';
+          badge.textContent = `${profLbl} • ${srcLbl} • ${mBtMeta.entry_start_time || '09:20'}–${mBtMeta.entry_cutoff_time || '14:00'} IST • ${trades.length} trades`;
         }
         const pnls = trades.map(t => Number(t.net ?? t.net_pnl ?? t.pnl ?? 0));
         const total = pnls.reduce((a, b) => a + b, 0);
@@ -1776,6 +1799,13 @@
           return `<span class="shrink-0 px-2 py-1 rounded bg-surface-container font-data-mono-sm"><b class="text-on-surface-variant">${ym.slice(2)}:</b> <b class="${v >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(v, 0)}</b></span>`;
         }).join('');
 
+        if (A.renderBacktestInsights) {
+          A.renderBacktestInsights('m-bt-insights-root', trades, {
+            capital: Number((snap && snap.capital) || 100000),
+            compact: true
+          });
+        }
+
         const q = (document.getElementById('m-bt-search').value || '').trim().toLowerCase();
         const rows = trades.filter(t => !q || `${t.date} ${t.idx} ${t.tradingsymbol} ${t.reason} ${t.side}`.toLowerCase().includes(q));
         document.getElementById('m-bt-ledger').innerHTML = rows.slice().reverse().slice(0, 80).map(t => {
@@ -1790,14 +1820,21 @@
         }).join('') || '<div class="text-center text-on-surface-variant py-4 font-body-sm">No matching trades.</div>';
       }
 
+      let mBtAutoRan = false;
       window.openMobileBacktest = async () => {
         openSheet('sheet-backtest');
         if (!mBtTrades.length) {
-          document.getElementById('m-bt-ledger').innerHTML = '<div class="text-center text-on-surface-variant py-4 font-body-sm">Loading backtest data...</div>';
+          document.getElementById('m-bt-ledger').innerHTML = '<div class="text-center text-on-surface-variant py-4 font-body-sm">Loading Finvasia backtest & insights...</div>';
           try {
             const res = await A.api.getBacktestTrades();
             mBtTrades = res.trades || [];
             mBtMeta = res.meta || {};
+            if (res.data_source && !mBtMeta.data_source) mBtMeta.data_source = res.data_source;
+            if (!mBtTrades.length && !mBtAutoRan) {
+              mBtAutoRan = true;
+              await runMobileBacktest(false);
+              return;
+            }
           } catch (e) {
             A.showToast(e.message, 'error');
           }
@@ -1805,26 +1842,31 @@
         renderMobileBacktest();
       };
 
-      window.runMobileBacktest = async () => {
+      window.runMobileBacktest = async (forceRefresh = false) => {
         const btn = document.getElementById('m-bt-run-btn');
-        if (btn) btn.textContent = 'RUNNING BACKTEST...';
+        if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
+          const strat = (document.getElementById('m-bt-strategy') && document.getElementById('m-bt-strategy').value) || 'NIFTY_04011_ST';
           const res = await A.api.runBacktest({
-            strategy_profile: (document.getElementById('m-bt-strategy') && document.getElementById('m-bt-strategy').value) || 'DUAL_ORB_HYBRID',
-            entry_start_time: document.getElementById('m-bt-start').value || '09:30',
-            entry_cutoff_time: document.getElementById('m-bt-end').value || '15:00',
-            orb_window_minutes: Number(document.getElementById('m-bt-orb').value || 15),
-            use_live_gates: document.getElementById('m-bt-use-gates').checked,
+            strategy_profile: strat,
+            lookback_days: Number((document.getElementById('m-bt-lookback') && document.getElementById('m-bt-lookback').value) || 180),
+            data_source: (document.getElementById('m-bt-source') && document.getElementById('m-bt-source').value) || 'AUTO',
+            force_refresh: Boolean(forceRefresh),
+            entry_start_time: (document.getElementById('m-bt-start') && document.getElementById('m-bt-start').value) || (strat === 'NIFTY_04011_ST' ? '09:20' : '09:30'),
+            entry_cutoff_time: (document.getElementById('m-bt-end') && document.getElementById('m-bt-end').value) || (strat === 'NIFTY_04011_ST' ? '14:00' : '15:00'),
+            orb_window_minutes: Number((document.getElementById('m-bt-orb') && document.getElementById('m-bt-orb').value) || 5),
+            use_live_gates: document.getElementById('m-bt-use-gates') ? document.getElementById('m-bt-use-gates').checked : true,
             save: false,
           });
           mBtTrades = res.trades || [];
           mBtMeta = res.meta || {};
+          if (res.data_source && !mBtMeta.data_source) mBtMeta.data_source = res.data_source;
           renderMobileBacktest();
           A.showToast(res.message || 'Backtest complete');
         } catch (e) {
           A.showToast(e.message, 'error');
         } finally {
-          if (btn) btn.textContent = 'RUN 09:30–15:00 BACKTEST';
+          if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
         }
       };
 

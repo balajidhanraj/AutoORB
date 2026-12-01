@@ -150,10 +150,15 @@ class StrategyConfigRequest(BaseModel):
 class BacktestRunRequest(BaseModel):
     start_date: Optional[str] = None
     end_date: Optional[str] = None
+    lookback_days: Optional[int] = None
+    data_source: str = "AUTO"
+    force_refresh: bool = False
+    lots: Optional[int] = None
+    capital: Optional[float] = None
     orb_start_time: Optional[str] = None
     orb_window_minutes: Optional[int] = None
-    entry_start_time: Optional[str] = "09:30"
-    entry_cutoff_time: Optional[str] = "15:00"
+    entry_start_time: Optional[str] = None
+    entry_cutoff_time: Optional[str] = None
     nifty_htf_entry_start_time: Optional[str] = None
     auto_squareoff_time: Optional[str] = None
     max_trades_per_day: Optional[int] = None
@@ -212,6 +217,7 @@ def create_app(orchestrator: Any) -> FastAPI:
         yield
 
     app = FastAPI(title="Shoonya ORB Algo Terminal", version="2.0.0", lifespan=lifespan)
+    app.state.last_backtest_result = None
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
     raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
@@ -344,6 +350,25 @@ def create_app(orchestrator: Any) -> FastAPI:
     @app.get("/api/backtest/trades")
     def api_backtest_trades() -> JSONResponse:
         import json
+        from engine.backtest_insights import compute_backtest_insights
+
+        eff_cap = float(getattr(orchestrator.settings, "capital", 100000.0) or 100000.0)
+        cached = getattr(app.state, "last_backtest_result", None)
+        if cached and isinstance(cached, dict) and cached.get("trades") is not None:
+            data = cached["trades"]
+            insights = cached.get("insights") or compute_backtest_insights(data, capital=eff_cap)
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "count": len(data),
+                    "trades": data,
+                    "summary": cached.get("summary") or {},
+                    "insights": insights,
+                    "data_source": cached.get("data_source", "IN_MEMORY"),
+                    "meta": cached.get("meta") or {},
+                }
+            )
+
         p = Path("data/backtest/all_trades_180d.json")
         meta_path = Path("data/backtest/backtest_meta.json")
         meta = {}
@@ -362,30 +387,45 @@ def create_app(orchestrator: Any) -> FastAPI:
                         summary = compute_metrics(data)
                     except Exception:
                         summary = {}
+                insights = compute_backtest_insights(data, capital=eff_cap)
                 return JSONResponse(
                     content={
                         "ok": True,
                         "count": len(data),
                         "trades": data,
                         "summary": summary,
+                        "insights": insights,
+                        "data_source": meta.get("data_source", "LOCAL_CACHE"),
                         "meta": meta,
                     }
                 )
             except Exception as e:
                 return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-        return JSONResponse(content={"ok": True, "count": 0, "trades": [], "summary": {}, "meta": meta})
+        return JSONResponse(
+            content={
+                "ok": True,
+                "count": 0,
+                "trades": [],
+                "summary": {},
+                "insights": compute_backtest_insights([], capital=eff_cap),
+                "data_source": "NONE",
+                "meta": meta,
+            }
+        )
 
     @app.post("/api/backtest/run")
     def api_run_backtest(payload: Optional[BacktestRunRequest] = None) -> JSONResponse:
         import json
-        from datetime import date as date_cls
+        from datetime import date as date_cls, datetime as dt_cls, timedelta as td_cls
         try:
-            from scripts.update_backtest_data import (
-                compute_metrics,
-                load_candles_from_cache,
-                load_vix_map,
-                run_nf_bnf_sequential_backtest,
+            from config.settings import IST
+            from engine.backtest_insights import (
+                compute_backtest_insights,
+                fetch_market_data_on_the_fly,
+                run_strategy_backtest,
             )
+            from scripts.update_backtest_data import compute_metrics
+
             req = payload or BacktestRunRequest()
             cfg = orchestrator.get_strategy_config() if req.use_live_gates and hasattr(orchestrator, "get_strategy_config") else {}
 
@@ -395,46 +435,90 @@ def create_app(orchestrator: Any) -> FastAPI:
                     return val
                 return cfg.get(name, fallback)
 
-            req_indices = req.indices or ["NIFTY", "BANKNIFTY"]
-            active_indices = tuple(
-                idx for idx in ("BANKNIFTY", "NIFTY")
-                if idx in [str(x).upper() for x in req_indices]
-            ) or ("BANKNIFTY", "NIFTY")
+            strat_prof_val = str(
+                pick("strategy_profile", "NIFTY_04011_ST" if req.use_live_gates else "DUAL_ORB_HYBRID")
+                or "NIFTY_04011_ST"
+            ).strip().upper()
+            default_start = "09:20" if strat_prof_val == "NIFTY_04011_ST" else "09:30"
+            default_cut = "14:00" if strat_prof_val == "NIFTY_04011_ST" else "15:00"
+            default_mult = 4.0 if strat_prof_val == "NIFTY_04011_ST" else 3.0
 
-            candles_by_index = {idx: load_candles_from_cache(idx) for idx in active_indices}
-            vix_map = load_vix_map()
+            if req.indices:
+                req_set = {str(x).upper() for x in req.indices}
+                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY") if idx in req_set)
+            elif req.use_live_gates and hasattr(orchestrator, "risk_manager"):
+                enabled_map = orchestrator.risk_manager.get_enabled_indices()
+                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY") if enabled_map.get(idx, True))
+            else:
+                active_indices = ("BANKNIFTY", "NIFTY")
+            if not active_indices:
+                active_indices = ("NIFTY",)
 
             start_d = date_cls.fromisoformat(req.start_date) if req.start_date else None
             end_d = date_cls.fromisoformat(req.end_date) if req.end_date else None
-            entry_start_val = pick("entry_start_time", "09:30")
-            entry_cut_val = pick("entry_cutoff_time", "15:00")
+
+            candles_by_index, vix_map, data_meta = fetch_market_data_on_the_fly(
+                client=getattr(orchestrator, "client", None),
+                indices=active_indices,
+                start_date=start_d,
+                end_date=end_d,
+                lookback_days=req.lookback_days,
+                data_source=req.data_source,
+                force_refresh=req.force_refresh,
+            )
+
+            filter_start = start_d
+            if filter_start is None and req.lookback_days:
+                cov_end = data_meta.get("coverage_end")
+                anchor_end = end_d or (date_cls.fromisoformat(cov_end) if cov_end else dt_cls.now(IST).date())
+                filter_start = anchor_end - td_cls(days=max(1, int(req.lookback_days)))
+
+            entry_start_val = pick("entry_start_time", default_start)
+            entry_cut_val = pick("entry_cutoff_time", default_cut)
             nifty_start_val = (
                 req.nifty_htf_entry_start_time
                 if req.nifty_htf_entry_start_time is not None
                 else (cfg.get("nifty_htf_entry_start_time") if req.use_live_gates and req.entry_start_time is None else entry_start_val)
             )
             orb_start_val = pick("orb_start_time", "09:15")
-            orb_min_val = int(pick("orb_window_minutes", 15))
+            orb_min_val = int(pick("orb_window_minutes", 5 if strat_prof_val == "NIFTY_04011_ST" else 15))
             squareoff_val = pick("auto_squareoff_time", "15:15")
             max_tr_val = int(pick("max_trades_per_day", 4))
-            daily_risk_val = float(req.daily_loss_limit if req.daily_loss_limit is not None else getattr(orchestrator.settings, "max_daily_loss", 10000.0))
-            strat_prof_val = str(pick("strategy_profile", "DUAL_ORB_HYBRID") or "DUAL_ORB_HYBRID").strip().upper()
+            daily_risk_val = float(
+                req.daily_loss_limit
+                if req.daily_loss_limit is not None
+                else getattr(orchestrator.settings, "max_daily_loss", 10000.0)
+            )
+            eff_lots = req.lots
+            if eff_lots is None and hasattr(orchestrator, "risk_manager"):
+                rm = orchestrator.risk_manager
+                eff_lots = rm.custom_lots.get("NIFTY") or rm.calculate_dynamic_lots("NIFTY")
+            eff_cap = float(
+                req.capital
+                if req.capital is not None
+                else (getattr(orchestrator.settings, "capital", 100000.0) or 100000.0)
+            )
 
-            trades = run_nf_bnf_sequential_backtest(
+            trades = run_strategy_backtest(
                 candles_by_index,
                 vix_map=vix_map,
-                start_date=start_d,
+                strategy_profile=strat_prof_val,
+                active_indices=active_indices,
+                start_date=filter_start,
                 end_date=end_d,
-                max_trades_per_day=max_tr_val,
+                lots=eff_lots,
                 daily_loss_limit=daily_risk_val,
+                supertrend_period=int(pick("supertrend_period", 10)),
+                supertrend_multiplier=float(pick("supertrend_multiplier", default_mult)),
+                min_india_vix=float(pick("min_india_vix", 12.0)),
+                entry_cutoff_time=entry_cut_val,
+                nifty_04011_pct=float(pick("nifty_04011_pct", 0.4011)),
+                max_trades_per_day=max_tr_val,
                 orb_start_time=orb_start_val,
                 orb_window_minutes=orb_min_val,
                 entry_start_time=entry_start_val,
-                entry_cutoff_time=entry_cut_val,
                 nifty_htf_entry_start_time=nifty_start_val,
                 auto_squareoff_time=squareoff_val,
-                active_indices=active_indices,
-                min_india_vix=float(pick("min_india_vix", 12.0)),
                 min_orb_range_pct=float(pick("min_orb_range_pct", 0.20)),
                 max_orb_range_pct=float(pick("max_orb_range_pct", 0.85)),
                 rsi_bull_threshold=float(pick("rsi_bull_threshold", 60.0)),
@@ -444,16 +528,13 @@ def create_app(orchestrator: Any) -> FastAPI:
                 require_vwap_slope=bool(pick("require_vwap_slope", False)),
                 min_vwap_slope_pct=float(pick("min_vwap_slope_pct", 0.015)),
                 use_supertrend_filter=bool(pick("use_supertrend_filter", True)),
-                supertrend_period=int(pick("supertrend_period", 10)),
-                supertrend_multiplier=float(pick("supertrend_multiplier", 3.0)),
                 nifty_use_htf_swing_hybrid=bool(pick("nifty_use_htf_swing_hybrid", True)),
                 nifty_htf_swing_len=int(cfg.get("nifty_htf_swing_len", 2)),
                 nifty_htf_break_buf_atr=float(cfg.get("nifty_htf_break_buf_atr", 0.1)),
                 nifty_htf_stop_atr_mult=float(cfg.get("nifty_htf_stop_atr_mult", 0.5)),
                 nifty_htf_opt_sl_cap=float(cfg.get("nifty_htf_opt_sl_cap", 35.0)),
                 nifty_htf_max_trades_per_day=int(cfg.get("nifty_htf_max_trades_per_day", 2)),
-                tuesday_expiry_boost=bool(pick("tuesday_expiry_boost", True)),
-                strategy_profile=strat_prof_val,
+                tuesday_expiry_boost=bool(pick("tuesday_expiry_boost", strat_prof_val != "NIFTY_04011_ST")),
                 gann_box_mode=str(pick("gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 gann_confirm_candles=int(pick("gann_confirm_candles", 1)),
                 gann_hold_candles=int(pick("gann_hold_candles", 2)),
@@ -463,6 +544,7 @@ def create_app(orchestrator: Any) -> FastAPI:
             )
             trades.sort(key=lambda t: (t["date"], t["in_t"]))
             summary = compute_metrics(trades)
+            insights = compute_backtest_insights(trades, capital=eff_cap)
             meta = {
                 "strategy_profile": strat_prof_val,
                 "entry_start_time": str(entry_start_val),
@@ -471,9 +553,18 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "orb_window_minutes": orb_min_val,
                 "auto_squareoff_time": str(squareoff_val),
                 "indices": list(active_indices),
-                "start_date": req.start_date or (trades[0]["date"] if trades else ""),
-                "end_date": req.end_date or (trades[-1]["date"] if trades else ""),
+                "start_date": req.start_date or (trades[0]["date"] if trades else data_meta.get("coverage_start", "")),
+                "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
+                "data_source": data_meta["source"],
+                "data_meta": data_meta,
                 "summary": summary,
+            }
+            app.state.last_backtest_result = {
+                "trades": trades,
+                "summary": summary,
+                "insights": insights,
+                "meta": meta,
+                "data_source": data_meta["source"],
             }
             if req.save:
                 out_dir = Path("data/backtest")
@@ -488,8 +579,11 @@ def create_app(orchestrator: Any) -> FastAPI:
                     "count": len(trades),
                     "trades": trades,
                     "summary": summary,
+                    "insights": insights,
+                    "data_source": data_meta["source"],
+                    "data_meta": data_meta,
                     "meta": meta,
-                    "message": f"Backtest [{strat_prof_val}] complete ({entry_start_val}-{entry_cut_val} IST): {len(trades)} trades.",
+                    "message": f"Backtest [{strat_prof_val} | {data_meta['source']}] complete ({entry_start_val}-{entry_cut_val} IST): {len(trades)} trades.",
                 }
             )
         except Exception as e:
@@ -498,13 +592,17 @@ def create_app(orchestrator: Any) -> FastAPI:
     @app.get("/api/backtest/csv")
     def api_backtest_csv() -> Response:
         import io, csv, json
-        p = Path("data/backtest/all_trades_180d.json")
-        trades = []
-        if p.exists():
-            try:
-                trades = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+        cached = getattr(app.state, "last_backtest_result", None)
+        if cached and isinstance(cached, dict) and cached.get("trades") is not None:
+            trades = cached["trades"]
+        else:
+            p = Path("data/backtest/all_trades_180d.json")
+            trades = []
+            if p.exists():
+                try:
+                    trades = json.loads(p.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
         output = io.StringIO()
         fieldnames = [
             "trade_id", "date", "index_name", "tradingsymbol", "mode", "signal_type",

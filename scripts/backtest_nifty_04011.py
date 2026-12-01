@@ -913,10 +913,23 @@ def run_backtest() -> Dict[str, Any]:
 
     _write_csv(out_dir / "nifty_banknifty_04011_st10_4_1lot_5kcap.csv", daily_cap_trades["1L_5K_CAP_COMBINED"])
     _write_csv(out_dir / "nifty_banknifty_04011_st10_4_2lot_10kcap.csv", daily_cap_trades["2L_10K_CAP_COMBINED"])
+    _write_csv(out_dir / "nifty_04011_st10_4_2lot_10kcap.csv", daily_cap_trades["2L_10K_CAP_NIFTY"])
+
+    nf_range = (
+        f"{nf_candles[0].timestamp.date().isoformat()} to {nf_candles[-1].timestamp.date().isoformat()}"
+        if nf_candles
+        else "unknown"
+    )
+    bnf_range = (
+        f"{bnf_candles[0].timestamp.date().isoformat()} to {bnf_candles[-1].timestamp.date().isoformat()}"
+        if bnf_candles
+        else "unknown"
+    )
 
     summary = {
         "strategy": "09:15-09:20 Close +/- 0.4011% | Cutoff 14:00 | VIX >= 12 | ATM",
-        "date_range": "2025-11-06 to 2026-11-20",
+        "date_range": nf_range,
+        "banknifty_date_range": bnf_range,
         "lots_simulated": DEFAULT_LOTS,
         "nifty": nifty_results,
         "banknifty": banknifty_results,

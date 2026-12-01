@@ -395,6 +395,7 @@
     if (p.includes('/risk/reset-halt') || p.includes('/trades/reset')) return { pill: 'RESETTING GUARDRAIL...', btn: 'RESETTING...' };
     if (p.includes('/settings/') || p.includes('/risk/settings') || p.includes('/broker/funds')) return { pill: 'SAVING SETTINGS...', btn: 'SAVING...' };
     if (p.includes('/backtest/trades')) return { pill: 'LOADING BACKTEST...', btn: 'SYNCING...' };
+    if (p.includes('/backtest/run')) return { pill: 'FETCHING FINVASIA & BACKTESTING...', btn: 'RUNNING...' };
     if (p.includes('/health')) return { pill: 'CHECKING SERVER...', btn: 'TESTING...' };
     if (m !== 'GET') return { pill: 'PROCESSING...', btn: '' };
     return null;
@@ -538,11 +539,17 @@
     }
   }
 
-  function postJson(path, bodyObj) {
-    return request(path, {
-      method: 'POST',
-      body: JSON.stringify(bodyObj || {})
-    });
+  function postJson(path, bodyObj, opts) {
+    return request(
+      path,
+      Object.assign(
+        {
+          method: 'POST',
+          body: JSON.stringify(bodyObj || {})
+        },
+        opts || {}
+      )
+    );
   }
 
   function putJson(path, bodyObj) {
@@ -1005,6 +1012,464 @@
     }
   };
 
+  function computeBacktestInsights(trades, capital = 100000) {
+    const effCap = Math.max(1, Number(capital) || 100000);
+    const ordered = (trades || []).slice().sort((a, b) => {
+      const ka = `${a.date || ''} ${a.in_t || a.entry_time || ''}`;
+      const kb = `${b.date || ''} ${b.in_t || b.entry_time || ''}`;
+      return ka.localeCompare(kb);
+    });
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const makeBucket = (name) => ({ name, hits: 0, misses: 0, gross_profit: 0, gross_loss: 0, net_pnl: 0 });
+    const pushBucket = (b, net) => {
+      if (net > 0) { b.hits += 1; b.gross_profit += net; }
+      else if (net < 0) { b.misses += 1; b.gross_loss += Math.abs(net); }
+      b.net_pnl += net;
+    };
+
+    let wins = 0, losses = 0, breakeven = 0;
+    let grossProfit = 0, grossLoss = 0, netTotal = 0;
+    let maxProfit = 0, maxLoss = 0;
+    let curW = 0, winStreak = 0, curL = 0, lossStreak = 0;
+    let cumTrade = 0, peakTrade = 0, maxDd = 0;
+
+    const dailyMap = {};
+    const yearMap = {};
+    const monthRaw = {};
+    const instMap = {};
+    const typeMap = {};
+    const dowMap = {};
+    const reasonMap = {};
+
+    ordered.forEach((tr) => {
+      const net = Number(tr.net ?? tr.net_pnl ?? tr.pnl ?? 0) || 0;
+      netTotal += net;
+      cumTrade += net;
+      if (cumTrade > peakTrade) peakTrade = cumTrade;
+      maxDd = Math.max(maxDd, peakTrade - cumTrade);
+
+      if (net > 0) {
+        wins += 1;
+        grossProfit += net;
+        maxProfit = Math.max(maxProfit, net);
+        curW += 1;
+        winStreak = Math.max(winStreak, curW);
+        curL = 0;
+      } else if (net < 0) {
+        losses += 1;
+        const absL = Math.abs(net);
+        grossLoss += absL;
+        maxLoss = Math.max(maxLoss, absL);
+        curL += 1;
+        lossStreak = Math.max(lossStreak, curL);
+        curW = 0;
+      } else {
+        breakeven += 1;
+        curW = 0;
+        curL = 0;
+      }
+
+      const dStr = String(tr.date || '');
+      if (dStr) {
+        dailyMap[dStr] = (dailyMap[dStr] || 0) + net;
+      }
+      if (dStr.length >= 7) {
+        const yr = dStr.slice(0, 4);
+        const mo = Number(dStr.slice(5, 7));
+        if (!yearMap[yr]) yearMap[yr] = makeBucket(yr);
+        pushBucket(yearMap[yr], net);
+        const mk = `${yr}-${mo}`;
+        if (!monthRaw[mk]) monthRaw[mk] = { net: 0, trades: 0, wins: 0, losses: 0 };
+        monthRaw[mk].net += net;
+        monthRaw[mk].trades += 1;
+        if (net > 0) monthRaw[mk].wins += 1;
+        else if (net < 0) monthRaw[mk].losses += 1;
+
+        const dt = new Date(`${dStr}T12:00:00Z`);
+        if (!Number.isNaN(dt.getTime())) {
+          const jsDay = dt.getUTCDay();
+          const dowName = weekdays[(jsDay + 6) % 7];
+          if (!dowMap[dowName]) dowMap[dowName] = makeBucket(dowName);
+          pushBucket(dowMap[dowName], net);
+        }
+      }
+
+      const idx = String(tr.idx || tr.index_name || 'OTHER').toUpperCase();
+      if (!instMap[idx]) instMap[idx] = makeBucket(idx);
+      pushBucket(instMap[idx], net);
+
+      const side = String(tr.side || tr.signal_type || '').toUpperCase();
+      const sideLabel = side === 'CE' ? 'Call Option Long' : (side === 'PE' ? 'Put Option Long' : (side || 'Other'));
+      if (!typeMap[sideLabel]) typeMap[sideLabel] = makeBucket(sideLabel);
+      pushBucket(typeMap[sideLabel], net);
+
+      const rsn = String(tr.reason || tr.exit_reason || 'OTHER');
+      if (!reasonMap[rsn]) reasonMap[rsn] = makeBucket(rsn);
+      pushBucket(reasonMap[rsn], net);
+    });
+
+    let cumDay = 0, peakDay = 0, curUw = 0, drawdownDays = 0;
+    const equityCurve = Object.keys(dailyMap).sort().map((dStr) => {
+      const p = dailyMap[dStr];
+      cumDay += p;
+      if (cumDay >= peakDay) {
+        peakDay = cumDay;
+        curUw = 0;
+      } else {
+        curUw += 1;
+        drawdownDays = Math.max(drawdownDays, curUw);
+      }
+      const dd = Math.max(0, peakDay - cumDay);
+      maxDd = Math.max(maxDd, dd);
+      return { date: dStr, pnl: p, equity: cumDay, drawdown: dd };
+    });
+
+    const total = ordered.length;
+    const winProb = total ? (wins / total) * 100 : 0;
+    const avgProfit = wins ? (grossProfit / wins) : 0;
+    const avgLoss = losses ? (grossLoss / losses) : 0;
+    const riskPerTradePct = avgLoss ? (avgLoss / effCap) * 100 : 0;
+    const pf = grossLoss > 0 ? (grossProfit / grossLoss) : (grossProfit > 0 ? 9.99 : 0);
+    const retDd = maxDd > 0 ? (netTotal / maxDd) : (netTotal > 0 ? 9.99 : 0);
+
+    const yearsSorted = Object.keys(yearMap).sort();
+    const byYear = yearsSorted.map((y) => Object.assign({ year: y }, yearMap[y]));
+    const monthlyHeatmap = {};
+    yearsSorted.forEach((y) => {
+      monthlyHeatmap[y] = {};
+      for (let m = 1; m <= 12; m += 1) {
+        monthlyHeatmap[y][String(m)] = monthRaw[`${y}-${m}`] || null;
+      }
+    });
+
+    const byInstrument = Object.keys(instMap).sort().map((k) => instMap[k]);
+    const typeOrder = ['Call Option Long', 'Put Option Long'];
+    const byTradeType = typeOrder.filter((k) => typeMap[k]).map((k) => typeMap[k]).concat(
+      Object.keys(typeMap).filter((k) => !typeOrder.includes(k)).sort().map((k) => typeMap[k])
+    );
+    const byDayOfWeek = weekdays.slice(0, 5).filter((d) => dowMap[d]).map((d) => dowMap[d]);
+
+    return {
+      kpis: {
+        total_trades: total,
+        wins,
+        losses,
+        breakeven,
+        winning_probability: winProb,
+        win_loss_ratio: `${wins}:${losses}`,
+        risk_per_trade_pct: riskPerTradePct,
+        max_drawdown: maxDd,
+        drawdown_days: drawdownDays,
+        avg_profit: avgProfit,
+        avg_loss: avgLoss,
+        win_streak: winStreak,
+        loss_streak: lossStreak,
+        max_profit: maxProfit,
+        max_loss: maxLoss,
+        net_pnl: netTotal,
+        gross_profit: grossProfit,
+        gross_loss: grossLoss,
+        profit_factor: pf,
+        return_to_dd: retDd,
+        roi_pct: (netTotal / effCap) * 100,
+        peak_equity: Math.max(peakTrade, peakDay),
+        capital: effCap
+      },
+      equity_curve: equityCurve,
+      by_year: byYear,
+      monthly_heatmap: monthlyHeatmap,
+      by_instrument: byInstrument,
+      by_trade_type: byTradeType,
+      by_day_of_week: byDayOfWeek,
+      by_exit_reason: Object.values(reasonMap)
+    };
+  }
+
+  function _buildDualBarHtml(label, b, labelWidthClass = 'w-28') {
+    const totTrades = (b.hits || 0) + (b.misses || 0);
+    const hitPct = totTrades ? Math.round((b.hits / totTrades) * 100) : 50;
+    const totMoney = (b.gross_profit || 0) + (b.gross_loss || 0);
+    const profPct = totMoney ? Math.round((b.gross_profit / totMoney) * 100) : 50;
+    return `<div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 py-1">
+      <div class="${labelWidthClass} shrink-0 text-[12px] font-medium text-on-surface-variant sm:text-right truncate">${escapeHtml(label)}</div>
+      <div class="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+        <div>
+          <div class="flex justify-between text-[11px] font-data-mono-sm mb-1">
+            <span class="text-on-surface font-medium">Hit <b class="text-profit">${b.hits || 0}</b></span>
+            <span class="text-on-surface-variant">Miss <b class="text-amber-tactical">${b.misses || 0}</b></span>
+          </div>
+          <div class="h-2 rounded-full overflow-hidden flex bg-surface-container-highest">
+            <div style="width:${hitPct}%;background:#0d9488"></div>
+            <div style="width:${100 - hitPct}%;background:#f59e0b"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px] font-data-mono-sm mb-1">
+            <span class="text-profit font-medium">${fmtINR(b.gross_profit || 0, 0)}</span>
+            <span class="text-loss font-medium">${b.gross_loss > 0 ? `- ${fmtINR(b.gross_loss, 0)}` : '₹0'}</span>
+          </div>
+          <div class="h-2 rounded-full overflow-hidden flex bg-surface-container-highest">
+            <div style="width:${profPct}%;background:#10b981"></div>
+            <div style="width:${100 - profPct}%;background:#ef4444"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function _buildInsightEquitySvg(equityCurve, compact = false) {
+    const pts = (equityCurve && equityCurve.length) ? [{ date: 'Start', pnl: 0, equity: 0, drawdown: 0 }].concat(equityCurve) : [{ date: '', pnl: 0, equity: 0, drawdown: 0 }, { date: '', pnl: 0, equity: 0, drawdown: 0 }];
+    const vals = pts.map((p) => p.equity);
+    let minV = Math.min(0, ...vals);
+    let maxV = Math.max(0, ...vals);
+    if (maxV === minV) { maxV = minV + 1000; }
+    const padSpan = (maxV - minV) * 0.08;
+    minV -= padSpan;
+    maxV += padSpan;
+    const span = maxV - minV || 1;
+    const W = compact ? 360 : 920;
+    const H = compact ? 150 : 230;
+    const padL = compact ? 44 : 62;
+    const padR = 14;
+    const padT = 14;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const coords = pts.map((p, i) => {
+      const x = padL + (i / Math.max(1, pts.length - 1)) * plotW;
+      const y = padT + (1 - ((p.equity - minV) / span)) * plotH;
+      return { x, y, p };
+    });
+    const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaD = `M${padL},${(padT + plotH).toFixed(1)} L${coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${(padL + plotW).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+
+    const ticks = 4;
+    let gridHtml = '';
+    for (let i = 0; i <= ticks; i += 1) {
+      const val = minV + (span * i) / ticks;
+      const y = padT + (1 - i / ticks) * plotH;
+      const lbl = Math.abs(val) >= 100000 ? `${(val / 100000).toFixed(1)}L` : (Math.abs(val) >= 1000 ? `${Math.round(val / 1000)}k` : Math.round(val));
+      gridHtml += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3 3" stroke-width="1"/>
+        <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="10" font-family="JetBrains Mono, monospace" fill="#94a3b8">${lbl}</text>`;
+    }
+
+    const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const labelCount = Math.min(compact ? 4 : 7, Math.max(2, coords.length));
+    let xLbls = '';
+    for (let i = 1; i < labelCount; i += 1) {
+      const idx = Math.min(coords.length - 1, Math.round((i * (coords.length - 1)) / (labelCount - 1)));
+      const item = coords[idx];
+      const ds = String(item.p.date || '');
+      let lbl = ds;
+      if (ds.length >= 7 && ds !== 'Start') {
+        const mo = Number(ds.slice(5, 7));
+        lbl = `${mNames[Math.max(0, mo - 1)]} '${ds.slice(2, 4)}`;
+      }
+      xLbls += `<text x="${item.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-family="JetBrains Mono, monospace" fill="#94a3b8">${escapeHtml(lbl)}</text>`;
+    }
+
+    const dotsHtml = coords.slice(1).map((c) => {
+      const tip = `${c.p.date}: Day ${fmtSignedINR(c.p.pnl, 0)} | Cum ${fmtSignedINR(c.p.equity, 0)} | DD -${fmtINR(c.p.drawdown, 0)}`;
+      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="transparent"><title>${escapeHtml(tip)}</title></circle>`;
+    }).join('');
+    const last = coords[coords.length - 1];
+    return `<svg viewBox="0 0 ${W} ${H}" class="w-full ${compact ? 'h-40' : 'h-60'}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="insRunEqGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#10b981" stop-opacity="0.38"/>
+          <stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      ${gridHtml}
+      <path d="${areaD}" fill="url(#insRunEqGrad)"/>
+      <polyline points="${poly}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4" fill="#10b981"/>
+      ${xLbls}
+      ${dotsHtml}
+    </svg>`;
+  }
+
+  function renderBacktestInsights(containerOrId, trades, opts = {}) {
+    const el = typeof containerOrId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(containerOrId) : null)
+      : containerOrId;
+    if (!el) return null;
+
+    const cap = Number(opts.capital) || 100000;
+    const compact = Boolean(opts.compact);
+    const ins = computeBacktestInsights(trades || [], cap);
+    const k = ins.kpis;
+    const mNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // Heatmap color scale helper
+    const heatVals = [];
+    Object.values(ins.monthly_heatmap).forEach((row) => {
+      Object.values(row).forEach((cell) => { if (cell) heatVals.push(Math.abs(cell.net)); });
+    });
+    const maxHeat = Math.max(1, ...heatVals);
+    const heatColor = (net) => {
+      const ratio = Math.min(1, Math.max(0.22, Math.abs(net) / maxHeat));
+      if (net >= 0) {
+        if (ratio > 0.68) return '#059669';
+        if (ratio > 0.40) return '#10b981';
+        return '#6ee7b7';
+      }
+      if (ratio > 0.68) return '#dc2626';
+      if (ratio > 0.40) return '#ef4444';
+      return '#fca5a5';
+    };
+
+    const yearsHtml = ins.by_year.map((y) => _buildDualBarHtml(y.year, y, 'w-14')).join('')
+      || '<div class="text-on-surface-variant text-xs py-3">No yearly data.</div>';
+
+    const heatRowsHtml = Object.keys(ins.monthly_heatmap).sort().map((yr) => {
+      const row = ins.monthly_heatmap[yr];
+      const cells = Array.from({ length: 12 }, (_u, idx) => {
+        const cell = row[String(idx + 1)];
+        if (!cell) {
+          return `<div class="h-6 rounded-sm bg-surface-container-highest/50" title="${yr}-${String(idx + 1).padStart(2, '0')}: No trades"></div>`;
+        }
+        const bg = heatColor(cell.net);
+        const tip = `${mNames[idx]} ${yr}: ${fmtSignedINR(cell.net, 0)} (${cell.trades} trades &bull; ${cell.wins}W/${cell.losses}L)`;
+        return `<div class="h-6 rounded-sm cursor-default transition-transform hover:scale-105 flex items-center justify-center text-[9px] font-data-mono-sm font-bold text-slate-950/90" style="background:${bg}" title="${escapeHtml(tip)}">${Math.abs(cell.net) >= 1000 ? `${cell.net >= 0 ? '+' : '-'}${Math.round(Math.abs(cell.net) / 1000)}k` : ''}</div>`;
+      }).join('');
+      return `<div class="grid items-center gap-1" style="grid-template-columns:38px repeat(12, minmax(0,1fr))">
+        <span class="font-data-mono-sm text-[11px] text-on-surface-variant font-bold">${escapeHtml(yr)}</span>
+        ${cells}
+      </div>`;
+    }).join('') || '<div class="text-on-surface-variant text-xs py-3">No monthly heatmap data.</div>';
+
+    const cardCls = compact
+      ? 'p-2.5 rounded-lg bg-surface-container border border-outline-variant/25'
+      : 'p-3.5 rounded-xl bg-surface-container-low glass-panel border border-outline-variant/25';
+
+    el.innerHTML = `<div class="space-y-4 tabular-nums">
+      <!-- 7 KPI Insight Cards (Matching 4-Top + 3-Bottom Portfolio Layout) -->
+      <div class="grid grid-cols-2 ${compact ? 'gap-2' : 'lg:grid-cols-4 gap-3'}">
+        <div class="${cardCls}">
+          <span class="text-[11px] font-medium text-on-surface-variant block">Winning Probability</span>
+          <span class="font-data-mono-lg text-[18px] font-bold ${k.winning_probability >= 50 ? 'text-profit' : 'text-amber-tactical'} mt-1 block">${k.winning_probability.toFixed(2)}%</span>
+        </div>
+        <div class="${cardCls}">
+          <span class="text-[11px] font-medium text-on-surface-variant block">Win Loss Ratio</span>
+          <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${escapeHtml(k.win_loss_ratio)}</span>
+        </div>
+        <div class="${cardCls}">
+          <span class="text-[11px] font-medium text-on-surface-variant block">Risk Per Trade</span>
+          <span class="font-data-mono-lg text-[18px] font-bold text-profit mt-1 block">${k.risk_per_trade_pct.toFixed(2)} %</span>
+        </div>
+        <div class="${cardCls} flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-medium text-on-surface-variant block">Max Drawdown</span>
+            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${fmtINR(k.max_drawdown, 0)}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-medium text-on-surface-variant block">Drawdown Days</span>
+            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.drawdown_days}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 ${compact ? 'gap-2' : 'md:grid-cols-3 lg:grid-cols-4 gap-3'}">
+        <div class="${cardCls} flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-medium text-on-surface-variant block">AVG Profit</span>
+            <span class="font-data-mono-md text-[16px] font-bold text-profit mt-1 block">${fmtINR(k.avg_profit, 2)}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-medium text-on-surface-variant block">Avg Loss</span>
+            <span class="font-data-mono-md text-[16px] font-bold text-loss mt-1 block">${fmtINR(k.avg_loss, 2)}</span>
+          </div>
+        </div>
+        <div class="${cardCls} flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-medium text-on-surface-variant block">Win Streak</span>
+            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.win_streak}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-medium text-on-surface-variant block">Loss Streak</span>
+            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.loss_streak}</span>
+          </div>
+        </div>
+        <div class="${cardCls} flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-medium text-on-surface-variant block">MAX Profit</span>
+            <span class="font-data-mono-md text-[16px] font-bold text-profit mt-1 block">${fmtINR(k.max_profit, 0)}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-medium text-on-surface-variant block">Max Loss</span>
+            <span class="font-data-mono-md text-[16px] font-bold text-loss mt-1 block">${fmtINR(k.max_loss, 2)}</span>
+          </div>
+        </div>
+        <div class="${cardCls} flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-medium text-on-surface-variant block">Net PnL (${k.roi_pct.toFixed(0)}% ROI)</span>
+            <span class="font-data-mono-md text-[16px] font-bold ${k.net_pnl >= 0 ? 'text-profit' : 'text-loss'} mt-1 block">${fmtSignedINR(k.net_pnl, 0)}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-medium text-on-surface-variant block">PF / R:DD</span>
+            <span class="font-data-mono-md text-[15px] font-bold text-primary mt-1 block">${k.profit_factor.toFixed(2)} / ${k.return_to_dd.toFixed(1)}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Run Summary Equity Area Chart -->
+      <div class="${cardCls} space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
+          <h3 class="font-headline-md text-[14px] font-bold text-on-surface">Run Summary</h3>
+          <span class="font-data-mono-sm text-[11px] text-profit font-bold">PEAK ${fmtSignedINR(k.peak_equity, 0)} &bull; ${k.total_trades} TRADES</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/60 p-2">${_buildInsightEquitySvg(ins.equity_curve, compact)}</div>
+      </div>
+
+      <!-- Year Breakdown & Monthly Profit Loss Heatmap -->
+      <div class="grid grid-cols-1 ${compact ? '' : 'lg:grid-cols-12'} gap-3">
+        <div class="${compact ? '' : 'lg:col-span-6'} ${cardCls} space-y-2">
+          <h3 class="font-headline-md text-[14px] font-bold text-on-surface">Year</h3>
+          <div class="space-y-2">${yearsHtml}</div>
+        </div>
+        <div class="${compact ? '' : 'lg:col-span-6'} ${cardCls} space-y-2 overflow-x-auto">
+          <h3 class="font-headline-md text-[14px] font-bold text-on-surface">Profit Loss</h3>
+          <div class="min-w-[340px] space-y-1.5">
+            ${heatRowsHtml}
+            <div class="grid items-center gap-1 pt-1" style="grid-template-columns:38px repeat(12, minmax(0,1fr))">
+              <span></span>
+              ${mNames.map((m) => `<span class="text-center font-data-mono-sm text-[10px] text-on-surface-variant">${m}</span>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transactions Analytics (Instruments, Trade Type, Day Of Week) -->
+      <div class="${cardCls} space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
+          <h3 class="font-headline-md text-[14px] font-bold text-on-surface">Transactions Analytics</h3>
+          <div class="flex items-center gap-3 text-[10px] font-label-caps text-on-surface-variant">
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm inline-block" style="background:#0d9488"></i>HIT</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm inline-block" style="background:#f59e0b"></i>MISS</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm inline-block" style="background:#10b981"></i>PROFIT</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm inline-block" style="background:#ef4444"></i>LOSS</span>
+          </div>
+        </div>
+        <div class="space-y-1">
+          <span class="text-[12px] font-bold text-on-surface block">Instruments</span>
+          ${ins.by_instrument.map((b) => _buildDualBarHtml(b.name, b)).join('') || '<div class="text-xs text-on-surface-variant">No trades.</div>'}
+        </div>
+        <div class="grid grid-cols-1 ${compact ? '' : 'lg:grid-cols-2'} gap-4 pt-1">
+          <div class="space-y-1">
+            <span class="text-[12px] font-bold text-on-surface block">Trade Type</span>
+            ${ins.by_trade_type.map((b) => _buildDualBarHtml(b.name, b)).join('') || '<div class="text-xs text-on-surface-variant">No trades.</div>'}
+          </div>
+          <div class="space-y-1">
+            <span class="text-[12px] font-bold text-on-surface block">Day Of Week</span>
+            ${ins.by_day_of_week.map((b) => _buildDualBarHtml(b.name, b, 'w-20')).join('') || '<div class="text-xs text-on-surface-variant">No trades.</div>'}
+          </div>
+        </div>
+      </div>
+    </div>`;
+    return ins;
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -1039,6 +1504,8 @@
     escapeHtml,
     buildSparklineSvg,
     buildEquityCurveSvg,
+    computeBacktestInsights,
+    renderBacktestInsights,
     showToast,
     normalizeLogEntry,
     classifyLogLine,
@@ -1049,7 +1516,7 @@
       refreshDashboard: () => postJson('/api/dashboard/refresh'),
       getLogs: (limit = 150) => request(`/api/logs?limit=${limit}`, { silent: true, timeoutMs: 15000 }),
       getBacktestTrades: () => request('/api/backtest/trades'),
-      runBacktest: (payload = {}) => postJson('/api/backtest/run', payload),
+      runBacktest: (payload = {}) => postJson('/api/backtest/run', payload, { timeoutMs: 60000 }),
       getPublicConfig: () => request('/api/config/public'),
       health: () => request('/health'),
       toggleMode: () => postJson('/api/toggle-mode'),
