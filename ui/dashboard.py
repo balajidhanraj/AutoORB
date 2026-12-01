@@ -130,6 +130,8 @@ class StrategyConfigRequest(BaseModel):
     nifty_htf_opt_sl_cap: Optional[float] = None
     nifty_htf_max_trades_per_day: Optional[int] = None
     strategy_profile: Optional[str] = None
+    nifty_04011_pct: Optional[float] = None
+    nifty_04011_max_trades_per_day: Optional[int] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None
@@ -174,6 +176,8 @@ class BacktestRunRequest(BaseModel):
     nifty_use_htf_swing_hybrid: Optional[bool] = None
     tuesday_expiry_boost: Optional[bool] = None
     strategy_profile: Optional[str] = None
+    nifty_04011_pct: Optional[float] = None
+    nifty_04011_max_trades_per_day: Optional[int] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None

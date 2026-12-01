@@ -15,7 +15,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from broker.instrument_mapper import InstrumentContract, InstrumentMapper
+from broker.instrument_mapper import InstrumentContract, InstrumentMapper, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import INDEX_SPECS, IST, AppSettings, IndexSpec
 from engine.strategy_orb import ORBSignal
@@ -71,6 +71,7 @@ class ActivePosition:
     spot_sl_price: Optional[float] = None
     opt_sl_cap_pts: Optional[float] = None
     pure_supertrend_trail: bool = False
+    st_aligned: bool = True
 
 
 @dataclass
@@ -181,15 +182,18 @@ class RiskManager:
 
     def get_dynamic_max_daily_loss(self, now_dt: Optional[datetime] = None) -> float:
         """Return user-configured Daily Max Loss Guardrail if set, else dynamic lot-based limit:
-        - 1 lot base = ₹2,500
-        - 2 lots base (Mon-Fri) = ₹5,000
-        - 4 lots boosted (Tuesday / custom) = ₹10,000
-        Formula: max(active_lots) * 2,500.0
+        - NIFTY_04011_ST: Rs 5,000 per active NIFTY lot (1L = Rs 5,000, 2L = Rs 10,000)
+        - Other strategies: max(active_lots) * Rs 2,500 (floor base MAX_DAILY_LOSS)
         """
         if self.custom_max_daily_loss is not None and self.custom_max_daily_loss > 0:
             self.settings.max_daily_loss = float(self.custom_max_daily_loss)
             return float(self.custom_max_daily_loss)
         now = now_dt or datetime.now(IST)
+        if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
+            nf_lots = int(self.custom_lots.get("NIFTY") or self.calculate_dynamic_lots("NIFTY", trade_time=now))
+            limit = float(max(1, nf_lots) * 5000.0)
+            self.settings.max_daily_loss = limit
+            return limit
         nf_lots = self.custom_lots.get("NIFTY") or self.calculate_dynamic_lots("NIFTY", trade_time=now)
         bnf_lots = self.custom_lots.get("BANKNIFTY") or self.calculate_dynamic_lots("BANKNIFTY", trade_time=now)
         active_lots = max(1, int(nf_lots), int(bnf_lots))
@@ -293,7 +297,11 @@ class RiskManager:
             return 1
         now_dt = trade_time or datetime.now(IST)
         is_tuesday = (now_dt.weekday() == 1)
-        if is_tuesday:
+        if (
+            is_tuesday
+            and bool(getattr(self.settings, "tuesday_expiry_boost", True))
+            and getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") != "NIFTY_04011_ST"
+        ):
             return 4
         return spec.default_lots
 
@@ -353,16 +361,25 @@ class RiskManager:
                 return False
             if index_name == "BANKNIFTY" and not getattr(self.settings, "enable_banknifty_trading", True):
                 return False
+            is_04011_profile = (
+                getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
+            )
             is_gann_profile = (
-                getattr(self.settings, "strategy_profile", "DUAL_ORB_HYBRID") == "GANN_BOX_5M"
+                getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "GANN_BOX_5M"
             )
             is_nifty_hybrid = (
-                index_name == "NIFTY"
+                not is_04011_profile
+                and not is_gann_profile
+                and index_name == "NIFTY"
                 and getattr(self.settings, "nifty_use_htf_swing_hybrid", False)
             )
-            if not is_nifty_hybrid and not is_gann_profile and self.sl_hit_today_by_index.get(index_name, False):
+            if not is_nifty_hybrid and not is_gann_profile and not is_04011_profile and self.sl_hit_today_by_index.get(index_name, False):
                 return False
-            if is_nifty_hybrid:
+            if is_04011_profile:
+                max_04011 = int(getattr(self.settings, "nifty_04011_max_trades_per_day", 1) or 1)
+                if self.trades_taken_by_index.get(index_name, 0) >= max_04011:
+                    return False
+            elif is_nifty_hybrid:
                 nf_cap = int(getattr(self.settings, "nifty_htf_max_trades_per_day", 2) or 2)
                 if self.trades_taken_by_index.get("NIFTY", 0) >= nf_cap:
                     return False
@@ -451,16 +468,26 @@ class RiskManager:
                 if hasattr(self.settings, "get_target_premium")
                 else float(getattr(spec, "target_premium", 0.0))
             )
-            contract = self.mapper.select_option_contract(
-                index_name=signal.index_name,
-                spot_price=signal.spot_close,
-                option_type=signal.signal_type,
-                vix=signal.india_vix,
-                ref_date=signal.candle_time.date(),
-                target_premium=target_prem,
-                prefer_live_quotes=(option_ltp is None),
-                force_refresh=(option_ltp is None),
-            )
+            if signal.strategy_mode == "NIFTY_04011_ST" and target_prem <= 0:
+                atm_strike = round_to_strike(signal.spot_close, spec.strike_step)
+                contract = self.mapper.resolve_contract_by_strike(
+                    index_name=signal.index_name,
+                    strike=atm_strike,
+                    option_type=signal.signal_type,
+                    ref_date=signal.candle_time.date(),
+                    allow_searchscrip=(option_ltp is None),
+                )
+            else:
+                contract = self.mapper.select_option_contract(
+                    index_name=signal.index_name,
+                    spot_price=signal.spot_close,
+                    option_type=signal.signal_type,
+                    vix=signal.india_vix,
+                    ref_date=signal.candle_time.date(),
+                    target_premium=target_prem,
+                    prefer_live_quotes=(option_ltp is None),
+                    force_refresh=(option_ltp is None),
+                )
             opt_key = f"{contract.exchange}|{contract.tradingsymbol}"
             token_key = f"{contract.exchange}|{contract.token}"
             self.client.register_symbol_token(contract.tradingsymbol, contract.exchange, contract.token)
@@ -629,6 +656,11 @@ class RiskManager:
                 return None
 
             order_id = str(resp.get("norenordno"))
+            desired_dir = 1 if signal.signal_type == "CE" else -1
+            st_dir_entry = int(getattr(signal, "st_dir_at_entry", 0) or 0)
+            st_aligned_init = (st_dir_entry == desired_dir) if (
+                getattr(signal, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST" and st_dir_entry != 0
+            ) else True
             pos = ActivePosition(
                 trade_id=f"TRD-{uuid.uuid4().hex[:8].upper()}",
                 index_name=signal.index_name,
@@ -648,6 +680,7 @@ class RiskManager:
                 spot_sl_price=getattr(signal, "spot_sl_price", None),
                 opt_sl_cap_pts=getattr(signal, "opt_sl_cap_pts", None),
                 pure_supertrend_trail=bool(getattr(signal, "pure_supertrend_trail", False)),
+                st_aligned=st_aligned_init,
             )
             self.positions[pos.position_key] = pos
             logger.info(
@@ -703,19 +736,26 @@ class RiskManager:
 
     def _place_initial_sl_locked(self, pos: ActivePosition) -> None:
         spec = INDEX_SPECS[pos.index_name]
-        if getattr(pos, "opt_sl_cap_pts", None) is not None and float(pos.opt_sl_cap_pts) > 0:
-            sl_pts = float(pos.opt_sl_cap_pts)
+        if getattr(pos, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST":
+            max_loss_cap = max(1000.0, float(self.get_dynamic_max_daily_loss()))
+            qty_div = max(1, int(pos.initial_qty))
+            sl_pts = round(max(spec.sl_pts, max_loss_cap / qty_div), 1)
+            trig_px = round(max(0.5, pos.entry_avg_price - sl_pts), 1)
+            limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
         else:
-            dyn_pct = float(getattr(self.settings, "dynamic_sl_pct", 0.0) or 0.0)
-            sl_pts = spec.sl_pts
-            if dyn_pct > 0 and pos.entry_avg_price > 0:
-                cap_pts = 140.0 if pos.index_name == "BANKNIFTY" else 70.0
-                sl_pts = max(spec.sl_pts, min(cap_pts, pos.entry_avg_price * dyn_pct))
-                max_loss_cap = self.get_dynamic_max_daily_loss()
-                if pos.initial_qty > 0 and max_loss_cap > 0:
-                    sl_pts = min(sl_pts, max(spec.sl_pts, (max_loss_cap * 0.90) / pos.initial_qty))
-        trig_px = round(max(0.1, pos.entry_avg_price - sl_pts), 1)
-        limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
+            if getattr(pos, "opt_sl_cap_pts", None) is not None and float(pos.opt_sl_cap_pts) > 0:
+                sl_pts = float(pos.opt_sl_cap_pts)
+            else:
+                dyn_pct = float(getattr(self.settings, "dynamic_sl_pct", 0.0) or 0.0)
+                sl_pts = spec.sl_pts
+                if dyn_pct > 0 and pos.entry_avg_price > 0:
+                    cap_pts = 140.0 if pos.index_name == "BANKNIFTY" else 70.0
+                    sl_pts = max(spec.sl_pts, min(cap_pts, pos.entry_avg_price * dyn_pct))
+                    max_loss_cap = self.get_dynamic_max_daily_loss()
+                    if pos.initial_qty > 0 and max_loss_cap > 0:
+                        sl_pts = min(sl_pts, max(spec.sl_pts, (max_loss_cap * 0.90) / pos.initial_qty))
+            trig_px = round(max(0.1, pos.entry_avg_price - sl_pts), 1)
+            limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
         prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
         resp = self.client.place_order(
             buy_or_sell="S",
@@ -1015,6 +1055,8 @@ class RiskManager:
     def _close_position_record_locked(
         self, pos: ActivePosition, exit_price: float, exit_reason: str
     ) -> TradeRecord:
+        if exit_reason == "SUPERTREND_AUTO":
+            exit_reason = "SUPERTREND_TRAIL" if exit_price > pos.entry_avg_price else "SUPERTREND_SL"
         rem_pnl = (exit_price - pos.entry_avg_price) * pos.remaining_qty
         gross_pnl = round(pos.realized_pnl + rem_pnl, 2)
         charges_est = self._estimate_charges(pos.entry_avg_price, exit_price, pos.initial_qty)
@@ -1213,8 +1255,9 @@ class RiskManager:
         spot_close: float,
         supertrend_line: Optional[float],
         supertrend_dir: int,
+        is_closed_candle: bool = True,
     ) -> bool:
-        """Exit open CE if 5m spot candle closes below Supertrend(10,3) line, or PE if it closes above."""
+        """Exit open CE if 5m spot candle closes below Supertrend line, or PE if it closes above."""
         if supertrend_line is None or supertrend_dir == 0:
             return False
         global_st = bool(getattr(self.settings, "use_supertrend_filter", False))
@@ -1233,6 +1276,15 @@ class RiskManager:
             if not matching:
                 return False
             for pos in matching:
+                is_04011 = (getattr(pos, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST")
+                if is_04011:
+                    if not is_closed_candle:
+                        continue
+                    desired_dir = 1 if pos.signal_type == "CE" else -1
+                    if supertrend_dir == desired_dir:
+                        pos.st_aligned = True
+                    if not getattr(pos, "st_aligned", True):
+                        continue
                 should_exit = (
                     (pos.signal_type == "CE" and (spot_close < supertrend_line or supertrend_dir == -1))
                     or (pos.signal_type == "PE" and (spot_close > supertrend_line or supertrend_dir == 1))
@@ -1246,7 +1298,7 @@ class RiskManager:
                         supertrend_line,
                         supertrend_dir,
                     )
-                    self._exit_position_locked(pos, "SUPERTREND_TRAIL")
+                    self._exit_position_locked(pos, "SUPERTREND_AUTO" if is_04011 else "SUPERTREND_TRAIL")
                     exited_any = True
         if exited_any:
             self._notify_state_changed()
@@ -1450,6 +1502,7 @@ class RiskManager:
                     "spot_sl_price": pos.spot_sl_price,
                     "opt_sl_cap_pts": pos.opt_sl_cap_pts,
                     "pure_supertrend_trail": bool(pos.pure_supertrend_trail),
+                    "st_aligned": bool(getattr(pos, "st_aligned", True)),
                     "contract": {
                         "index_name": c.index_name,
                         "tradingsymbol": c.tradingsymbol,
@@ -1592,6 +1645,7 @@ class RiskManager:
                             spot_sl_price=float(p["spot_sl_price"]) if p.get("spot_sl_price") is not None else None,
                             opt_sl_cap_pts=float(p["opt_sl_cap_pts"]) if p.get("opt_sl_cap_pts") is not None else None,
                             pure_supertrend_trail=bool(p.get("pure_supertrend_trail", False)),
+                            st_aligned=bool(p.get("st_aligned", True)),
                         )
                         self.positions[key_name] = pos
                         restored_positions += 1

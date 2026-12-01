@@ -1293,7 +1293,9 @@ class TradingSystemOrchestrator:
                 "nifty_htf_stop_atr_mult": float(s.nifty_htf_stop_atr_mult),
                 "nifty_htf_opt_sl_cap": float(s.nifty_htf_opt_sl_cap),
                 "nifty_htf_max_trades_per_day": int(s.nifty_htf_max_trades_per_day),
-                "strategy_profile": str(getattr(s, "strategy_profile", "DUAL_ORB_HYBRID") or "DUAL_ORB_HYBRID"),
+                "strategy_profile": str(getattr(s, "strategy_profile", "NIFTY_04011_ST") or "NIFTY_04011_ST"),
+                "nifty_04011_pct": float(getattr(s, "nifty_04011_pct", 0.4011)),
+                "nifty_04011_max_trades_per_day": int(getattr(s, "nifty_04011_max_trades_per_day", 1)),
                 "gann_box_mode": str(getattr(s, "gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 "gann_confirm_candles": int(getattr(s, "gann_confirm_candles", 1)),
                 "gann_hold_candles": int(getattr(s, "gann_hold_candles", 2)),
@@ -1377,9 +1379,11 @@ class TradingSystemOrchestrator:
             else s.auto_squareoff_time
         )
 
-        new_profile = str(clean.get("strategy_profile", getattr(s, "strategy_profile", "DUAL_ORB_HYBRID")) or "DUAL_ORB_HYBRID").strip().upper()
-        if new_profile not in {"DUAL_ORB_HYBRID", "GANN_BOX_5M"}:
-            raise ValueError(f"Unsupported strategy_profile '{new_profile}'. Choose DUAL_ORB_HYBRID or GANN_BOX_5M.")
+        new_profile = str(clean.get("strategy_profile", getattr(s, "strategy_profile", "NIFTY_04011_ST")) or "NIFTY_04011_ST").strip().upper()
+        if new_profile not in {"NIFTY_04011_ST", "DUAL_ORB_HYBRID", "GANN_BOX_5M"}:
+            raise ValueError(
+                f"Unsupported strategy_profile '{new_profile}'. Choose NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."
+            )
 
         new_gann_mode = str(clean.get("gann_box_mode", getattr(s, "gann_box_mode", "BREAKOUT")) or "BREAKOUT").strip().upper()
         if new_gann_mode not in {"BREAKOUT", "BOUNCE"}:
@@ -1400,6 +1404,8 @@ class TradingSystemOrchestrator:
             "nifty_htf_stop_atr_mult": (0.1, 3.0, float),
             "nifty_htf_opt_sl_cap": (10.0, 150.0, float),
             "nifty_htf_max_trades_per_day": (1, 10, int),
+            "nifty_04011_pct": (0.10, 2.0, float),
+            "nifty_04011_max_trades_per_day": (1, 5, int),
             "gann_confirm_candles": (0, 5, int),
             "gann_hold_candles": (1, 10, int),
             "gann_warmup_minutes": (0, 240, int),
@@ -1447,7 +1453,7 @@ class TradingSystemOrchestrator:
         orb_or_ind_changed = (
             new_orb_start != s.orb_start_time
             or new_orb_min != int(s.orb_window_minutes)
-            or new_profile != str(getattr(s, "strategy_profile", "DUAL_ORB_HYBRID")).upper()
+            or new_profile != str(getattr(s, "strategy_profile", "NIFTY_04011_ST")).upper()
             or new_gann_mode != str(getattr(s, "gann_box_mode", "BREAKOUT")).upper()
             or any(
                 k in clean
@@ -1456,6 +1462,7 @@ class TradingSystemOrchestrator:
                     "max_orb_range_pct",
                     "supertrend_period",
                     "supertrend_multiplier",
+                    "nifty_04011_pct",
                     "nifty_use_htf_swing_hybrid",
                     "nifty_htf_swing_len",
                     "gann_confirm_candles",
@@ -1672,6 +1679,8 @@ class TradingSystemOrchestrator:
         vix = self.client.get_ltp(INDIA_VIX_KEY) or 15.0
 
         from engine.strategy_orb import ORBSignal
+        active_profile = str(getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") or "NIFTY_04011_ST").upper()
+        is_04011 = (active_profile == "NIFTY_04011_ST")
         signal = ORBSignal(
             index_name=idx,
             signal_type=sig_type,
@@ -1682,6 +1691,9 @@ class TradingSystemOrchestrator:
             vwap=vwap,
             rsi=rsi,
             india_vix=vix,
+            strategy_mode="NIFTY_04011_ST" if is_04011 else "ORB_5GATE",
+            pure_supertrend_trail=bool(is_04011),
+            st_dir_at_entry=int(st.last_supertrend_dir or 0) if is_04011 else 0,
         )
 
         active_lots = self.custom_lots.get(idx, spec.default_lots)
@@ -1816,6 +1828,7 @@ class TradingSystemOrchestrator:
                 spot_close=float(latest_c.close),
                 supertrend_line=st_state.last_supertrend,
                 supertrend_dir=st_state.last_supertrend_dir,
+                is_closed_candle=False,
             )
             spot_txt = f"{st_state.last_spot:.1f}" if st_state.last_spot is not None else "--"
             rsi_txt = f"{st_state.last_rsi:.1f}" if st_state.last_rsi is not None else "--"
@@ -2100,13 +2113,16 @@ class TradingSystemOrchestrator:
         """Compute live 5-gate auto-order readiness metrics and ATM option protection state."""
         spec = INDEX_SPECS[index_name]
         st = self.strategy.get_state(index_name)
-        is_gann = (str(getattr(self.settings, "strategy_profile", "DUAL_ORB_HYBRID") or "DUAL_ORB_HYBRID").upper() == "GANN_BOX_5M")
+        profile_upper = str(getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") or "NIFTY_04011_ST").upper()
+        is_04011 = (profile_upper == "NIFTY_04011_ST")
+        is_gann = (profile_upper == "GANN_BOX_5M")
         is_hybrid = (
-            not is_gann
+            not is_04011
+            and not is_gann
             and index_name == "NIFTY"
             and bool(getattr(self.settings, "nifty_use_htf_swing_hybrid", False))
         )
-        strategy_mode = "GANN_BOX_5M" if is_gann else ("HTF_SWING_HYBRID" if is_hybrid else "ORB_5GATE")
+        strategy_mode = "NIFTY_04011_ST" if is_04011 else ("GANN_BOX_5M" if is_gann else ("HTF_SWING_HYBRID" if is_hybrid else "ORB_5GATE"))
 
         htf_view = int(getattr(st, "htf_view", 0) or st.htf_bias or 0)
         if spot_ltp is not None:
@@ -2117,18 +2133,36 @@ class TradingSystemOrchestrator:
         htf_view_label = "BULLISH" if htf_view == 1 else ("BEARISH" if htf_view == -1 else "NEUTRAL")
         use_gann_prot = bool(getattr(self.settings, "gann_use_htf_view_protection", True))
 
+        idx_enabled = self.risk_manager.get_enabled_indices().get(index_name, True)
         allow_concurrent = bool(getattr(self.settings, "allow_concurrent_indices", True))
         blocked_by_other_pos = (not allow_concurrent and len(self.risk_manager.positions) > 0 and index_name not in self.risk_manager.positions)
-        sl_locked = (not is_hybrid and not is_gann and self.risk_manager.sl_hit_today_by_index.get(index_name, False))
+        sl_locked = (not is_hybrid and not is_gann and not is_04011 and self.risk_manager.sl_hit_today_by_index.get(index_name, False))
+        idx_max_reached = (
+            is_04011
+            and self.risk_manager.trades_taken_by_index.get(index_name, 0) >= int(getattr(self.settings, "nifty_04011_max_trades_per_day", 1) or 1)
+        )
         system_ready = (
-            not self.risk_manager.halted
+            idx_enabled
+            and not self.risk_manager.halted
             and self.risk_manager.trades_taken_today < self.settings.max_trades_per_day
+            and not idx_max_reached
             and index_name not in self.risk_manager.positions
             and not blocked_by_other_pos
             and not sl_locked
         )
         vix_ready = (vix is not None and vix >= self.settings.min_india_vix)
-        if is_gann:
+        if is_04011:
+            orb_ready = bool(st.anchor_0915_close is not None and st.band_upper is not None and st.band_lower is not None)
+            entry_start = getattr(self.settings, "entry_start_time", dt_time(9, 20, 0))
+            entry_end = getattr(self.settings, "entry_cutoff_time", dt_time(14, 0, 0))
+            in_window = is_nse_trading_day(now_ist.date()) and (entry_start <= now_ist.time() <= entry_end)
+            ce_price_ok = bool(spot_ltp is not None and st.band_upper is not None and spot_ltp > st.band_upper)
+            pe_price_ok = bool(spot_ltp is not None and st.band_lower is not None and spot_ltp < st.band_lower)
+            ce_rsi_ok = True
+            pe_rsi_ok = True
+            dist_to_orh = round(st.band_upper - spot_ltp, 2) if (spot_ltp is not None and st.band_upper is not None) else None
+            dist_to_orl = round(spot_ltp - st.band_lower, 2) if (spot_ltp is not None and st.band_lower is not None) else None
+        elif is_gann:
             orb_ready = bool(st.gann_vah is not None and st.gann_val is not None and st.gann_vah > st.gann_val)
             entry_start = getattr(self.settings, "entry_start_time", dt_time(9, 30, 0))
             entry_end = getattr(self.settings, "entry_cutoff_time", dt_time(15, 0, 0))
@@ -2199,14 +2233,18 @@ class TradingSystemOrchestrator:
         atm_premium = target_prem if target_prem > 0 else (120.0 if index_name == "NIFTY" else 260.0)
         if spot_ltp is not None and spot_ltp > 0:
             try:
-                c = self.mapper.select_option_contract(
-                    index_name,
-                    spot_ltp,
-                    "CE",
-                    vix=vix or 15.0,
-                    target_premium=target_prem,
-                    prefer_live_quotes=False,
-                )
+                if is_04011 and target_prem <= 0:
+                    atm_k = round_to_strike(spot_ltp, spec.strike_step)
+                    c = self.mapper.resolve_contract_by_strike(index_name, atm_k, "CE", allow_searchscrip=False)
+                else:
+                    c = self.mapper.select_option_contract(
+                        index_name,
+                        spot_ltp,
+                        "CE",
+                        vix=vix or 15.0,
+                        target_premium=target_prem,
+                        prefer_live_quotes=False,
+                    )
                 actual_symbol_ce = c.tradingsymbol
                 ce_strike_sel = c.strike
                 ce_ltp = self.mapper.get_cached_option_ltp(c, spot_ltp)
@@ -2215,14 +2253,18 @@ class TradingSystemOrchestrator:
             except Exception:
                 pass
             try:
-                c_pe = self.mapper.select_option_contract(
-                    index_name,
-                    spot_ltp,
-                    "PE",
-                    vix=vix or 15.0,
-                    target_premium=target_prem,
-                    prefer_live_quotes=False,
-                )
+                if is_04011 and target_prem <= 0:
+                    atm_k = round_to_strike(spot_ltp, spec.strike_step)
+                    c_pe = self.mapper.resolve_contract_by_strike(index_name, atm_k, "PE", allow_searchscrip=False)
+                else:
+                    c_pe = self.mapper.select_option_contract(
+                        index_name,
+                        spot_ltp,
+                        "PE",
+                        vix=vix or 15.0,
+                        target_premium=target_prem,
+                        prefer_live_quotes=False,
+                    )
                 actual_symbol_pe = c_pe.tradingsymbol
                 pe_strike_sel = c_pe.strike
                 pe_ltp = self.mapper.get_cached_option_ltp(c_pe, spot_ltp)
@@ -2294,23 +2336,44 @@ class TradingSystemOrchestrator:
         if index_name in self.risk_manager.positions:
             radar_state = "ACTIVE_POSITION"
             radar_summary = (
-                "1st 5m Gann Box active — Spot Mid-Box ATR SL & Supertrend Trail armed."
-                if is_gann
+                f"0.4011% Breakout active — 5m Supertrend({self.settings.supertrend_period},{self.settings.supertrend_multiplier:g}) Close SL & Trail armed."
+                if is_04011
                 else (
-                    "Hybrid H1 active — Spot ATR SL, 35pt Cap & Supertrend(10,3) Close Trail armed."
-                    if is_hybrid
-                    else "5-Gate ORB active — 45pt SL, BE (+45), T1 50% (+80) & Supertrend(10,3) Line Trail armed."
+                    "1st 5m Gann Box active — Spot Mid-Box ATR SL & Supertrend Trail armed."
+                    if is_gann
+                    else (
+                        "Hybrid H1 active — Spot ATR SL, 35pt Cap & Supertrend(10,3) Close Trail armed."
+                        if is_hybrid
+                        else "5-Gate ORB active — 45pt SL, BE (+45), T1 50% (+80) & Supertrend(10,3) Line Trail armed."
+                    )
                 )
             )
+        elif not idx_enabled:
+            radar_state = "DISABLED"
+            radar_summary = f"{index_name} paused (NIFTY-only mode active)."
         elif blocked_by_other_pos:
             radar_state = "LOCKED_OTHER_INDEX_OPEN"
             radar_summary = f"Paused: Single-order lock active while {', '.join(self.risk_manager.positions.keys())} position is open."
         elif sl_locked:
             radar_state = "SL_HIT_COOLDOWN"
             radar_summary = f"{index_name} paused for today after earlier STOP_LOSS."
-        elif self.risk_manager.halted or self.risk_manager.trades_taken_today >= self.settings.max_trades_per_day:
+        elif self.risk_manager.halted or self.risk_manager.trades_taken_today >= self.settings.max_trades_per_day or idx_max_reached:
             radar_state = "HALTED_OR_MAX_TRADES"
             radar_summary = f"Auto entries paused: {self.risk_manager.halt_reason or 'Max daily trades reached'}."
+        elif is_04011:
+            pct_disp = float(getattr(self.settings, "nifty_04011_pct", 0.4011) or 0.4011)
+            if not orb_ready:
+                radar_state = "WAITING_0915_CLOSE"
+                radar_summary = f"Waiting for 09:15-09:20 candle close to mark +/- {pct_disp:.4f}% CE/PE breakout levels."
+            elif ce_price_ok:
+                radar_state = "IMMINENT_CE_BREAKOUT"
+                radar_summary = f"Above +{pct_disp:.4f}% level ({st.band_upper:.1f}) — buys {candidate_ce} on 5m close if VIX >= {self.settings.min_india_vix:g}."
+            elif pe_price_ok:
+                radar_state = "IMMINENT_PE_BREAKOUT"
+                radar_summary = f"Below -{pct_disp:.4f}% level ({st.band_lower:.1f}) — buys {candidate_pe} on 5m close if VIX >= {self.settings.min_india_vix:g}."
+            else:
+                radar_state = "SCANNING_RANGE"
+                radar_summary = f"09:15 C0={st.anchor_0915_close:.1f} | Band [{st.band_lower:.1f} - {st.band_upper:.1f}] | 5m Close + ST({self.settings.supertrend_period},{self.settings.supertrend_multiplier:g})."
         elif is_gann:
             prot_note = f"HTF View {htf_view_label} ({rec_label})" if use_gann_prot else "Protection OFF"
             if not orb_ready:
@@ -2417,6 +2480,9 @@ class TradingSystemOrchestrator:
             "gann_t2_spot": st.gann_t2_spot,
             "supertrend_value": st.last_supertrend,
             "supertrend_dir": st.last_supertrend_dir,
+            "anchor_0915_close": st.anchor_0915_close,
+            "band_upper": st.band_upper,
+            "band_lower": st.band_lower,
             "candidate_ce": candidate_ce,
             "candidate_pe": candidate_pe,
             "actual_symbol_ce": actual_symbol_ce,
@@ -2599,17 +2665,24 @@ class TradingSystemOrchestrator:
             st = self.strategy.get_state(name)
             spot_ltp = self.client.get_ltp(spec.spot_key) or st.last_spot
             is_hybrid = (
-                active_profile != "GANN_BOX_5M"
+                active_profile not in {"GANN_BOX_5M", "NIFTY_04011_ST"}
                 and name == "NIFTY"
                 and bool(getattr(self.settings, "nifty_use_htf_swing_hybrid", False))
             )
-            idx_mode = "GANN_BOX_5M" if active_profile == "GANN_BOX_5M" else ("HTF_SWING_HYBRID" if is_hybrid else "ORB_5GATE")
+            idx_mode = (
+                "NIFTY_04011_ST"
+                if active_profile == "NIFTY_04011_ST"
+                else ("GANN_BOX_5M" if active_profile == "GANN_BOX_5M" else ("HTF_SWING_HYBRID" if is_hybrid else "ORB_5GATE"))
+            )
             radar = self._build_index_radar(name, spot_ltp, vix, now_ist)
             indices_data[name] = {
                 "strategy_mode": idx_mode,
                 "spot_ltp": spot_ltp,
                 "orh": st.orh,
                 "orl": st.orl,
+                "anchor_0915_close": st.anchor_0915_close,
+                "band_upper": st.band_upper,
+                "band_lower": st.band_lower,
                 "htf_swing_high": st.htf_swing_high,
                 "htf_swing_low": st.htf_swing_low,
                 "htf_atr": st.htf_atr,

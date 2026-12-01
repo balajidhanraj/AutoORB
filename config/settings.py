@@ -144,7 +144,7 @@ class AppSettings(BaseModel):
     max_daily_loss: float = Field(default=10000.0)
     max_trades_per_day: int = Field(default=4)
     enable_nifty_trading: bool = Field(default=True)
-    enable_banknifty_trading: bool = Field(default=True)
+    enable_banknifty_trading: bool = Field(default=False)
 
     min_india_vix: float = Field(default=12.0)
     min_orb_range_pct: float = Field(default=0.20)
@@ -154,7 +154,7 @@ class AppSettings(BaseModel):
     min_candle_body_ratio: float = Field(default=0.40)
     use_supertrend_filter: bool = Field(default=True)
     supertrend_period: int = Field(default=10)
-    supertrend_multiplier: float = Field(default=3.0)
+    supertrend_multiplier: float = Field(default=4.0)
     require_vwap_slope: bool = Field(default=False)
     min_vwap_slope_pct: float = Field(default=0.02)
     dynamic_sl_pct: float = Field(default=0.0)
@@ -168,7 +168,9 @@ class AppSettings(BaseModel):
     nifty_htf_opt_sl_cap: float = Field(default=35.0)
     nifty_htf_entry_start_time: time = Field(default=time(10, 0, 0))
     nifty_htf_max_trades_per_day: int = Field(default=2)
-    strategy_profile: str = Field(default="DUAL_ORB_HYBRID")  # DUAL_ORB_HYBRID | GANN_BOX_5M
+    strategy_profile: str = Field(default="NIFTY_04011_ST")  # NIFTY_04011_ST | DUAL_ORB_HYBRID | GANN_BOX_5M
+    nifty_04011_pct: float = Field(default=0.4011)
+    nifty_04011_max_trades_per_day: int = Field(default=1)
     gann_box_mode: str = Field(default="BREAKOUT")            # BREAKOUT | BOUNCE
     gann_confirm_candles: int = Field(default=1)
     gann_hold_candles: int = Field(default=2)
@@ -177,9 +179,9 @@ class AppSettings(BaseModel):
     gann_stop_atr_mult: float = Field(default=0.5)
     banknifty_be_pyramiding: bool = Field(default=False)
     allow_concurrent_indices: bool = Field(default=True)
-    nifty_target_premium: float = Field(default=200.0)
+    nifty_target_premium: float = Field(default=0.0)
     banknifty_target_premium: float = Field(default=600.0)
-    tuesday_expiry_boost: bool = Field(default=True)
+    tuesday_expiry_boost: bool = Field(default=False)
     max_weekly_losses: int = Field(default=0)
     entry_slippage_buffer: float = Field(default=2.5)
     paper_slippage_pts: float = Field(default=1.0)
@@ -208,8 +210,8 @@ class AppSettings(BaseModel):
     ws_connect_time: time = Field(default=time(9, 14, 0))
     market_open_time: time = Field(default=time(9, 15, 0))
     orb_end_time: time = Field(default=time(9, 45, 0))
-    entry_start_time: time = Field(default=time(10, 0, 0))
-    entry_cutoff_time: time = Field(default=time(13, 15, 0))
+    entry_start_time: time = Field(default=time(9, 20, 0))
+    entry_cutoff_time: time = Field(default=time(14, 0, 0))
     auto_squareoff_time: time = Field(default=time(15, 15, 0))
     market_close_time: time = Field(default=time(15, 30, 0))
     eod_report_time: time = Field(default=time(15, 35, 0))
@@ -278,7 +280,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         max_daily_loss=float(os.getenv("MAX_DAILY_LOSS", "10000") or 10000),
         max_trades_per_day=int(os.getenv("MAX_TRADES_PER_DAY", "4") or 4),
         enable_nifty_trading=_parse_bool(os.getenv("ENABLE_NIFTY_TRADING"), default=True),
-        enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=True),
+        enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=False),
         min_india_vix=float(os.getenv("MIN_INDIA_VIX", "12.0") or 12.0),
         min_orb_range_pct=float(os.getenv("MIN_ORB_RANGE_PCT", "0.20") or 0.20),
         max_orb_range_pct=float(os.getenv("MAX_ORB_RANGE_PCT", "0.85") or 0.85),
@@ -287,7 +289,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         min_candle_body_ratio=float(os.getenv("MIN_CANDLE_BODY_RATIO", "0.40") or 0.40),
         use_supertrend_filter=_parse_bool(os.getenv("USE_SUPERTREND_FILTER"), default=True),
         supertrend_period=int(os.getenv("SUPERTREND_PERIOD", "10") or 10),
-        supertrend_multiplier=float(os.getenv("SUPERTREND_MULTIPLIER", "3.0") or 3.0),
+        supertrend_multiplier=float(os.getenv("SUPERTREND_MULTIPLIER", "4.0") or 4.0),
         require_vwap_slope=_parse_bool(os.getenv("REQUIRE_VWAP_SLOPE"), default=False),
         min_vwap_slope_pct=float(os.getenv("MIN_VWAP_SLOPE_PCT", "0.02") or 0.02),
         dynamic_sl_pct=float(os.getenv("DYNAMIC_SL_PCT", "0.0") or 0.0),
@@ -301,7 +303,11 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_htf_opt_sl_cap=float(os.getenv("NIFTY_HTF_OPT_SL_CAP", "35.0") or 35.0),
         nifty_htf_entry_start_time=_parse_hhmm(os.getenv("NIFTY_HTF_ENTRY_START_TIME"), time(10, 0, 0)),
         nifty_htf_max_trades_per_day=int(os.getenv("NIFTY_HTF_MAX_TRADES_PER_DAY", "2") or 2),
-        strategy_profile=(os.getenv("STRATEGY_PROFILE", "DUAL_ORB_HYBRID") or "DUAL_ORB_HYBRID").strip().upper(),
+        strategy_profile=(os.getenv("STRATEGY_PROFILE", "NIFTY_04011_ST") or "NIFTY_04011_ST").strip().upper(),
+        nifty_04011_pct=float(os.getenv("NIFTY_04011_PCT", "0.4011") or 0.4011),
+        nifty_04011_max_trades_per_day=int(os.getenv("NIFTY_04011_MAX_TRADES_PER_DAY", "1") or 1),
+        entry_start_time=_parse_hhmm(os.getenv("ENTRY_START_TIME"), time(9, 20, 0)),
+        entry_cutoff_time=_parse_hhmm(os.getenv("ENTRY_CUTOFF_TIME"), time(14, 0, 0)),
         gann_box_mode=(os.getenv("GANN_BOX_MODE", "BREAKOUT") or "BREAKOUT").strip().upper(),
         gann_confirm_candles=int(os.getenv("GANN_CONFIRM_CANDLES", "1") or 1),
         gann_hold_candles=int(os.getenv("GANN_HOLD_CANDLES", "2") or 2),
@@ -310,9 +316,9 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         gann_stop_atr_mult=float(os.getenv("GANN_STOP_ATR_MULT", "0.5") or 0.5),
         banknifty_be_pyramiding=_parse_bool(os.getenv("BANKNIFTY_BE_PYRAMIDING"), default=False),
         allow_concurrent_indices=_parse_bool(os.getenv("ALLOW_CONCURRENT_INDICES"), default=True),
-        nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "200.0") or 200.0),
+        nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "600.0") or 600.0),
-        tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=True),
+        tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
         signal_check_interval_sec=float(os.getenv("SIGNAL_CHECK_INTERVAL_SEC", "60.0") or 60.0),
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),

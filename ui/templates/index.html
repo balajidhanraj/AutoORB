@@ -1033,17 +1033,19 @@
         <button onclick="closeModal('modal-config')" type="button" class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined">close</span></button>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button onclick="applyDesktopOrbPreset('nifty_04011')" type="button" class="px-3 py-1 rounded bg-primary-container/30 text-profit border border-primary-container/50 font-label-caps text-label-caps font-bold cursor-pointer">Preset: NIFTY 0.4011% + ST(10,4) (09:20–14:00)</button>
         <button onclick="applyDesktopOrbPreset('gann_5m')" type="button" class="px-3 py-1 rounded bg-tertiary-container/25 text-amber-tactical border border-tertiary-fixed-dim/40 font-label-caps text-label-caps font-bold cursor-pointer">Preset: 1st 5m Gann Box + ATM Prot (09:30–15:00)</button>
         <button onclick="applyDesktopOrbPreset('0930_15m')" type="button" class="px-3 py-1 rounded bg-primary-container/20 text-profit border border-primary-container/40 font-label-caps text-label-caps font-bold cursor-pointer">Preset: 09:30–15:00 (15m ORB)</button>
         <button onclick="applyDesktopOrbPreset('default_30m')" type="button" class="px-3 py-1 rounded bg-surface-container text-on-surface border border-outline-variant/40 font-label-caps text-label-caps cursor-pointer">Preset: 10:00–13:15 (30m Default)</button>
       </div>
       <form id="form-orb-config" class="space-y-4 text-body-sm">
         <div class="p-3 rounded-xl bg-surface-container space-y-2.5 border border-primary-container/25">
-          <div class="font-label-caps text-profit font-bold">Active Strategy Profile &amp; 1st 5m Gann Box + ATM Protection</div>
+          <div class="font-label-caps text-profit font-bold">Active Strategy Profile &amp; 1st 5m Gann Box / 0.4011% Breakout</div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="font-label-caps text-on-surface-variant block mb-1">Active Strategy</label>
               <select id="cfg-strat-profile" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface">
+                <option value="NIFTY_04011_ST">NIFTY_04011_ST (09:15 ± 0.4011% + ST 10,4)</option>
                 <option value="DUAL_ORB_HYBRID">DUAL_ORB_HYBRID (ORB / Hybrid)</option>
                 <option value="GANN_BOX_5M">GANN_BOX_5M (1st 5m Gann + ATM Prot)</option>
               </select>
@@ -1108,8 +1110,10 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Swing Len</label><input id="cfg-nf-swing" type="number" min="1" max="10" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Break Buf ATR</label><input id="cfg-nf-buf" type="number" step="0.05" min="0" max="2" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Stop ATR Mult</label><input id="cfg-nf-stop" type="number" step="0.1" min="0.1" max="3" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">NIFTY Target Prem (₹)</label><input id="cfg-nf-prem" type="number" step="10" min="0" max="2000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">NIFTY Target Prem (₹)</label><input id="cfg-nf-prem" type="number" step="10" min="0" max="2000" placeholder="0=ATM" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF Target Prem (₹)</label><input id="cfg-bnf-prem" type="number" step="25" min="0" max="5000" placeholder="600 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">09:15 Band %</label><input id="cfg-04011-pct" type="number" step="0.0001" min="0.1" max="2.0" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">0.4011 Max/Day</label><input id="cfg-04011-max" type="number" min="1" max="5" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -1589,19 +1593,32 @@
             }
           }
           const isEnabled = enMap[idx] !== false;
-          const stratMode = info.strategy_mode || r.strategy_mode || 'ORB_5GATE';
+          const stratMode = info.strategy_mode || r.strategy_mode || 'NIFTY_04011_ST';
+          const is04011 = stratMode === 'NIFTY_04011_ST';
           const isGann = stratMode === 'GANN_BOX_5M';
           const isHybrid = stratMode === 'HTF_SWING_HYBRID';
-          const bandHi = isGann ? (info.gann_vah ?? info.orh) : (isHybrid ? (info.htf_swing_high ?? info.orh) : info.orh);
-          const bandLo = isGann ? (info.gann_val ?? info.orl) : (isHybrid ? (info.htf_swing_low ?? info.orl) : info.orl);
+          const bandHi = is04011 ? (info.band_upper ?? info.orh) : (isGann ? (info.gann_vah ?? info.orh) : (isHybrid ? (info.htf_swing_high ?? info.orh) : info.orh));
+          const bandLo = is04011 ? (info.band_lower ?? info.orl) : (isGann ? (info.gann_val ?? info.orl) : (isHybrid ? (info.htf_swing_low ?? info.orl) : info.orl));
           const isBear = (bandLo && ltp && ltp <= bandLo) || (r.radar_state === 'IMMINENT_PE_BREAKOUT') || (info.supertrend_dir === -1);
           const stateBadge = esc((r.radar_state || 'SCANNING').replace(/_/g, ' '));
           const readiness = Number(r.readiness_pct || 0);
           const stDir = info.supertrend_dir ?? r.supertrend_dir;
           const stVal = info.supertrend_value ?? r.supertrend_value ?? info.supertrend;
+          const stPer = Number(snap.strategy_config?.supertrend_period || snap.supertrend_period || 10);
+          const stMult = Number(snap.strategy_config?.supertrend_multiplier || snap.supertrend_multiplier || 4);
+          const stLbl = `ST(${stPer},${stMult})`;
           const stOk = stDir === 1 || stDir === -1;
-          const stBadgeTxt = stDir === 1 ? `ST BULL (${A.fmtNum(stVal, 1)})` : stDir === -1 ? `ST BEAR (${A.fmtNum(stVal, 1)})` : `ST(10,3) ${stVal ? A.fmtNum(stVal, 1) : 'SYNC'}`;
-          const gates = isGann
+          const stBadgeTxt = stDir === 1 ? `ST BULL (${A.fmtNum(stVal, 1)})` : stDir === -1 ? `ST BEAR (${A.fmtNum(stVal, 1)})` : `${stLbl} ${stVal ? A.fmtNum(stVal, 1) : 'SYNC'}`;
+          const gates = is04011
+            ? [
+                ['SYS', r.system_ready],
+                ['VIX>=12', r.vix_ready],
+                ['09:15 BAND', r.orb_ready],
+                ['WINDOW', r.in_window],
+                ['5m BREAK', r.ce_price_ok || r.pe_price_ok],
+                [stLbl, stOk]
+              ]
+            : isGann
             ? [
                 ['SYS', r.system_ready],
                 ['VIX', r.vix_ready],
@@ -1615,7 +1632,7 @@
                 ['VIX', r.vix_ready],
                 ['15m HTF', r.orb_ready],
                 ['BREAK', r.ce_price_ok || r.pe_price_ok],
-                ['ST(10,3)', stOk && (r.ce_rsi_ok || r.pe_rsi_ok)]
+                [stLbl, stOk && (r.ce_rsi_ok || r.pe_rsi_ok)]
               ]
             : [
                 ['SYS', r.system_ready],
@@ -1623,14 +1640,14 @@
                 ['ORB', r.orb_ready],
                 ['PRICE', r.ce_price_ok || r.pe_price_ok],
                 ['RSI', r.ce_rsi_ok || r.pe_rsi_ok],
-                ['ST(10,3)', stOk || Boolean(r.ce_price_ok || r.pe_price_ok)]
+                [stLbl, stOk || Boolean(r.ce_price_ok || r.pe_price_ok)]
               ];
           const lots = Number(r.lots || 1);
           const lotSize = Number(r.lot_size || (idx === 'NIFTY' ? 65 : 30));
           const totalQty = Number(r.total_qty || (lots * lotSize));
           const prd = r.product_type || 'M';
           const distStr = r.dist_to_orh !== null && r.dist_to_orh !== undefined
-            ? `${isGann ? 'VAH' : isHybrid ? 'RED' : 'ORH'} ${r.dist_to_orh > 0 ? '+' : ''}${r.dist_to_orh}`
+            ? `${is04011 ? 'UP' : isGann ? 'VAH' : isHybrid ? 'RED' : 'ORH'} ${r.dist_to_orh > 0 ? '+' : ''}${r.dist_to_orh}`
             : '--';
 
           // Positions & P&L specific to this deployed strategy
@@ -1677,7 +1694,7 @@
                     <span>${drawerOpen ? '▾' : '▸'}</span>
                     <span>${idxPositions.length} Leg${idxPositions.length === 1 ? '' : 's'} &bull; Radar</span>
                   </button>
-                  <span class="db-strat__name truncate">${esc(idx)} &mdash; ${isGann ? '1st 5m Gann Box + ATM Prot' : isHybrid ? 'Hybrid H1 (15m HTF Swing + ST 10,3)' : '5-Gate 30m ORB + ST(10,3)'}</span>
+                  <span class="db-strat__name truncate">${esc(idx)} &mdash; ${is04011 ? `09:15 ±0.4011% + ${stLbl} Close Trail` : isGann ? '1st 5m Gann Box + ATM Prot' : isHybrid ? `Hybrid H1 (15m HTF Swing + ${stLbl})` : `5-Gate ORB + ${stLbl}`}</span>
                   <span class="db-strat__chip ${isLiveMode ? 'db-strat__chip--live' : 'db-strat__chip--paper'}">${isLiveMode ? 'LIVE AUTO' : 'PAPER'}</span>
                 </div>
                 <div class="flex items-center gap-2 text-[11px] font-data-mono-sm text-on-surface-variant flex-wrap">
@@ -1814,19 +1831,19 @@
               <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
                 <div class="lg:col-span-4 h-14 bg-surface-container-lowest/90 border border-outline-variant/25 rounded-lg px-2.5 py-1.5 flex flex-col justify-between">
                   <div class="flex items-center justify-between font-label-caps text-[9.5px] text-on-surface-variant">
-                    <span>${esc(idx)} INTRADAY SPOT &amp; ${isGann ? '1st 5m GANN BOX' : isHybrid ? '15m HTF SWING BANDS' : 'ORB BANDS'}</span>
+                    <span>${esc(idx)} INTRADAY SPOT &amp; ${is04011 ? '09:15 ±0.4011% BANDS' : isGann ? '1st 5m GANN BOX' : isHybrid ? '15m HTF SWING BANDS' : 'ORB BANDS'}</span>
                     <span class="${isBear ? 'text-loss' : 'text-profit'} font-bold">${A.fmtNum(ltp, 2)}</span>
                   </div>
                   <div class="h-8">${A.buildSparklineSvg(spotHistory[idx], bandHi, bandLo, !isBear)}</div>
                 </div>
 
                 <div class="lg:col-span-8 grid grid-cols-3 sm:grid-cols-7 gap-1.5 font-data-mono-sm tabular-nums">
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? '5m VAH' : isHybrid ? '15m RED' : 'ORH'}</span><b class="text-profit">${A.fmtNum(bandHi, 2)}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? '5m VAL' : isHybrid ? '15m GRN' : 'ORL'}</span><b class="text-loss">${A.fmtNum(bandLo, 2)}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? '5m MID' : isHybrid ? '15m ATR' : 'RANGE %'}</span><b class="text-amber-tactical">${isGann ? A.fmtNum(info.gann_mid, 1) : isHybrid ? (info.htf_atr ? A.fmtNum(info.htf_atr, 1) : '--') : (info.range_pct !== null && info.range_pct !== undefined ? info.range_pct.toFixed(2) + '%' : '--')}</b></div>
+                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? 'UPPER' : isGann ? '5m VAH' : isHybrid ? '15m RED' : 'ORH'}</span><b class="text-profit">${A.fmtNum(bandHi, 2)}</b></div>
+                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? 'LOWER' : isGann ? '5m VAL' : isHybrid ? '15m GRN' : 'ORL'}</span><b class="text-loss">${A.fmtNum(bandLo, 2)}</b></div>
+                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? '09:15 C0' : isGann ? '5m MID' : isHybrid ? '15m ATR' : 'RANGE %'}</span><b class="text-amber-tactical">${is04011 ? A.fmtNum(info.anchor_0915_close, 1) : isGann ? A.fmtNum(info.gann_mid, 1) : isHybrid ? (info.htf_atr ? A.fmtNum(info.htf_atr, 1) : '--') : (info.range_pct !== null && info.range_pct !== undefined ? info.range_pct.toFixed(2) + '%' : '--')}</b></div>
                   <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? 'HTF VIEW' : 'VWAP'}</span><b class="${isGann ? (r.htf_view === 1 ? 'text-profit' : r.htf_view === -1 ? 'text-loss' : 'text-on-surface') : 'text-on-surface'}">${isGann ? esc(r.htf_view_label || 'NEUTRAL') : A.fmtNum(info.vwap, 1)}</b></div>
                   <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? 'BOX RUN' : 'RSI (14)'}</span><b class="text-on-surface">${isGann ? `↑${info.gann_up_run || 0}/↓${info.gann_dn_run || 0}` : (info.rsi !== null && info.rsi !== undefined ? Number(info.rsi).toFixed(1) : '--')}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">ST (10,3)</span><b class="${stDir === -1 ? 'text-loss' : 'text-profit'}">${stVal ? A.fmtNum(stVal, 1) : (stDir === 1 ? 'BULL' : stDir === -1 ? 'BEAR' : 'ACTIVE')}</b></div>
+                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${stLbl}</span><b class="${stDir === -1 ? 'text-loss' : 'text-profit'}">${stVal ? A.fmtNum(stVal, 1) : (stDir === 1 ? 'BULL' : stDir === -1 ? 'BEAR' : 'ACTIVE')}</b></div>
                   <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">DIST</span><b class="text-on-surface">${esc(distStr)}</b></div>
                 </div>
               </div>
@@ -2552,7 +2569,7 @@
         if (!cfg) return;
         const setV = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
         const setC = (id, v) => { const el = document.getElementById(id); if (el && typeof v === 'boolean') el.checked = v; };
-        setV('cfg-strat-profile', cfg.strategy_profile || 'DUAL_ORB_HYBRID');
+        setV('cfg-strat-profile', cfg.strategy_profile || 'NIFTY_04011_ST');
         setV('cfg-gann-mode', cfg.gann_box_mode || 'BREAKOUT');
         setV('cfg-gann-confirm', cfg.gann_confirm_candles ?? 1);
         setV('cfg-gann-hold', cfg.gann_hold_candles ?? 2);
@@ -2561,8 +2578,8 @@
         setC('cfg-gann-prot', cfg.gann_use_htf_view_protection !== false);
         setV('cfg-start-time', cfg.orb_start_time || '09:15');
         setV('cfg-minutes', cfg.orb_window_minutes || 30);
-        setV('cfg-entry-start', cfg.entry_start_time || '10:00');
-        setV('cfg-cutoff-time', cfg.entry_cutoff_time || '13:15');
+        setV('cfg-entry-start', cfg.entry_start_time || '09:20');
+        setV('cfg-cutoff-time', cfg.entry_cutoff_time || '14:00');
         setV('cfg-nf-start', cfg.nifty_htf_entry_start_time || '09:30');
         setV('cfg-squareoff', cfg.auto_squareoff_time || '15:15');
         setV('cfg-vix', cfg.min_india_vix ?? 12.0);
@@ -2572,30 +2589,49 @@
         setV('cfg-rsi-bear', cfg.rsi_bear_threshold ?? 40.0);
         setV('cfg-body-ratio', cfg.min_candle_body_ratio ?? 0.40);
         setV('cfg-st-period', cfg.supertrend_period ?? 10);
-        setV('cfg-st-mult', cfg.supertrend_multiplier ?? 3.0);
+        setV('cfg-st-mult', cfg.supertrend_multiplier ?? 4.0);
         setV('cfg-vwap-slope', cfg.min_vwap_slope_pct ?? 0.015);
         setV('cfg-max-trades', cfg.max_trades_per_day ?? 4);
-        setV('cfg-max-wk-losses', cfg.max_weekly_losses ?? 2);
+        setV('cfg-max-wk-losses', cfg.max_weekly_losses ?? 0);
         setV('cfg-nf-max', cfg.nifty_htf_max_trades_per_day ?? 2);
         setV('cfg-nf-sl-cap', cfg.nifty_htf_opt_sl_cap ?? 35.0);
         setV('cfg-nf-swing', cfg.nifty_htf_swing_len ?? 2);
         setV('cfg-nf-buf', cfg.nifty_htf_break_buf_atr ?? 0.1);
         setV('cfg-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
-        setV('cfg-nf-prem', cfg.nifty_target_premium ?? 200);
+        setV('cfg-nf-prem', cfg.nifty_target_premium ?? 0);
         setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 600);
+        setV('cfg-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
+        setV('cfg-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
         setC('cfg-daily-bias', Boolean(cfg.daily_bias_filter));
         setC('cfg-req-vwap', Boolean(cfg.require_vwap_slope));
         setC('cfg-nf-hybrid', cfg.nifty_use_htf_swing_hybrid !== false);
         setC('cfg-nf-emabody', Boolean(cfg.nifty_use_ema_body_filter));
-        setC('cfg-tue-boost', cfg.tuesday_expiry_boost !== false);
+        setC('cfg-tue-boost', Boolean(cfg.tuesday_expiry_boost));
         setC('cfg-bnf-pyr', Boolean(cfg.banknifty_be_pyramiding));
         setC('cfg-concurrent', cfg.allow_concurrent_indices !== false);
       }
 
       window.applyDesktopOrbPreset = (preset) => {
-        if (preset === 'gann_5m') {
+        if (preset === 'nifty_04011') {
+          fillDesktopStrategyModal({
+            strategy_profile: 'NIFTY_04011_ST',
+            orb_start_time: '09:15',
+            orb_window_minutes: 5,
+            entry_start_time: '09:20',
+            entry_cutoff_time: '14:00',
+            auto_squareoff_time: '15:15',
+            min_india_vix: 12.0,
+            supertrend_period: 10,
+            supertrend_multiplier: 4.0,
+            use_supertrend_filter: true,
+            tuesday_expiry_boost: false,
+            nifty_target_premium: 0,
+            nifty_04011_pct: 0.4011,
+            nifty_04011_max_trades_per_day: 1,
+          });
+        } else if (preset === 'gann_5m') {
           fillDesktopStrategyModal({
             strategy_profile: 'GANN_BOX_5M',
             gann_box_mode: 'BREAKOUT',
@@ -2664,6 +2700,8 @@
             nifty_htf_stop_atr_mult: Number(document.getElementById('cfg-nf-stop').value),
             nifty_target_premium: Number(document.getElementById('cfg-nf-prem').value),
             banknifty_target_premium: Number(document.getElementById('cfg-bnf-prem').value),
+            nifty_04011_pct: Number(document.getElementById('cfg-04011-pct').value),
+            nifty_04011_max_trades_per_day: Number(document.getElementById('cfg-04011-max').value),
             use_supertrend_filter: document.getElementById('cfg-use-st').checked,
             use_ema_filter: document.getElementById('cfg-use-ema').checked,
             daily_bias_filter: document.getElementById('cfg-daily-bias').checked,

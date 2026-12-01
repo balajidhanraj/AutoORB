@@ -48,11 +48,18 @@ def _ist_dt(year: int, month: int, day: int, hour: int, minute: int, second: int
 def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
     defaults: Dict[str, Any] = {
         "mode": "PAPER",
+        "strategy_profile": "DUAL_ORB_HYBRID",
         "token_file_path": str(tmp_path / "daily_token.json"),
         "data_dir": str(tmp_path / "data"),
         "log_dir": str(tmp_path / "logs"),
         "sebi_algo_id": "ALGO_TEST_2026",
         "enable_nifty_trading": True,
+        "enable_banknifty_trading": True,
+        "entry_start_time": time(10, 0, 0),
+        "entry_cutoff_time": time(13, 15, 0),
+        "supertrend_multiplier": 3.0,
+        "tuesday_expiry_boost": True,
+        "nifty_target_premium": 200.0,
         "nifty_use_htf_swing_hybrid": False,
         "dynamic_sl_pct": 0.0,
         "require_vwap_slope": False,
@@ -519,7 +526,7 @@ def test_hybrid_nifty_optA_and_banknifty_optH_pyramiding(tmp_path: Path) -> None
 
 
 def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
-    """Verify production defaults: ₹1L capital, NIFTY+BANKNIFTY, 30m ORB (10:00-13:15), global 1-active-order lock, Max 4/day."""
+    """Verify production defaults (NIFTY_04011_ST, ₹1L, NIFTY only, 2L ₹10k cap) and legacy Dual-ORB multi-index gates."""
     prod_settings = AppSettings(
         mode="PAPER",
         token_file_path=str(tmp_path / "daily_token.json"),
@@ -527,27 +534,41 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
         log_dir=str(tmp_path / "logs"),
     )
     assert prod_settings.capital == 100000.0
+    assert prod_settings.strategy_profile == "NIFTY_04011_ST"
     assert prod_settings.enable_nifty_trading is True
-    assert prod_settings.enable_banknifty_trading is True
+    assert prod_settings.enable_banknifty_trading is False
     assert prod_settings.use_supertrend_filter is True
     assert prod_settings.supertrend_period == 10
-    assert prod_settings.supertrend_multiplier == 3.0
+    assert prod_settings.supertrend_multiplier == 4.0
+    assert prod_settings.tuesday_expiry_boost is False
+    assert prod_settings.nifty_target_premium == 0.0
+    assert prod_settings.nifty_04011_pct == 0.4011
+    assert prod_settings.nifty_04011_max_trades_per_day == 1
     assert prod_settings.nifty_use_ema_body_filter is True
     assert prod_settings.banknifty_be_pyramiding is False
     assert prod_settings.allow_concurrent_indices is True
     assert prod_settings.max_trades_per_day == 4
     assert prod_settings.orb_window_minutes == 30
-    assert prod_settings.entry_start_time == time(10, 0, 0)
+    assert prod_settings.entry_start_time == time(9, 20, 0)
     assert prod_settings.nifty_htf_entry_start_time == time(10, 0, 0)
-    assert prod_settings.entry_cutoff_time == time(13, 15, 0)
+    assert prod_settings.entry_cutoff_time == time(14, 0, 0)
     assert prod_settings.require_vwap_slope is False
     assert prod_settings.dynamic_sl_pct == 0.0
+    assert prod_settings.max_daily_loss == 10000.0
+
+    # Switch profile to legacy Dual-ORB + both indices enabled for multi-index assertions below
+    prod_settings.strategy_profile = "DUAL_ORB_HYBRID"
+    prod_settings.enable_banknifty_trading = True
+    prod_settings.supertrend_multiplier = 3.0
+    prod_settings.tuesday_expiry_boost = True
+    prod_settings.entry_start_time = time(10, 0, 0)
+    prod_settings.entry_cutoff_time = time(13, 15, 0)
 
     client = ShoonyaClient(prod_settings)
     mapper = InstrumentMapper(client)
     rm = RiskManager(prod_settings, client, mapper)
 
-    # Default: both NIFTY and BANKNIFTY enabled with Supertrend(10, 3) + confirmations
+    # With Dual-ORB + both enabled: both NIFTY and BANKNIFTY gates are open
     assert rm.can_take_new_trade("NIFTY") is True
     assert rm.can_take_new_trade("BANKNIFTY") is True
 
@@ -2618,4 +2639,179 @@ def test_premium_targeted_strike_selection_nifty_200_banknifty_600(tmp_path: Pat
     assert "cfg-nf-prem" in desk_html and "cfg-bnf-prem" in desk_html
     assert "ms-nf-prem" in mob_html and "ms-bnf-prem" in mob_html
     assert "ms-nf-prem" in www_html and "ms-bnf-prem" in www_html
+
+
+def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
+    """Verify default NIFTY_04011_ST profile: NIFTY-only, ₹1L/2L, ₹10k cap, ATM strike, closed-bar gates & UI."""
+    prod_settings = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "daily_token.json"),
+        data_dir=str(tmp_path / "data"),
+        log_dir=str(tmp_path / "logs"),
+    )
+    assert prod_settings.strategy_profile == "NIFTY_04011_ST"
+    assert prod_settings.enable_nifty_trading is True
+    assert prod_settings.enable_banknifty_trading is False
+    assert prod_settings.capital == 100000.0
+    assert prod_settings.max_daily_loss == 10000.0
+    assert prod_settings.supertrend_period == 10
+    assert prod_settings.supertrend_multiplier == 4.0
+    assert prod_settings.tuesday_expiry_boost is False
+    assert prod_settings.nifty_target_premium == 0.0
+    assert prod_settings.entry_start_time == time(9, 20, 0)
+    assert prod_settings.entry_cutoff_time == time(14, 0, 0)
+    assert prod_settings.auto_squareoff_time == time(15, 15, 0)
+    assert prod_settings.nifty_04011_pct == 0.4011
+    assert prod_settings.nifty_04011_max_trades_per_day == 1
+
+    client = ShoonyaClient(prod_settings)
+    mapper = InstrumentMapper(client, settings=prod_settings)
+    rm = RiskManager(prod_settings, client, mapper)
+
+    mon_dt = _ist_dt(2026, 11, 16, 9, 30)
+    tue_dt = _ist_dt(2026, 11, 17, 9, 30)
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=mon_dt) == 2
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=tue_dt) == 2  # No Tuesday 4-lot boost
+    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
+    rm.custom_lots["NIFTY"] = 1
+    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
+    rm.custom_lots.clear()
+    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
+    assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is False
+
+    strat = ORBStrategy(prod_settings)
+    warmup = [
+        Candle(
+            timestamp=_ist_dt(2026, 11, 13, 13 + ((15 + 5 * i) // 60), (15 + 5 * i) % 60),
+            open=23950.0 + i,
+            high=23970.0 + i,
+            low=23940.0 + i,
+            close=23960.0 + i,
+            volume=1000,
+            is_closed=True,
+        )
+        for i in range(18)
+    ]
+    strat.warm_indicators_from_candles("NIFTY", warmup)
+
+    c_0915 = Candle(
+        timestamp=_ist_dt(2026, 11, 16, 9, 15),
+        open=23980.0,
+        high=24010.0,
+        low=23970.0,
+        close=24000.0,
+        volume=1200,
+        is_closed=True,
+    )
+    candles = warmup + [c_0915]
+    assert strat.evaluate_candle_close("NIFTY", c_0915, candles, india_vix=14.0, current_time_ist=_ist_dt(2026, 11, 16, 9, 20)) is None
+    st = strat.states["NIFTY"]
+    assert st.anchor_0915_close == 24000.0
+    assert round(st.band_upper or 0.0, 2) == 24096.26
+    assert round(st.band_lower or 0.0, 2) == 23903.74
+
+    # Forming bar cannot trigger entry
+    c_0930_forming = Candle(
+        timestamp=_ist_dt(2026, 11, 16, 9, 30),
+        open=24060.0,
+        high=24115.0,
+        low=24055.0,
+        close=24105.0,
+        volume=800,
+        is_closed=False,
+    )
+    assert strat.evaluate_candle_close(
+        "NIFTY",
+        c_0930_forming,
+        candles + [c_0930_forming],
+        india_vix=14.0,
+        current_time_ist=_ist_dt(2026, 11, 16, 9, 32),
+    ) is None
+
+    # Closed bar with VIX < 12 is skipped
+    c_0925_vix_low = Candle(
+        timestamp=_ist_dt(2026, 11, 16, 9, 25),
+        open=24050.0,
+        high=24115.0,
+        low=24045.0,
+        close=24105.0,
+        volume=1000,
+        is_closed=True,
+    )
+    assert strat.evaluate_candle_close(
+        "NIFTY",
+        c_0925_vix_low,
+        candles + [c_0925_vix_low],
+        india_vix=11.5,
+        current_time_ist=_ist_dt(2026, 11, 16, 9, 30),
+    ) is None
+
+    # Closed breakout bar with VIX >= 12 enters exact ATM 24100 CE (2L = 130 qty) + catastrophic SL
+    c_0930_closed = Candle(
+        timestamp=_ist_dt(2026, 11, 16, 9, 30),
+        open=24060.0,
+        high=24115.0,
+        low=24055.0,
+        close=24105.0,
+        volume=1400,
+        is_closed=True,
+    )
+    candles_closed = candles + [c_0930_closed]
+    sig = strat.evaluate_candle_close(
+        "NIFTY",
+        c_0930_closed,
+        candles_closed,
+        india_vix=14.0,
+        current_time_ist=_ist_dt(2026, 11, 16, 9, 35),
+    )
+    assert sig is not None
+    assert sig.signal_type == "CE"
+    assert sig.strategy_mode == "NIFTY_04011_ST"
+    assert sig.pure_supertrend_trail is True
+
+    pos = rm.execute_entry(sig, option_ltp=150.0)
+    assert pos is not None
+    assert pos.contract.strike == 24100
+    assert pos.initial_qty == 130
+    assert pos.entry_avg_price == 151.0
+    assert pos.sl_trigger_price == round(151.0 - round(10000.0 / 130, 1), 1)
+
+    # Pure ST ride: +59 pt gain must NOT trigger partial exit
+    opt_key = f"{pos.contract.exchange}|{pos.contract.token}"
+    client.update_ltp(opt_key, 210.0)
+    rm.on_option_tick("NIFTY", 210.0)
+    assert pos.remaining_qty == 130
+    assert pos.state == PositionState.OPEN_FULL
+
+    # Forming-bar ST cross must NOT exit; closed-bar ST cross MUST exit with SUPERTREND_TRAIL
+    pos.st_aligned = True
+    assert rm.check_supertrend_trailing_exit(
+        "NIFTY", spot_close=24020.0, supertrend_line=24050.0, supertrend_dir=-1, is_closed_candle=False
+    ) is False
+    assert "NIFTY" in rm.positions
+
+    client.update_ltp(opt_key, 205.0)
+    assert rm.check_supertrend_trailing_exit(
+        "NIFTY", spot_close=24020.0, supertrend_line=24050.0, supertrend_dir=-1, is_closed_candle=True
+    ) is True
+    assert "NIFTY" not in rm.positions
+    assert rm.completed_trades[-1].exit_reason == "SUPERTREND_TRAIL"
+    assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is False  # Max 1/day
+
+    # MTM kill switch halts at -₹10,000 cap
+    rm_halt = RiskManager(prod_settings, ShoonyaClient(prod_settings), mapper)
+    rm_halt.realized_pnl_today = -10000.0
+    assert rm_halt.check_mtm_kill_switch() is True
+    assert rm_halt.halted is True
+    assert "DAILY_LOSS_LIMIT_BREACHED" in (rm_halt.halt_reason or "")
+
+    root = Path(__file__).resolve().parent.parent
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    assert "NIFTY_04011_ST" in desk_html and "cfg-04011-pct" in desk_html and "cfg-04011-max" in desk_html
+    assert "NIFTY_04011_ST" in mob_html and "ms-04011-pct" in mob_html and "ms-04011-max" in mob_html
+    assert "NIFTY_04011_ST" in www_html and "ms-04011-pct" in www_html and "ms-04011-max" in www_html
+
 

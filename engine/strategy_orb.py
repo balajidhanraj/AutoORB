@@ -49,6 +49,9 @@ class ORBState:
     gann_dn_run: int = 0
     gann_t1_spot: Optional[float] = None
     gann_t2_spot: Optional[float] = None
+    anchor_0915_close: Optional[float] = None
+    band_upper: Optional[float] = None
+    band_lower: Optional[float] = None
     last_signal: Optional[str] = None
     last_eval_time: Optional[str] = None
 
@@ -70,6 +73,7 @@ class ORBSignal:
     spot_sl_price: Optional[float] = None
     opt_sl_cap_pts: Optional[float] = None
     pure_supertrend_trail: bool = False
+    st_dir_at_entry: int = 0
 
 
 class ORBStrategy:
@@ -116,6 +120,10 @@ class ORBStrategy:
             target_date = ts_ist.date()
         if target_date is None:
             target_date = datetime.now(IST).date()
+
+        if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
+            self._update_04011_band(state, list(candles), session_date=target_date)
+            return state
 
         target_candle_times = self.get_orb_candle_times()
         expected_count = len(target_candle_times)
@@ -265,12 +273,57 @@ class ORBStrategy:
             return box_open_dt, since_l, low_at_l, since_h, high_at_h
         return None, None, None, None, None
 
+    def _update_04011_band(
+        self,
+        state: ORBState,
+        candles_seq: Sequence[Candle],
+        session_date: date,
+    ) -> Optional[datetime]:
+        """Compute 09:15-09:20 close +/- 0.4011% breakout bands for active session_date."""
+        closed_seq = [c for c in candles_seq if c.is_closed] or list(candles_seq)
+        anchor_ts: Optional[datetime] = None
+        anchor_bar: Optional[Candle] = None
+        for c in closed_seq:
+            ts_ist = c.timestamp.astimezone(IST) if c.timestamp.tzinfo else IST.localize(c.timestamp)
+            if ts_ist.date() == session_date and ts_ist.time() == time(9, 15, 0):
+                anchor_ts = ts_ist
+                anchor_bar = c
+                break
+
+        state.session_date = session_date
+        if anchor_bar is None or anchor_ts is None:
+            state.anchor_0915_close = None
+            state.band_upper = None
+            state.band_lower = None
+            if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
+                state.orh = None
+                state.orl = None
+                state.range_pct = None
+                state.is_locked = False
+                state.no_trade_reason = None
+            return None
+
+        c0 = round(float(anchor_bar.close), 2)
+        pct = max(0.05, float(getattr(self.settings, "nifty_04011_pct", 0.4011) or 0.4011)) / 100.0
+        upper = round(c0 * (1.0 + pct), 2)
+        lower = round(c0 * (1.0 - pct), 2)
+        state.anchor_0915_close = c0
+        state.band_upper = upper
+        state.band_lower = lower
+        if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
+            state.orh = upper
+            state.orl = lower
+            state.range_pct = round(2.0 * pct * 100.0, 4)
+            state.is_locked = True
+            state.no_trade_reason = None
+        return anchor_ts
+
     def warm_indicators_from_candles(
         self,
         index_name: str,
         candles: Sequence[Candle],
     ) -> ORBState:
-        """Warm up ORB/Hybrid/Gann 15m HTF Swing, 1st 5m Box, VWAP, RSI(14), and Supertrend."""
+        """Warm up ORB/Hybrid/Gann/0.4011% levels, VWAP, RSI(14), and Supertrend."""
         state = self.states[index_name]
         candles_seq = [c for c in candles if c.is_closed] or list(candles)
         if not candles_seq:
@@ -278,18 +331,23 @@ class ORBStrategy:
 
         last_c = candles_seq[-1]
         ts_ist = last_c.timestamp.astimezone(IST) if last_c.timestamp.tzinfo else IST.localize(last_c.timestamp)
+        profile = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST")
         state.last_spot = float(last_c.close)
         state.last_vwap = calculate_intraday_vwap(candles_seq, session_date=ts_ist.date())
         state.last_rsi = calculate_wilder_rsi([c.close for c in candles_seq], period=14)
         st_period = int(getattr(self.settings, "supertrend_period", 10) or 10)
-        st_mult = float(getattr(self.settings, "supertrend_multiplier", 3.0) or 3.0)
-        st_val, st_dir = calculate_supertrend(candles_seq[-60:], period=st_period, multiplier=st_mult)
+        st_mult = float(getattr(self.settings, "supertrend_multiplier", 4.0) or 4.0)
+        st_tail = candles_seq[-200:] if profile == "NIFTY_04011_ST" else candles_seq[-60:]
+        st_val, st_dir = calculate_supertrend(st_tail, period=st_period, multiplier=st_mult)
         state.last_supertrend = st_val
         state.last_supertrend_dir = st_dir
 
         self._update_htf_and_gann_box(index_name, state, candles_seq, session_date=ts_ist.date())
+        self._update_04011_band(state, candles_seq, session_date=ts_ist.date())
 
-        if getattr(self.settings, "strategy_profile", "DUAL_ORB_HYBRID") == "GANN_BOX_5M":
+        if profile == "NIFTY_04011_ST":
+            state.strategy_mode = "NIFTY_04011_ST"
+        elif profile == "GANN_BOX_5M":
             state.strategy_mode = "GANN_BOX_5M"
         elif index_name == "NIFTY" and getattr(self.settings, "nifty_use_htf_swing_hybrid", False):
             state.strategy_mode = "HTF_SWING_HYBRID"
@@ -305,7 +363,7 @@ class ORBStrategy:
         india_vix: Optional[float] = None,
         current_time_ist: Optional[datetime] = None,
     ) -> Optional[ORBSignal]:
-        """Evaluate a closed 5-min spot candle against ORH/ORL, VWAP, RSI(14), and India VIX."""
+        """Evaluate a closed 5-min spot candle against active strategy rules."""
         state = self.states[index_name]
         candle_ist = (
             closed_candle.timestamp.astimezone(IST)
@@ -320,11 +378,13 @@ class ORBStrategy:
         if not candles_seq or candles_seq[-1].timestamp < closed_candle.timestamp:
             candles_seq.append(closed_candle)
 
+        profile = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST")
         vwap = calculate_intraday_vwap(candles_seq, session_date=candle_ist.date())
         rsi = calculate_wilder_rsi([c.close for c in candles_seq], period=14)
         st_period = int(getattr(self.settings, "supertrend_period", 10) or 10)
-        st_mult = float(getattr(self.settings, "supertrend_multiplier", 3.0) or 3.0)
-        st_val, st_dir = calculate_supertrend(candles_seq[-60:], period=st_period, multiplier=st_mult)
+        st_mult = float(getattr(self.settings, "supertrend_multiplier", 4.0) or 4.0)
+        st_tail = candles_seq[-200:] if profile == "NIFTY_04011_ST" else candles_seq[-60:]
+        st_val, st_dir = calculate_supertrend(st_tail, period=st_period, multiplier=st_mult)
 
         state.last_spot = closed_candle.close
         state.last_vwap = vwap
@@ -340,15 +400,36 @@ class ORBStrategy:
             candles_seq=telemetry_seq,
             session_date=candle_ist.date(),
         )
+        anchor_dt = self._update_04011_band(
+            state=state,
+            candles_seq=telemetry_seq,
+            session_date=candle_ist.date(),
+        )
 
-        if not state.is_locked and eval_time >= self.settings.orb_end_time:
+        if profile != "NIFTY_04011_ST" and not state.is_locked and eval_time >= self.settings.orb_end_time:
             self.lock_opening_range(index_name, candles_seq, session_date=candle_ist.date())
 
         close_px = float(closed_candle.close)
         vix_val = float(india_vix) if india_vix is not None else 15.0
 
+        # Dedicated Strategy 0 (Default NIFTY Live): 09:15-09:20 Close +/- 0.4011% + 5m ST(10,4)
+        if profile == "NIFTY_04011_ST":
+            return self._evaluate_nifty_04011_st(
+                index_name=index_name,
+                state=state,
+                closed_candle=closed_candle,
+                candle_ist=candle_ist,
+                current_time_ist=current_time_ist,
+                vwap=vwap,
+                rsi=rsi,
+                st_val=st_val,
+                st_dir=st_dir,
+                vix_val=vix_val,
+                anchor_dt=anchor_dt,
+            )
+
         # Dedicated Strategy 2: 1st 5-Minute Gann Box + Option/ATM HTF View Protection
-        if getattr(self.settings, "strategy_profile", "DUAL_ORB_HYBRID") == "GANN_BOX_5M":
+        if profile == "GANN_BOX_5M":
             return self._evaluate_gann_box_5m(
                 index_name=index_name,
                 state=state,
@@ -524,6 +605,82 @@ class ORBStrategy:
             )
 
         return None
+
+    def _evaluate_nifty_04011_st(
+        self,
+        index_name: str,
+        state: ORBState,
+        closed_candle: Candle,
+        candle_ist: datetime,
+        current_time_ist: Optional[datetime],
+        vwap: float,
+        rsi: float,
+        st_val: Optional[float],
+        st_dir: int,
+        vix_val: float,
+        anchor_dt: Optional[datetime],
+    ) -> Optional[ORBSignal]:
+        """Evaluate 09:15-09:20 Close +/- 0.4011% breakout on closed 5m candles + VIX >= 12."""
+        state.strategy_mode = "NIFTY_04011_ST"
+
+        # 1-to-1 backtest parity: entries and exits execute only on closed 5-minute spot candles
+        if current_time_ist is not None and not closed_candle.is_closed:
+            return None
+
+        if (
+            anchor_dt is None
+            or state.anchor_0915_close is None
+            or state.band_upper is None
+            or state.band_lower is None
+        ):
+            return None
+
+        if candle_ist.weekday() >= 5 or candle_ist.time() <= time(9, 15, 0):
+            return None
+
+        entry_start = getattr(self.settings, "entry_start_time", time(9, 20, 0))
+        entry_end = getattr(self.settings, "entry_cutoff_time", time(14, 0, 0))
+        if not (entry_start <= candle_ist.time() <= entry_end):
+            return None
+
+        if vix_val < self.settings.min_india_vix:
+            logger.debug(
+                "%s 0.4011%% breakout skipped: India VIX %.2f < %.2f",
+                index_name,
+                vix_val,
+                self.settings.min_india_vix,
+            )
+            return None
+
+        close_px = float(closed_candle.close)
+        sig_type: Optional[str] = None
+        if close_px > state.band_upper:
+            sig_type = "CE"
+        elif close_px < state.band_lower:
+            sig_type = "PE"
+
+        if sig_type is None:
+            return None
+
+        lvl = state.band_upper if sig_type == "CE" else state.band_lower
+        cmp_op = ">" if sig_type == "CE" else "<"
+        state.last_signal = f"{sig_type} 0.4011% @ {close_px:.2f} ({cmp_op} {lvl:.2f} | ST {st_val or '--'})"
+        return ORBSignal(
+            index_name=index_name,
+            signal_type=sig_type,
+            candle_time=candle_ist,
+            spot_close=close_px,
+            orh=state.band_upper,
+            orl=state.band_lower,
+            vwap=vwap,
+            rsi=rsi,
+            india_vix=vix_val,
+            strategy_mode="NIFTY_04011_ST",
+            spot_sl_price=None,
+            opt_sl_cap_pts=None,
+            pure_supertrend_trail=True,
+            st_dir_at_entry=int(st_dir or 0),
+        )
 
     def _evaluate_nifty_htf_hybrid(
         self,
