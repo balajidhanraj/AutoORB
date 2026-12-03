@@ -132,6 +132,9 @@ class StrategyConfigRequest(BaseModel):
     strategy_profile: Optional[str] = None
     nifty_04011_pct: Optional[float] = None
     nifty_04011_max_trades_per_day: Optional[int] = None
+    nifty_04011_be_after_time: Optional[str] = None
+    nifty_04011_be_trigger_mtm: Optional[float] = None
+    nifty_04011_be_lock_mtm: Optional[float] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None
@@ -183,6 +186,9 @@ class BacktestRunRequest(BaseModel):
     strategy_profile: Optional[str] = None
     nifty_04011_pct: Optional[float] = None
     nifty_04011_max_trades_per_day: Optional[int] = None
+    nifty_04011_be_after_time: Optional[str] = None
+    nifty_04011_be_trigger_mtm: Optional[float] = None
+    nifty_04011_be_lock_mtm: Optional[float] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None
@@ -513,6 +519,9 @@ def create_app(orchestrator: Any) -> FastAPI:
                 min_india_vix=float(pick("min_india_vix", 12.0)),
                 entry_cutoff_time=entry_cut_val,
                 nifty_04011_pct=float(pick("nifty_04011_pct", 0.4011)),
+                nifty_04011_be_after_time=pick("nifty_04011_be_after_time", "12:00"),
+                nifty_04011_be_trigger_mtm=float(pick("nifty_04011_be_trigger_mtm", 8000.0)),
+                nifty_04011_be_lock_mtm=float(pick("nifty_04011_be_lock_mtm", 300.0)),
                 max_trades_per_day=max_tr_val,
                 orb_start_time=orb_start_val,
                 orb_window_minutes=orb_min_val,

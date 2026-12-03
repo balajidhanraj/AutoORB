@@ -9,8 +9,8 @@ import re
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
-from datetime import date, datetime
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time as dt_time
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -72,6 +72,8 @@ class ActivePosition:
     opt_sl_cap_pts: Optional[float] = None
     pure_supertrend_trail: bool = False
     st_aligned: bool = True
+    highest_mtm: float = 0.0
+    be_profit_locked: bool = False
 
 
 @dataclass
@@ -310,8 +312,17 @@ class RiskManager:
         now_dt = check_time or datetime.now(IST)
         cal_week = (now_dt.year, now_dt.isocalendar()[1])
         w_losses = self.weekly_losses.get(cal_week, 0)
-        max_w = getattr(self.settings, "max_weekly_losses", 2)
-        is_halted = (max_w > 0 and w_losses >= max_w)
+        max_w = int(getattr(self.settings, "max_weekly_losses", 0) or 0)
+        if max_w <= 0:
+            return {
+                "cal_week": f"{cal_week[0]}-W{cal_week[1]:02d}",
+                "losses": w_losses,
+                "max_losses": 0,
+                "is_halted": False,
+                "status_text": "Disabled (No weekly cap)",
+                "state": "DISABLED",
+            }
+        is_halted = w_losses >= max_w
         if is_halted:
             status_text = f"{w_losses}/{max_w} Losses (HALTED until Monday)"
             state = "HALTED"
@@ -565,11 +576,16 @@ class RiskManager:
                         if hasattr(self.client, "ltp_cache") and isinstance(self.client.ltp_cache, dict):
                             self.client.ltp_cache.pop(token_key, None)
 
-            if (ltp is None or ltp <= 0) and contract.token.startswith("SIM_"):
+            if (ltp is None or ltp <= 0) and hasattr(self.client, "searchscrip"):
                 try:
                     logger.info("Attempting live searchscrip resolution for %s %d %s...", signal.index_name, contract.strike, signal.signal_type)
                     resp = self.client.searchscrip(contract.exchange, f"{signal.index_name} {contract.strike}")
-                    values = resp.get("values", []) if isinstance(resp, dict) else []
+                    raw_values = resp.get("values", []) if isinstance(resp, dict) else []
+                    target_tsym_upper = str(contract.tradingsymbol or "").strip().upper()
+                    values = sorted(
+                        raw_values,
+                        key=lambda it: 0 if str(it.get("tsym") or "").strip().upper() == target_tsym_upper else 1,
+                    )
                     for item in values:
                         if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == signal.signal_type:
                             raw_stk = item.get("strike") or item.get("strprc")
@@ -583,10 +599,8 @@ class RiskManager:
                                 real_token = str(item.get("token") or "")
                                 real_tsym = item_tsym
                                 if real_token:
-                                    contract.token = real_token
-                                    contract.tradingsymbol = real_tsym
-                                    token_key = f"{contract.exchange}|{contract.token}"
-                                    self.client.subscribe([token_key])
+                                    cand_token_key = f"{contract.exchange}|{real_token}"
+                                    self.client.subscribe([cand_token_key])
                                     q = self.client.get_quotes(
                                         contract.exchange,
                                         real_token,
@@ -596,6 +610,9 @@ class RiskManager:
                                     if raw_lp is not None and float(raw_lp) > 0:
                                         cand_lp = float(raw_lp)
                                         if is_sane_option_ltp(cand_lp, contract.strike, contract.option_type, spot_price=signal.spot_close):
+                                            contract = replace(contract, token=real_token, tradingsymbol=real_tsym)
+                                            token_key = cand_token_key
+                                            self.client.register_symbol_token(contract.tradingsymbol, contract.exchange, contract.token)
                                             ltp = cand_lp
                                             self.client.update_ltp(token_key, ltp)
                                             logger.info("Resolved real live option LTP via searchscrip for %s: %.2f", real_tsym, ltp)
@@ -821,8 +838,13 @@ class RiskManager:
         if changed:
             self._notify_state_changed()
 
-    def on_option_tick(self, index_name: str, ltp: float) -> None:
-        """Update live MTM, detect SL fills, and drive Breakeven -> Target 1 -> Step Trailing."""
+    def on_option_tick(
+        self,
+        index_name: str,
+        ltp: float,
+        tick_time: Optional[datetime] = None,
+    ) -> None:
+        """Update live MTM, detect SL fills, and drive Breakeven / Afternoon Profit Lock -> Target 1 -> Step Trailing."""
         changed = False
         with self._lock:
             matching = [
@@ -832,12 +854,17 @@ class RiskManager:
             if not matching:
                 return
             for pos in matching:
-                if self._process_position_tick_locked(pos, float(ltp)):
+                if self._process_position_tick_locked(pos, float(ltp), tick_time=tick_time):
                     changed = True
         if changed:
             self._notify_state_changed()
 
-    def _process_position_tick_locked(self, pos: ActivePosition, ltp: float) -> bool:
+    def _process_position_tick_locked(
+        self,
+        pos: ActivePosition,
+        ltp: float,
+        tick_time: Optional[datetime] = None,
+    ) -> bool:
         index_name = pos.index_name
         spec_for_tick = INDEX_SPECS.get(index_name)
         spot_px = self.client.get_ltp(spec_for_tick.spot_key) if spec_for_tick else None
@@ -868,9 +895,12 @@ class RiskManager:
             sl_status = self.client.get_order_status(pos.sl_order_id)
             if sl_status and str(sl_status.get("status", "")).upper() == "COMPLETE":
                 exit_px = float(sl_status.get("avgprc") or pos.sl_trigger_price)
-                reason = "TRAILING_SL" if pos.state == PositionState.OPEN_PARTIAL_TRAILING else (
-                    "BREAKEVEN_SL" if pos.state == PositionState.OPEN_FULL_BREAKEVEN else "INITIAL_SL"
-                )
+                if pos.state == PositionState.OPEN_PARTIAL_TRAILING:
+                    reason = "TRAILING_SL"
+                elif pos.state == PositionState.OPEN_FULL_BREAKEVEN:
+                    reason = "BE_PROFIT_LOCK" if getattr(pos, "be_profit_locked", False) else "BREAKEVEN_SL"
+                else:
+                    reason = "INITIAL_SL"
                 self._close_position_record_locked(pos, exit_px, reason)
                 return True
 
@@ -882,8 +912,14 @@ class RiskManager:
             return False
 
         pos.unrealized_pnl = round((ltp - pos.entry_avg_price) * pos.remaining_qty, 2)
+        cur_total_mtm = round(float(pos.realized_pnl) + float(pos.unrealized_pnl), 2)
+        pos.highest_mtm = max(float(getattr(pos, "highest_mtm", 0.0) or 0.0), cur_total_mtm)
+
         if getattr(pos, "pure_supertrend_trail", False):
-            # H1 Hybrid rides full quantity strictly with Spot ATR SL + 35pt Cap + Supertrend(10,3) trail
+            if getattr(pos, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST":
+                return self._apply_afternoon_profit_lock_locked(
+                    pos, float(ltp), tick_time, INDEX_SPECS[index_name]
+                )
             return False
 
         spec = INDEX_SPECS[index_name]
@@ -911,6 +947,82 @@ class RiskManager:
                 state_changed = True
 
         return state_changed
+
+    def _apply_afternoon_profit_lock_locked(
+        self,
+        pos: ActivePosition,
+        ltp: float,
+        tick_time: Optional[datetime],
+        spec: IndexSpec,
+    ) -> bool:
+        """Option 1 profit protection: after cutoff time (12:00 IST), if peak MTM >= +8k, lock SL at Cost +300."""
+        be_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 8000.0) or 0.0)
+        if be_trig <= 0 or pos.remaining_qty <= 0 or pos.entry_avg_price <= 0:
+            return False
+
+        # Scale trigger & lock proportionally when trading 1 lot vs 2 lots (8k/300 -> 4k/150)
+        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+        scale = ref_lots / 2.0
+        eff_trig = be_trig * scale
+        eff_lock = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0) * scale
+
+        be_after = getattr(self.settings, "nifty_04011_be_after_time", dt_time(12, 0, 0))
+        if not isinstance(be_after, dt_time):
+            be_after = dt_time(12, 0, 0)
+        now_dt = tick_time or datetime.now(IST)
+        if now_dt.tzinfo is None:
+            now_dt = IST.localize(now_dt)
+        else:
+            now_dt = now_dt.astimezone(IST)
+        if now_dt.time() < be_after:
+            return False
+
+        if float(getattr(pos, "highest_mtm", 0.0) or 0.0) < eff_trig:
+            return False
+
+        be_trig_px = round(pos.entry_avg_price + (eff_lock / max(1, pos.remaining_qty)), 1)
+        if not getattr(pos, "be_profit_locked", False):
+            if ltp <= be_trig_px:
+                logger.info(
+                    "Option 1 Afternoon BE instant exit for %s: ltp=%.2f <= lock_px=%.2f (peak_mtm=%.0f)",
+                    pos.contract.tradingsymbol,
+                    ltp,
+                    be_trig_px,
+                    pos.highest_mtm,
+                )
+                self._exit_position_locked(pos, "BE_PROFIT_LOCK")
+                return True
+
+            be_lim_px = round(max(0.05, be_trig_px - spec.sl_buffer_pts), 1)
+            if pos.sl_order_id and be_trig_px > pos.sl_trigger_price:
+                resp = self.client.modify_order(
+                    orderno=pos.sl_order_id,
+                    exchange=pos.contract.exchange,
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    newquantity=pos.remaining_qty,
+                    newprice_type="SL-LMT",
+                    newprice=be_lim_px,
+                    newtrigger_price=be_trig_px,
+                )
+                if isinstance(resp, dict) and resp.get("stat") == "Ok":
+                    pos.sl_trigger_price = be_trig_px
+                    pos.sl_limit_price = be_lim_px
+            pos.be_profit_locked = True
+            pos.state = PositionState.OPEN_FULL_BREAKEVEN
+            msg = (
+                f"[{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
+                f"(after {be_after.strftime('%H:%M')} IST) -> SL moved to Cost+Lock ₹{be_trig_px:.1f} (+₹{eff_lock:,.0f})"
+            )
+            logger.info(msg)
+            if self.notifier:
+                self.notifier.send_async(msg)
+            return True
+
+        # Fallback software guard if exchange SL-LMT did not reflect updated trigger or no sl_order_id
+        if ltp <= be_trig_px and (not pos.sl_order_id or pos.sl_trigger_price < be_trig_px):
+            self._exit_position_locked(pos, "BE_PROFIT_LOCK")
+            return True
+        return False
 
     def _move_sl_to_breakeven_locked(self, pos: ActivePosition, spec: IndexSpec) -> None:
         new_trig = round(pos.entry_avg_price, 1)
@@ -1503,6 +1615,8 @@ class RiskManager:
                     "opt_sl_cap_pts": pos.opt_sl_cap_pts,
                     "pure_supertrend_trail": bool(pos.pure_supertrend_trail),
                     "st_aligned": bool(getattr(pos, "st_aligned", True)),
+                    "highest_mtm": float(getattr(pos, "highest_mtm", 0.0) or 0.0),
+                    "be_profit_locked": bool(getattr(pos, "be_profit_locked", False)),
                     "contract": {
                         "index_name": c.index_name,
                         "tradingsymbol": c.tradingsymbol,
@@ -1646,6 +1760,8 @@ class RiskManager:
                             opt_sl_cap_pts=float(p["opt_sl_cap_pts"]) if p.get("opt_sl_cap_pts") is not None else None,
                             pure_supertrend_trail=bool(p.get("pure_supertrend_trail", False)),
                             st_aligned=bool(p.get("st_aligned", True)),
+                            highest_mtm=float(p.get("highest_mtm") or 0.0),
+                            be_profit_locked=bool(p.get("be_profit_locked", False)),
                         )
                         self.positions[key_name] = pos
                         restored_positions += 1

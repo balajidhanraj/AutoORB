@@ -553,8 +553,11 @@ def run_portfolio_daily_cap_backtest(
     pct_mult: float = PCT_MULT,
     cutoff: time = time(14, 0, 0),
     min_vix: float = 12.0,
+    be_after_time: Optional[time] = time(12, 0, 0),
+    be_trigger_mtm: float = 8000.0,
+    be_lock_mtm: float = 300.0,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Simulate synchronous bar-by-bar 5m ST(10,4) Close SL & Trail with portfolio daily loss cap."""
+    """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""
     holidays = set(NSE_HOLIDAYS_2026)
     by_day_idx: Dict[str, Dict[date, Dict[datetime, Candle]]] = {}
     all_days: set[date] = set()
@@ -650,16 +653,38 @@ def run_portfolio_daily_cap_backtest(
                     halted_today = True
                     continue
 
+                scale_lots = lots / 2.0
+                eff_be_trig = float(be_trigger_mtm or 0.0) * scale_lots
+                eff_be_lock = float(be_lock_mtm or 0.0) * scale_lots
+
                 for idx in list(open_pos.keys()):
                     pos = open_pos[idx]
-                    o_close, _o_low, _o_high, bar = quotes[idx]
+                    o_close, o_low, o_high, bar = quotes[idx]
+                    prev_peak = float(pos.get("peak_mtm", 0.0))
+                    best_mtm = pos["qty"] * (o_high - pos["p0"])
+                    worst_mtm = pos["qty"] * (o_low - pos["p0"])
+                    pos["peak_mtm"] = max(prev_peak, best_mtm)
+
                     st_val, st_dir = st10_4_by_idx[idx].get(ts, (None, 0))
                     if st_dir == pos["desired_dir"]:
                         pos["st_aligned"] = True
 
                     exit_reason: Optional[str] = None
                     exit_px = o_close
-                    if st_val is not None and st_dir != 0 and pos["st_aligned"]:
+
+                    if (
+                        eff_be_trig > 0
+                        and be_after_time is not None
+                        and ts.time() >= be_after_time
+                        and prev_peak >= eff_be_trig
+                        and worst_mtm <= eff_be_lock
+                    ):
+                        raw_exit = pos["p0"] + (eff_be_lock / max(1, pos["qty"]))
+                        raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
+                        exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
+                        exit_reason = "BE_PROFIT_LOCK"
+
+                    if exit_reason is None and st_val is not None and st_dir != 0 and pos["st_aligned"]:
                         st_crossed = (
                             (pos["side"] == "CE" and (bar.close < st_val or st_dir == -1))
                             or (pos["side"] == "PE" and (bar.close > st_val or st_dir == 1))
@@ -751,6 +776,7 @@ def run_portfolio_daily_cap_backtest(
                         "strike": strike,
                         "qty": qty,
                         "p0": p0,
+                        "peak_mtm": 0.0,
                         "last_vix": vix_val,
                         "base": {
                             "index_name": idx,

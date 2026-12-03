@@ -327,6 +327,9 @@ def run_strategy_backtest(
     min_india_vix: float = 12.0,
     entry_cutoff_time: Any = time(14, 0, 0),
     nifty_04011_pct: float = 0.4011,
+    nifty_04011_be_after_time: Any = time(12, 0, 0),
+    nifty_04011_be_trigger_mtm: float = 8000.0,
+    nifty_04011_be_lock_mtm: float = 300.0,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -353,6 +356,7 @@ def run_strategy_backtest(
             for idx in valid_indices
         }
         cutoff_t = _parse_hhmm(entry_cutoff_time, time(14, 0, 0))
+        be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
         raw_trades, _ = run_portfolio_daily_cap_backtest(
             indices=valid_indices,
@@ -364,6 +368,9 @@ def run_strategy_backtest(
             pct_mult=pct_mult,
             cutoff=cutoff_t,
             min_vix=float(min_india_vix),
+            be_after_time=be_after_t,
+            be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+            be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
         )
         out: List[Dict[str, Any]] = []
         for row in raw_trades:

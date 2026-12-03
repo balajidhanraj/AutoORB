@@ -171,6 +171,9 @@ class AppSettings(BaseModel):
     strategy_profile: str = Field(default="NIFTY_04011_ST")  # NIFTY_04011_ST | DUAL_ORB_HYBRID | GANN_BOX_5M
     nifty_04011_pct: float = Field(default=0.4011)
     nifty_04011_max_trades_per_day: int = Field(default=1)
+    nifty_04011_be_after_time: time = Field(default=time(12, 0, 0))
+    nifty_04011_be_trigger_mtm: float = Field(default=8000.0)
+    nifty_04011_be_lock_mtm: float = Field(default=300.0)
     gann_box_mode: str = Field(default="BREAKOUT")            # BREAKOUT | BOUNCE
     gann_confirm_candles: int = Field(default=1)
     gann_hold_candles: int = Field(default=2)
@@ -306,6 +309,9 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         strategy_profile=(os.getenv("STRATEGY_PROFILE", "NIFTY_04011_ST") or "NIFTY_04011_ST").strip().upper(),
         nifty_04011_pct=float(os.getenv("NIFTY_04011_PCT", "0.4011") or 0.4011),
         nifty_04011_max_trades_per_day=int(os.getenv("NIFTY_04011_MAX_TRADES_PER_DAY", "1") or 1),
+        nifty_04011_be_after_time=_parse_hhmm(os.getenv("NIFTY_04011_BE_AFTER_TIME"), time(12, 0, 0)),
+        nifty_04011_be_trigger_mtm=float(os.getenv("NIFTY_04011_BE_TRIGGER_MTM", "8000") or 8000.0),
+        nifty_04011_be_lock_mtm=float(os.getenv("NIFTY_04011_BE_LOCK_MTM", "300") or 300.0),
         entry_start_time=_parse_hhmm(os.getenv("ENTRY_START_TIME"), time(9, 20, 0)),
         entry_cutoff_time=_parse_hhmm(os.getenv("ENTRY_CUTOFF_TIME"), time(14, 0, 0)),
         gann_box_mode=(os.getenv("GANN_BOX_MODE", "BREAKOUT") or "BREAKOUT").strip().upper(),

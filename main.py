@@ -1296,6 +1296,9 @@ class TradingSystemOrchestrator:
                 "strategy_profile": str(getattr(s, "strategy_profile", "NIFTY_04011_ST") or "NIFTY_04011_ST"),
                 "nifty_04011_pct": float(getattr(s, "nifty_04011_pct", 0.4011)),
                 "nifty_04011_max_trades_per_day": int(getattr(s, "nifty_04011_max_trades_per_day", 1)),
+                "nifty_04011_be_after_time": getattr(s, "nifty_04011_be_after_time", dt_time(12, 0)).strftime("%H:%M"),
+                "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 8000.0)),
+                "nifty_04011_be_lock_mtm": float(getattr(s, "nifty_04011_be_lock_mtm", 300.0)),
                 "gann_box_mode": str(getattr(s, "gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 "gann_confirm_candles": int(getattr(s, "gann_confirm_candles", 1)),
                 "gann_hold_candles": int(getattr(s, "gann_hold_candles", 2)),
@@ -1378,6 +1381,11 @@ class TradingSystemOrchestrator:
             if "auto_squareoff_time" in clean
             else s.auto_squareoff_time
         )
+        new_be_after = (
+            self._parse_strict_hhmm(clean["nifty_04011_be_after_time"], "nifty_04011_be_after_time", dt_time(9, 15), dt_time(15, 15))
+            if "nifty_04011_be_after_time" in clean
+            else getattr(s, "nifty_04011_be_after_time", dt_time(12, 0))
+        )
 
         new_profile = str(clean.get("strategy_profile", getattr(s, "strategy_profile", "NIFTY_04011_ST")) or "NIFTY_04011_ST").strip().upper()
         if new_profile not in {"NIFTY_04011_ST", "DUAL_ORB_HYBRID", "GANN_BOX_5M"}:
@@ -1406,6 +1414,8 @@ class TradingSystemOrchestrator:
             "nifty_htf_max_trades_per_day": (1, 10, int),
             "nifty_04011_pct": (0.10, 2.0, float),
             "nifty_04011_max_trades_per_day": (1, 5, int),
+            "nifty_04011_be_trigger_mtm": (0.0, 50000.0, float),
+            "nifty_04011_be_lock_mtm": (-5000.0, 20000.0, float),
             "gann_confirm_candles": (0, 5, int),
             "gann_hold_candles": (1, 10, int),
             "gann_warmup_minutes": (0, 240, int),
@@ -1481,6 +1491,7 @@ class TradingSystemOrchestrator:
         s.entry_cutoff_time = new_cutoff
         s.nifty_htf_entry_start_time = new_nf_start
         s.auto_squareoff_time = new_sqoff
+        s.nifty_04011_be_after_time = new_be_after
         s.strategy_profile = new_profile
         s.gann_box_mode = new_gann_mode
 

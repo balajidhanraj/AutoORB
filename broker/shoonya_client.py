@@ -717,6 +717,9 @@ class ShoonyaClient:
         for attempt in range(1, 3):
             resp = self.api.get_quotes(exchange=exchange, token=token)
             if not isinstance(resp, dict) or not resp:
+                if attempt == 1:
+                    time.sleep(0.15)
+                    continue
                 return {}
             resp_tok = str(resp.get("token") or "").strip()
             resp_exch = str(resp.get("exch") or "").strip().upper()

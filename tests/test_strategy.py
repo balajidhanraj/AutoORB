@@ -2990,4 +2990,208 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
     assert "m-bt-insights-root" in www_html and "m-bt-source" in www_html
 
 
+def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Verify Option 1 Afternoon BE lock, quote retry + searchscrip fallback, disabled weekly cap, and halt UI."""
+    from broker.instrument_mapper import InstrumentContract
+    import broker.shoonya_client as sc_mod
+
+    # 1. Verify production AppSettings defaults
+    default_cfg = AppSettings()
+    assert default_cfg.max_weekly_losses == 0
+    assert default_cfg.nifty_04011_be_after_time == time(12, 0, 0)
+    assert default_cfg.nifty_04011_be_trigger_mtm == 8000.0
+    assert default_cfg.nifty_04011_be_lock_mtm == 300.0
+
+    # 2. Verify weekly loss circuit breaker is disabled when max_weekly_losses=0
+    paper_settings = _make_settings(
+        tmp_path,
+        mode="PAPER",
+        strategy_profile="NIFTY_04011_ST",
+        max_weekly_losses=0,
+        paper_slippage_pts=0.0,
+        nifty_04011_be_after_time=time(12, 0, 0),
+        nifty_04011_be_trigger_mtm=8000.0,
+        nifty_04011_be_lock_mtm=300.0,
+    )
+    paper_client = ShoonyaClient(paper_settings)
+    paper_mapper = InstrumentMapper(paper_client)
+    paper_rm = RiskManager(paper_settings, paper_client, paper_mapper)
+
+    now_ist = _ist_dt(2026, 12, 3, 10, 0, 0)
+    cur_week = (now_ist.year, now_ist.isocalendar()[1])
+    paper_rm.weekly_losses[cur_week] = 5
+    guard = paper_rm.get_weekly_guard_status(now_ist)
+    assert guard["state"] == "DISABLED"
+    assert guard["max_losses"] == 0
+    assert guard["is_halted"] is False
+    assert guard["status_text"] == "Disabled (No weekly cap)"
+    assert paper_rm.can_take_new_trade("NIFTY") is True
+
+    # 3. Verify ShoonyaClient.get_quotes retry on blank response + non-SIM searchscrip fallback
+    monkeypatch.setattr(sc_mod.time, "sleep", lambda _sec: None)
+    raw_api = MagicMock()
+    raw_api.get_quotes.side_effect = [{}, {"stat": "Ok", "lp": "151.60"}]
+    retry_settings = _make_settings(tmp_path, mode="PAPER", max_weekly_losses=0)
+    retry_client = ShoonyaClient(retry_settings, raw_api=raw_api)
+    q = retry_client.get_quotes("NFO", "45201")
+    assert q.get("lp") == "151.60"
+    assert raw_api.get_quotes.call_count == 2
+
+    # Non-SIM token blank quote -> searchscrip picks exact tradingsymbol token 55123
+    fb_api = MagicMock()
+    def _fb_get_quotes(exchange: str, token: str) -> Dict[str, Any]:
+        if token == "55123":
+            return {"stat": "Ok", "lp": "151.60"}
+        return {}
+
+    fb_api.get_quotes.side_effect = _fb_get_quotes
+    fb_api.searchscrip.return_value = {
+        "stat": "Ok",
+        "values": [
+            {"tsym": "NIFTY15DEC26P25650", "token": "99999", "instname": "OPTIDX", "optt": "PE", "strike": "25650", "ls": "65"},
+            {"tsym": "NIFTY08DEC26P25650", "token": "55123", "instname": "OPTIDX", "optt": "PE", "strike": "25650", "ls": "65"},
+        ],
+    }
+    fb_client = ShoonyaClient(paper_settings, raw_api=fb_api)
+    fb_mapper = InstrumentMapper(fb_client)
+    stale_contract = InstrumentContract(
+        index_name="NIFTY",
+        tradingsymbol="NIFTY08DEC26P25650",
+        token="45201",
+        exchange="NFO",
+        lot_size=65,
+        strike=25650,
+        option_type="PE",
+        expiry=date(2026, 12, 8),
+    )
+    fb_mapper.select_option_contract = MagicMock(return_value=stale_contract)
+    fb_rm = RiskManager(paper_settings, fb_client, fb_mapper)
+    sig_fb = ORBSignal(
+        index_name="NIFTY",
+        signal_type="PE",
+        candle_time=_ist_dt(2026, 12, 3, 9, 50, 0),
+        spot_close=25655.25,
+        orh=25879.94,
+        orl=25673.16,
+        vwap=25735.0,
+        rsi=49.0,
+        india_vix=15.15,
+        strategy_mode="NIFTY_04011_ST",
+        spot_sl_price=None,
+        opt_sl_cap_pts=None,
+        pure_supertrend_trail=True,
+        st_dir_at_entry=-1,
+    )
+    pos_fb = fb_rm.execute_entry(sig_fb)
+    assert pos_fb is not None
+    assert pos_fb.contract.token == "55123"
+    assert round(pos_fb.last_ltp, 2) == 151.60
+    assert fb_api.searchscrip.called
+
+    # 4. Option 1 Afternoon BE lifecycle (peak >= +8k in morning, hold shakeout, lock @ 12:00+, exit BE_PROFIT_LOCK)
+    be_client = ShoonyaClient(paper_settings)
+    be_mapper = InstrumentMapper(be_client)
+    be_contract = InstrumentContract(
+        index_name="NIFTY",
+        tradingsymbol="NIFTY08DEC26P25650",
+        token="SIM_NIFTY08DEC26P25650",
+        exchange="NFO",
+        lot_size=65,
+        strike=25650,
+        option_type="PE",
+        expiry=date(2026, 12, 8),
+    )
+    be_mapper.select_option_contract = MagicMock(return_value=be_contract)
+    be_rm = RiskManager(paper_settings, be_client, be_mapper)
+    sig_be = ORBSignal(
+        index_name="NIFTY",
+        signal_type="PE",
+        candle_time=_ist_dt(2026, 12, 3, 9, 55, 0),
+        spot_close=25655.25,
+        orh=25879.94,
+        orl=25673.16,
+        vwap=25735.0,
+        rsi=49.0,
+        india_vix=15.15,
+        strategy_mode="NIFTY_04011_ST",
+        spot_sl_price=None,
+        opt_sl_cap_pts=None,
+        pure_supertrend_trail=True,
+        st_dir_at_entry=-1,
+    )
+    pos = be_rm.execute_entry(sig_be, option_ltp=151.0, lots=2)
+    assert pos is not None
+    be_rm.check_pending_entries()
+    assert pos.state == PositionState.OPEN_FULL
+    assert pos.initial_qty == 130
+    assert pos.entry_avg_price == 151.0
+
+    tok_key = f"{pos.contract.exchange}|{pos.contract.token}"
+    # 11:30 peak -> +8970 MTM (>= +8k trigger, still morning so no BE lock yet)
+    be_client.update_ltp(tok_key, 220.0)
+    be_rm.on_option_tick("NIFTY", 220.0, tick_time=_ist_dt(2026, 12, 3, 11, 30, 0))
+    assert round(pos.highest_mtm, 2) == 8970.0
+    assert pos.be_profit_locked is False
+    assert pos.state == PositionState.OPEN_FULL
+
+    # 11:45 morning dip -> still OPEN_FULL without early BE exit
+    be_client.update_ltp(tok_key, 150.0)
+    be_rm.on_option_tick("NIFTY", 150.0, tick_time=_ist_dt(2026, 12, 3, 11, 45, 0))
+    assert pos.be_profit_locked is False
+    assert pos.state == PositionState.OPEN_FULL
+
+    # 12:05 afternoon -> moves exchange SL-LMT to 153.3 (151.0 + 300/130)
+    be_client.update_ltp(tok_key, 190.0)
+    be_rm.on_option_tick("NIFTY", 190.0, tick_time=_ist_dt(2026, 12, 3, 12, 5, 0))
+    assert pos.be_profit_locked is True
+    assert pos.state == PositionState.OPEN_FULL_BREAKEVEN
+    assert pos.sl_trigger_price == 153.3
+
+    # 12:10 drop <= 153.3 -> closes as BE_PROFIT_LOCK
+    be_client.update_ltp(tok_key, 153.0)
+    be_rm.on_option_tick("NIFTY", 153.0, tick_time=_ist_dt(2026, 12, 3, 12, 10, 0))
+    assert "NIFTY" not in be_rm.positions
+    assert len(be_rm.completed_trades) == 1
+    assert be_rm.completed_trades[0].exit_reason == "BE_PROFIT_LOCK"
+
+    # Instant exit path: peak >= 8k in morning, then first tick at 12:00 is already <= 153.3
+    be_rm.reset_trades_counter()
+    be_rm.sl_hit_today_by_index.clear()
+    be_rm.daily_realized_pnl = 0.0
+    be_rm.daily_halt = False
+    be_rm.daily_halt_reason = ""
+    pos2 = be_rm.execute_entry(sig_be, option_ltp=151.0, lots=2)
+    assert pos2 is not None
+    be_rm.check_pending_entries()
+    assert pos2.state == PositionState.OPEN_FULL
+    tok_key2 = f"{pos2.contract.exchange}|{pos2.contract.token}"
+    be_client.update_ltp(tok_key2, 220.0)
+    be_rm.on_option_tick("NIFTY", 220.0, tick_time=_ist_dt(2026, 12, 3, 11, 40, 0))
+    assert pos2.highest_mtm >= 8000.0
+    be_client.update_ltp(tok_key2, 152.0)
+    be_rm.on_option_tick("NIFTY", 152.0, tick_time=_ist_dt(2026, 12, 3, 12, 0, 0))
+    assert "NIFTY" not in be_rm.positions
+    assert len(be_rm.completed_trades) == 2
+    assert be_rm.completed_trades[1].exit_reason == "BE_PROFIT_LOCK"
+
+    # 5. Global Halt Banner, Disabled Weekly Guard, and Option 1 BE fields across all UI templates
+    root = Path(__file__).resolve().parent.parent
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    bt_html = (root / "ui" / "templates" / "backtest.html").read_text(encoding="utf-8")
+
+    assert "desk-halt-banner" in desk_html and "desk-halt-banner-reason" in desk_html
+    assert "cfg-04011-be-after" in desk_html and "cfg-04011-be-trig" in desk_html and "cfg-04011-be-lock" in desk_html
+    assert "m-global-halt-banner" in mob_html and "m-global-halt-reason" in mob_html
+    assert "ms-04011-be-after" in mob_html and "ms-04011-be-trig" in mob_html and "ms-04011-be-lock" in mob_html
+    assert "m-global-halt-banner" in www_html and "m-global-halt-reason" in www_html
+    assert "ms-04011-be-after" in www_html and "ms-04011-be-trig" in www_html and "ms-04011-be-lock" in www_html
+    assert "bt-halt-banner" in bt_html and "bt-halt-reason" in bt_html
+    assert "OFF (DISABLED)" in bt_html
+
+
+
 

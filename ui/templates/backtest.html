@@ -54,6 +54,14 @@
   </header>
 
   <main class="max-w-[1440px] mx-auto px-4 lg:px-6 py-5 space-y-5">
+    <!-- Global System Halt Banner -->
+    <div id="bt-halt-banner" class="hidden px-4 py-3 rounded-xl bg-error-container/30 border border-loss/60 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="material-symbols-outlined text-[18px] text-loss shrink-0">gpp_bad</span>
+        <span id="bt-halt-reason" class="font-data-mono-sm text-loss font-bold break-all">SYSTEM HALTED</span>
+      </div>
+    </div>
+
     <!-- Live Terminal Guardrails Strip -->
     <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 tabular-nums">
       <div class="p-3 rounded-xl bg-surface-container-low glass-panel">
@@ -299,8 +307,19 @@
         document.getElementById('live-max-loss').textContent = `${A.fmtINR(s.max_daily_loss || 5000, 0)} (${s.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})`;
         const wg = s.weekly_guard || {};
         const wgEl = document.getElementById('live-weekly');
-        wgEl.textContent = wg.is_halted ? `HALTED (${wg.losses}/${wg.max_losses})` : `${wg.losses ?? 0}/${wg.max_losses ?? 2} LOSSES`;
+        const wMax = wg.max_losses ?? 0;
+        wgEl.textContent = wMax <= 0 ? 'OFF (DISABLED)' : (wg.is_halted ? `HALTED (${wg.losses}/${wMax})` : `${wg.losses ?? 0}/${wMax} LOSSES`);
         wgEl.className = `font-data-mono-md font-bold mt-0.5 block ${wg.is_halted ? 'text-loss' : 'text-profit'}`;
+        const btHalt = document.getElementById('bt-halt-banner');
+        const btHaltRsn = document.getElementById('bt-halt-reason');
+        if (btHalt) {
+          if (s.halted || wg.is_halted) {
+            if (btHaltRsn) btHaltRsn.textContent = `SYSTEM HALTED: ${s.halt_reason || wg.status_text || 'SYSTEM HALTED'}`;
+            btHalt.classList.remove('hidden');
+          } else {
+            btHalt.classList.add('hidden');
+          }
+        }
         document.getElementById('live-src-count').textContent = `${allTrades.length} Trades`;
       }
 

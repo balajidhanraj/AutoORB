@@ -244,6 +244,18 @@
   <!-- MAIN SCROLL AREA -->
   <main id="m-app-main" class="hidden flex-1 w-full max-w-lg mx-auto m-main-safe">
 
+    <!-- GLOBAL MOBILE SYSTEM HALT BANNER (Visible across ALL mobile tabs) -->
+    <div id="m-global-halt-banner" class="hidden mx-3 mt-2 mb-1 px-3 py-2.5 rounded-xl bg-error-container/35 border border-loss/60 flex items-center justify-between gap-2 shadow-md">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="material-symbols-outlined text-[18px] text-loss shrink-0">gpp_bad</span>
+        <div class="min-w-0">
+          <div class="font-label-caps text-[10px] text-loss font-bold">SYSTEM HALTED</div>
+          <div id="m-global-halt-reason" class="font-data-mono-sm text-[11px] text-on-surface break-all">--</div>
+        </div>
+      </div>
+      <button onclick="mResetRiskHalt('all')" type="button" class="px-2.5 py-1 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps text-[10px] font-bold shrink-0">RESUME</button>
+    </div>
+
     <!-- ==================== TAB 1: RADAR ==================== -->
     <section id="mtab-radar" class="m-view flex flex-col gap-2.5 pb-4">
       <!-- Sub-header Status Ribbon -->
@@ -274,7 +286,7 @@
           </div>
           <div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/25">
             <span class="font-data-mono-sm text-[11px] text-on-surface-variant">Single-Order Lock: <b class="text-profit">₹1,00,000 Safe</b></span>
-            <span class="font-data-mono-sm text-[11px] text-on-surface-variant">Trail: <b class="text-profit">ST (10, 3)</b></span>
+            <span class="font-data-mono-sm text-[11px] text-on-surface-variant">Trail: <b class="text-profit">ST(10,4) + 12:00 BE</b></span>
           </div>
         </div>
 
@@ -746,7 +758,7 @@
           <div class="font-label-caps text-primary font-bold text-[10.5px]">NIFTY Hybrid &amp; Execution Limits</div>
           <div class="grid grid-cols-3 gap-2">
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Max Tr/Day</label><input id="ms-max-tr" type="number" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Max Wk Loss</label><input id="ms-max-wk" type="number" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Wk Loss(0=Off)</label><input id="ms-max-wk" type="number" min="0" max="10" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF Max/Day</label><input id="ms-nf-max" type="number" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF SL Cap</label><input id="ms-nf-sl" type="number" step="5" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NF SwingLen</label><input id="ms-nf-swing" type="number" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
@@ -756,6 +768,9 @@
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BNF Prem (₹)</label><input id="ms-bnf-prem" type="number" step="25" min="0" max="5000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">09:15 Band%</label><input id="ms-04011-pct" type="number" step="0.0001" min="0.05" max="3.0" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">0.4011 Max/D</label><input id="ms-04011-max" type="number" min="1" max="5" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BE After IST</label><input id="ms-04011-be-after" type="time" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BE Trig (₹)</label><input id="ms-04011-be-trig" type="number" step="500" min="0" max="50000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BE Lock (₹)</label><input id="ms-04011-be-lock" type="number" step="50" min="-5000" max="20000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 pt-1 font-label-caps text-[10px]">
             <label class="inline-flex items-center gap-1.5"><input id="ms-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -1115,6 +1130,18 @@
         const broker = snap.broker || {};
         const cash = Number(snap.avail_fund ?? broker.net_available ?? 0);
 
+        const mGlobalHalt = document.getElementById('m-global-halt-banner');
+        const mGlobalHaltRsn = document.getElementById('m-global-halt-reason');
+        const wgMobGlobal = snap.weekly_guard || {};
+        if (mGlobalHalt) {
+          if (snap.halted || wgMobGlobal.is_halted) {
+            if (mGlobalHaltRsn) mGlobalHaltRsn.textContent = snap.halt_reason || wgMobGlobal.status_text || 'SYSTEM HALTED';
+            mGlobalHalt.classList.remove('hidden');
+          } else {
+            mGlobalHalt.classList.add('hidden');
+          }
+        }
+
         document.getElementById('m-ws-dot').className = `w-2 h-2 rounded-full ${snap.ws_connected ? 'bg-primary-container animate-pulse' : 'bg-tertiary-fixed-dim'}`;
         document.getElementById('m-ws-txt').textContent = snap.ws_connected ? 'WS' : 'API';
         const mp = document.getElementById('m-mode-pill');
@@ -1411,7 +1438,8 @@
         const wgC = snap.weekly_guard || {};
         const mcWg = document.getElementById('mc-weekly-guard');
         if (mcWg) {
-          mcWg.textContent = `${wgC.losses ?? 0}/${wgC.max_losses ?? 2} (${wgC.state || 'ARMED'})`;
+          const wMaxC = wgC.max_losses ?? 0;
+          mcWg.textContent = wMaxC <= 0 ? 'OFF (DISABLED)' : `${wgC.losses ?? 0}/${wMaxC} (${wgC.state || 'ARMED'})`;
           mcWg.className = wgC.is_halted ? 'text-loss' : 'text-profit';
         }
         const mcHb = document.getElementById('mc-halt-badge');
@@ -1656,7 +1684,7 @@
         setV('ms-st-mult', cfg.supertrend_multiplier ?? 4.0);
         setV('ms-vwap-pct', cfg.min_vwap_slope_pct ?? 0.015);
         setV('ms-max-tr', cfg.max_trades_per_day ?? 4);
-        setV('ms-max-wk', cfg.max_weekly_losses ?? 2);
+        setV('ms-max-wk', cfg.max_weekly_losses ?? 0);
         setV('ms-nf-max', cfg.nifty_htf_max_trades_per_day ?? 2);
         setV('ms-nf-sl', cfg.nifty_htf_opt_sl_cap ?? 35.0);
         setV('ms-nf-swing', cfg.nifty_htf_swing_len ?? 2);
@@ -1666,6 +1694,9 @@
         setV('ms-bnf-prem', cfg.banknifty_target_premium ?? 600);
         setV('ms-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('ms-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
+        setV('ms-04011-be-after', cfg.nifty_04011_be_after_time || '12:00');
+        setV('ms-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 8000);
+        setV('ms-04011-be-lock', cfg.nifty_04011_be_lock_mtm ?? 300);
         setC('ms-use-st', cfg.use_supertrend_filter !== false);
         setC('ms-use-ema', cfg.use_ema_filter !== false);
         setC('ms-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -1691,8 +1722,12 @@
             supertrend_multiplier: 4.0,
             nifty_target_premium: 0,
             tuesday_expiry_boost: false,
+            max_weekly_losses: 0,
             nifty_04011_pct: 0.4011,
             nifty_04011_max_trades_per_day: 1,
+            nifty_04011_be_after_time: '12:00',
+            nifty_04011_be_trigger_mtm: 8000,
+            nifty_04011_be_lock_mtm: 300,
           });
         } else if (preset === 'gann_5m') {
           fillMobileStrategyForm({
@@ -2107,6 +2142,9 @@
             banknifty_target_premium: Number(document.getElementById('ms-bnf-prem').value),
             nifty_04011_pct: Number(document.getElementById('ms-04011-pct').value),
             nifty_04011_max_trades_per_day: Number(document.getElementById('ms-04011-max').value),
+            nifty_04011_be_after_time: document.getElementById('ms-04011-be-after').value.trim() || '12:00',
+            nifty_04011_be_trigger_mtm: Number(document.getElementById('ms-04011-be-trig').value),
+            nifty_04011_be_lock_mtm: Number(document.getElementById('ms-04011-be-lock').value),
             use_supertrend_filter: document.getElementById('ms-use-st').checked,
             use_ema_filter: document.getElementById('ms-use-ema').checked,
             daily_bias_filter: document.getElementById('ms-daily-bias').checked,
