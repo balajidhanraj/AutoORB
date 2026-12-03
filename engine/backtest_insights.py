@@ -220,7 +220,7 @@ def fetch_market_data_on_the_fly(
         src_pref = "AUTO"
 
     eff_end = end_date or datetime.now(IST).date()
-    eff_days = max(5, int(lookback_days or 180))
+    eff_days = max(5, int(lookback_days or 365))
     eff_start = start_date or (eff_end - timedelta(days=eff_days))
 
     # 1. On-the-fly Finvasia Shoonya TPSeries

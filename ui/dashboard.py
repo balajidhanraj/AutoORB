@@ -362,7 +362,9 @@ def create_app(orchestrator: Any) -> FastAPI:
         cached = getattr(app.state, "last_backtest_result", None)
         if cached and isinstance(cached, dict) and cached.get("trades") is not None:
             data = cached["trades"]
-            insights = cached.get("insights") or compute_backtest_insights(data, capital=eff_cap)
+            cached_meta = cached.get("meta") or {}
+            meta_cap = float(cached_meta.get("capital") or eff_cap or 100000.0)
+            insights = cached.get("insights") or compute_backtest_insights(data, capital=meta_cap)
             return JSONResponse(
                 content={
                     "ok": True,
@@ -371,7 +373,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                     "summary": cached.get("summary") or {},
                     "insights": insights,
                     "data_source": cached.get("data_source", "IN_MEMORY"),
-                    "meta": cached.get("meta") or {},
+                    "meta": cached_meta,
                 }
             )
 
@@ -383,6 +385,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
             except Exception:
                 meta = {}
+        meta_cap = float(meta.get("capital") or eff_cap or 100000.0)
         if p.exists():
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
@@ -393,7 +396,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                         summary = compute_metrics(data)
                     except Exception:
                         summary = {}
-                insights = compute_backtest_insights(data, capital=eff_cap)
+                insights = compute_backtest_insights(data, capital=meta_cap)
                 return JSONResponse(
                     content={
                         "ok": True,
@@ -413,7 +416,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "count": 0,
                 "trades": [],
                 "summary": {},
-                "insights": compute_backtest_insights([], capital=eff_cap),
+                "insights": compute_backtest_insights([], capital=meta_cap),
                 "data_source": "NONE",
                 "meta": meta,
             }
@@ -562,6 +565,13 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "orb_window_minutes": orb_min_val,
                 "auto_squareoff_time": str(squareoff_val),
                 "indices": list(active_indices),
+                "lots": eff_lots,
+                "daily_loss_limit": daily_risk_val,
+                "capital": eff_cap,
+                "lookback_days": int(req.lookback_days or 365),
+                "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),
+                "nifty_04011_be_trigger_mtm": float(pick("nifty_04011_be_trigger_mtm", 8000.0)),
+                "nifty_04011_be_lock_mtm": float(pick("nifty_04011_be_lock_mtm", 300.0)),
                 "start_date": req.start_date or (trades[0]["date"] if trades else data_meta.get("coverage_start", "")),
                 "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
                 "data_source": data_meta["source"],

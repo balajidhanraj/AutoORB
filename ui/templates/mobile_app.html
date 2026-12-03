@@ -69,7 +69,7 @@
 
       <!-- Compact 3-Capability Strip -->
       <div class="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 font-label-caps text-on-surface-variant">
-        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Dual-Engine + ST</span>
+        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Option 1 &bull; ST(10,4) + BE</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>AES-256 Vault</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>Kill-Switch</span>
       </div>
@@ -78,11 +78,11 @@
       <div class="w-full grid grid-cols-3 gap-2 rounded-2xl bg-surface-container-low/90 glass-panel p-2.5 tabular-nums">
         <div class="flex flex-col items-center py-0.5">
           <span class="font-label-caps text-on-surface-variant">1Y NET P&amp;L</span>
-          <span class="font-data-mono-lg text-profit font-bold mt-0.5">+&#8377;2.85L</span>
+          <span id="ml-bt-pnl" class="font-data-mono-lg text-profit font-bold mt-0.5">+&#8377;4.09L</span>
         </div>
         <div class="flex flex-col items-center py-0.5 border-x border-outline-variant/25">
           <span class="font-label-caps text-on-surface-variant">PROFIT FACTOR</span>
-          <span class="font-data-mono-lg text-on-surface font-bold mt-0.5">1.76</span>
+          <span id="ml-bt-pf" class="font-data-mono-lg text-on-surface font-bold mt-0.5">2.32</span>
         </div>
         <div class="flex flex-col items-center py-0.5">
           <span class="font-label-caps text-on-surface-variant">BROKER FEE</span>
@@ -636,7 +636,7 @@
           <span class="font-label-caps text-profit font-bold shrink-0">CONFIGURABLE</span>
         </div>
         <div id="mc-strat-summary" class="p-2 rounded-lg bg-surface-container font-data-mono-sm text-on-surface-variant text-[10.5px]">
-          ORB 09:15 (15m) &bull; Window 09:30&ndash;15:00 &bull; ST(10,3)
+          Option 1 &bull; 09:15 &plusmn;0.4011% &bull; 09:20&ndash;14:00 &bull; ST(10,4) &bull; 12:00 BE
         </div>
         <div class="grid grid-cols-2 gap-2">
           <button onclick="openMobileOrbSheet()" type="button" class="h-10 rounded-xl bg-surface-container-high text-on-surface font-label-caps font-bold flex items-center justify-center gap-1 cursor-pointer">
@@ -645,7 +645,7 @@
           </button>
           <button onclick="openMobileBacktest()" type="button" class="h-10 rounded-xl bg-primary-container text-on-primary-fixed font-label-caps font-bold flex items-center justify-center gap-1 cursor-pointer">
             <span class="material-symbols-outlined text-[16px]">bar_chart</span>
-            <span>BACKTEST 9:30–15</span>
+            <span>1Y BACKTEST</span>
           </button>
         </div>
       </div>
@@ -912,7 +912,7 @@
       <div class="flex items-center justify-between sticky top-0 bg-surface-container-high py-1 z-10 border-b border-outline-variant/25">
         <div>
           <h3 class="font-headline-md text-[15px] font-bold">Backtest Analytics</h3>
-          <span id="m-bt-meta-badge" class="font-data-mono-sm text-[10.5px] text-profit">Window 09:30–15:00 IST &bull; 15m ORB</span>
+          <span id="m-bt-meta-badge" class="font-data-mono-sm text-[10.5px] text-profit">Option 1 &bull; 09:20&ndash;14:00 IST &bull; 12:00 BE Lock &bull; 1Y Primary</span>
         </div>
         <button onclick="closeSheet('sheet-backtest')" type="button" class="w-8 h-8 rounded bg-surface-container flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined">close</span></button>
       </div>
@@ -949,8 +949,8 @@
             <select id="m-bt-lookback" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm">
               <option value="30">Last 30D</option>
               <option value="90">Last 90D</option>
-              <option value="180" selected>Last 180D</option>
-              <option value="365">Last 365D</option>
+              <option value="180">Last 180D</option>
+              <option value="365" selected>Last 1Y (365D)</option>
             </select>
           </div>
           <div>
@@ -1784,9 +1784,10 @@
         }
         const badge = document.getElementById('m-bt-meta-badge');
         if (badge && mBtMeta) {
-          const profLbl = (mBtMeta.strategy_profile === 'NIFTY_04011_ST') ? '0.4011% + ST' : (mBtMeta.strategy_profile === 'GANN_BOX_5M') ? '1st 5m Gann' : 'Dual Engine';
+          const profLbl = (mBtMeta.strategy_profile === 'NIFTY_04011_ST') ? 'Option 1' : (mBtMeta.strategy_profile === 'GANN_BOX_5M') ? '1st 5m Gann' : 'Dual Engine';
           const srcLbl = mBtMeta.data_source || 'AUTO';
-          badge.textContent = `${profLbl} • ${srcLbl} • ${mBtMeta.entry_start_time || '09:20'}–${mBtMeta.entry_cutoff_time || '14:00'} IST • ${trades.length} trades`;
+          const cov = mBtMeta.start_date ? ` • ${mBtMeta.start_date}→${mBtMeta.end_date || 'Today'}` : '';
+          badge.textContent = `${profLbl} • ${srcLbl}${cov} • ${trades.length} trades`;
         }
         const pnls = trades.map(t => Number(t.net ?? t.net_pnl ?? t.pnl ?? 0));
         const total = pnls.reduce((a, b) => a + b, 0);
@@ -1836,7 +1837,7 @@
 
         if (A.renderBacktestInsights) {
           A.renderBacktestInsights('m-bt-insights-root', trades, {
-            capital: Number((snap && snap.capital) || 100000),
+            capital: Number((mBtMeta && mBtMeta.capital) || (snap && snap.capital) || 100000),
             compact: true
           });
         }
@@ -1884,7 +1885,7 @@
           const strat = (document.getElementById('m-bt-strategy') && document.getElementById('m-bt-strategy').value) || 'NIFTY_04011_ST';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
-            lookback_days: Number((document.getElementById('m-bt-lookback') && document.getElementById('m-bt-lookback').value) || 180),
+            lookback_days: Number((document.getElementById('m-bt-lookback') && document.getElementById('m-bt-lookback').value) || 365),
             data_source: (document.getElementById('m-bt-source') && document.getElementById('m-bt-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),
             entry_start_time: (document.getElementById('m-bt-start') && document.getElementById('m-bt-start').value) || (strat === 'NIFTY_04011_ST' ? '09:20' : '09:30'),
@@ -2213,6 +2214,32 @@
         document.getElementById('mat-email').className = t === 'email' ? 'flex-1 py-2 rounded-lg bg-surface-container-high text-primary font-bold cursor-pointer' : 'flex-1 py-2 rounded-lg text-on-surface-variant cursor-pointer';
       };
 
+      async function loadMobileLandingBacktestStrip() {
+        try {
+          const res = await A.api.getBacktestTrades();
+          const trades = Array.isArray(res && res.trades) ? res.trades : [];
+          if (!trades.length) return;
+          let grossWin = 0, grossLoss = 0, net = 0;
+          trades.forEach(t => {
+            const p = Number(t.net ?? t.net_pnl ?? t.pnl ?? 0);
+            if (!Number.isFinite(p)) return;
+            net += p;
+            if (p > 0) grossWin += p;
+            else grossLoss += Math.abs(p);
+          });
+          const pf = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 9.99 : 0);
+          const pnlEl = document.getElementById('ml-bt-pnl');
+          const pfEl = document.getElementById('ml-bt-pf');
+          if (pnlEl) {
+            pnlEl.textContent = Math.abs(net) >= 100000
+              ? `${net >= 0 ? '+' : '-'}₹${(Math.abs(net) / 100000).toFixed(2)}L`
+              : A.fmtSignedINR(net, 0);
+            pnlEl.className = `font-data-mono-lg font-bold mt-0.5 ${net >= 0 ? 'text-profit' : 'text-loss'}`;
+          }
+          if (pfEl) pfEl.textContent = Number(pf).toFixed(2);
+        } catch (_e) {}
+      }
+
       window.showLandingScreen = function () {
         document.documentElement.classList.remove('autoorb-authed');
         stopPolling();
@@ -2229,6 +2256,7 @@
         document.getElementById('m-auth-screen').classList.add('hidden');
         document.getElementById('m-landing-screen').classList.remove('hidden');
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        loadMobileLandingBacktestStrip();
       };
 
       window.showLoginScreen = function (defaultSubTab) {

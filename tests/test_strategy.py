@@ -3193,5 +3193,67 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     assert "OFF (DISABLED)" in bt_html
 
 
+def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
+    """Verify Option 1 1Y (2025-12-03 -> 2026-12-03) is served as primary backtest across API and UIs."""
+    from fastapi.testclient import TestClient
+    from database.connection import get_db
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    root = Path(__file__).resolve().parent.parent
+    trades = json.loads((root / "data" / "backtest" / "all_trades_180d.json").read_text(encoding="utf-8"))
+    meta = json.loads((root / "data" / "backtest" / "backtest_meta.json").read_text(encoding="utf-8"))
+
+    assert meta["strategy_profile"] == "NIFTY_04011_ST"
+    assert meta["start_date"] == "2025-12-03"
+    assert meta["end_date"] == "2026-12-03"
+    assert meta["lookback_days"] == 365
+    assert meta["indices"] == ["NIFTY"]
+    assert float(meta["capital"]) == 100000.0
+    assert meta["nifty_04011_be_after_time"] == "12:00"
+    assert float(meta["nifty_04011_be_trigger_mtm"]) == 8000.0
+    assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
+    assert len(trades) == 139
+    assert all(t.get("idx") == "NIFTY" and "2025-12-03" <= t["date"] <= "2026-12-03" for t in trades)
+    assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in trades)
+    assert trades[-1]["date"] == "2026-12-03"
+
+    # API serves primary dataset with strategy capital (100k) even when paper account balance differs
+    settings = _make_settings(
+        tmp_path,
+        capital=900000.0,
+        strategy_profile="NIFTY_04011_ST",
+    )
+    orch = TradingSystemOrchestrator(settings=settings)
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as client:
+        resp = client.get("/api/backtest/trades")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["ok"] is True
+        assert body["count"] == 139
+        assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
+        assert float(body["insights"]["kpis"]["capital"]) == 100000.0
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 408765.69
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.32
+
+    desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
+    www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
+    bt_html = (root / "ui" / "templates" / "backtest.html").read_text(encoding="utf-8")
+
+    for html in (desk_html, mob_html, www_html, bt_html):
+        assert '<option value="365" selected>' in html
+    assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
+    assert "NIFTY OPTION 1" in desk_html
+    assert 'id="ml-bt-pnl"' in mob_html and 'id="ml-bt-pf"' in mob_html
+    assert "loadMobileLandingBacktestStrip" in mob_html
+    assert 'id="ml-bt-pnl"' in www_html and 'id="ml-bt-pf"' in www_html
+    assert "loadMobileLandingBacktestStrip" in www_html
+    assert "rawBt.length > 0 && maxBtDate" in bt_html
+
+
+
 
 

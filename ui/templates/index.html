@@ -103,15 +103,15 @@
         <div class="w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 tabular-nums">
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">1Y BACKTEST NET</span>
-            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;2,84,818</span>
+            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;4,08,766</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">WIN RATE</span>
-            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">36.9%</span>
+            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">54.0%</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">PROFIT FACTOR</span>
-            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">1.76</span>
+            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">2.32</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">BROKERAGE</span>
@@ -121,7 +121,7 @@
 
         <!-- Subtle Capability Micro-Badges -->
         <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-data-mono-sm text-on-surface-variant opacity-85">
-          <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">verified</span>Dual Engine + ST(10,3)</span>
+          <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">verified</span>NIFTY Option 1 + ST(10,4) + 12:00 BE</span>
           <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">lock</span>AES-256 Vault</span>
           <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-loss">power_settings_new</span>Instant Kill-Switch</span>
         </div>
@@ -679,10 +679,10 @@
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-headline-md text-headline-md text-primary">ORB PRO ALPHA</span>
-              <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">180D BACKTEST</span>
+              <span class="font-headline-md text-headline-md text-primary">NIFTY OPTION 1 &bull; 1Y PRIMARY</span>
+              <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">1Y BACKTEST</span>
             </div>
-            <span class="font-body-sm text-body-sm text-on-surface-variant">Real metrics calculated from data/backtest/all_trades_180d.json</span>
+            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-03 &rarr; 2026-12-03) &bull; NIFTY 2 Lots &bull; &#8377;10k Cap &bull; 12:00 BE (+&#8377;8k &rarr; +&#8377;300)</span>
           </div>
         </div>
 
@@ -747,8 +747,8 @@
                 <select id="bt-run-lookback" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px]">
                   <option value="30">30D</option>
                   <option value="90">90D</option>
-                  <option value="180" selected>180D</option>
-                  <option value="365">365D</option>
+                  <option value="180">180D</option>
+                  <option value="365" selected>1Y (365D)</option>
                 </select>
                 <select id="bt-run-source" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px]">
                   <option value="AUTO" selected>Auto (Finvasia)</option>
@@ -1327,6 +1327,7 @@
       let autoScroll = true;
       let logLines = snap.logs || [];
       let backtestTrades = [];
+      let backtestMeta = {};
       let btHorizon = 'ALL';
       let manualSide = 'B';
       let slTargetIndex = 'NIFTY';
@@ -2106,11 +2107,19 @@
       let deskBtAutoRan = false;
       function updateBacktestBadge(meta, dataSource) {
         const el = document.getElementById('bt-window-badge');
-        if (el && meta) {
+        const subEl = document.getElementById('bt-primary-subtitle');
+        if (meta) {
           const prof = meta.strategy_profile || 'NIFTY_04011_ST';
-          const profLbl = prof === 'NIFTY_04011_ST' ? '0.4011% + ST' : (prof === 'GANN_BOX_5M' ? '1st 5m Gann' : 'Dual Engine');
+          const profLbl = prof === 'NIFTY_04011_ST' ? 'Option 1 (0.4011% + ST + BE)' : (prof === 'GANN_BOX_5M' ? '1st 5m Gann' : 'Dual Engine');
           const srcLbl = dataSource || meta.data_source || 'AUTO';
-          el.textContent = `${profLbl} • ${meta.entry_start_time || '09:20'}–${meta.entry_cutoff_time || '14:00'} IST • ${srcLbl}`;
+          if (el) el.textContent = `${profLbl} • ${meta.entry_start_time || '09:20'}–${meta.entry_cutoff_time || '14:00'} IST • ${srcLbl}`;
+          if (subEl) {
+            const cov = meta.start_date ? `${meta.start_date} → ${meta.end_date || 'Today'}` : 'Past 1Y';
+            const beTxt = prof === 'NIFTY_04011_ST'
+              ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 8000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
+              : '';
+            subEl.textContent = `${cov} • ${(meta.indices || ['NIFTY']).join('+')} ${meta.lots || 2} Lots • ₹${Math.round(Number(meta.daily_loss_limit ?? 10000) / 1000)}k Cap${beTxt} • ${srcLbl}`;
+          }
         }
       }
 
@@ -2118,6 +2127,7 @@
         try {
           const res = await A.api.getBacktestTrades();
           backtestTrades = res.trades || [];
+          backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
           if (!backtestTrades.length && !deskBtAutoRan) {
             deskBtAutoRan = true;
@@ -2135,7 +2145,7 @@
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
-            lookback_days: Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 180),
+            lookback_days: Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365),
             data_source: (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),
             entry_start_time: (document.getElementById('bt-run-start') && document.getElementById('bt-run-start').value) || (strat === 'NIFTY_04011_ST' ? '09:20' : '09:30'),
@@ -2145,6 +2155,7 @@
             save: false,
           });
           backtestTrades = res.trades || [];
+          backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
           renderBacktest();
           A.showToast(res.message || 'Backtest complete');
@@ -2278,7 +2289,7 @@
         }
         if (A.renderBacktestInsights) {
           A.renderBacktestInsights('bt-insights-root', trades, {
-            capital: Number((snap && snap.capital) || 100000)
+            capital: Number((backtestMeta && backtestMeta.capital) || (snap && snap.capital) || 100000)
           });
         }
       }
@@ -2826,7 +2837,7 @@
           if (!trades.length) return;
           let wins = 0, grossWin = 0, grossLoss = 0, net = 0, peak = 0, maxDd = 0;
           trades.forEach(t => {
-            const p = Number(t.net_pnl ?? t.pnl ?? 0);
+            const p = Number(t.net ?? t.net_pnl ?? t.pnl ?? 0);
             if (!Number.isFinite(p)) return;
             net += p;
             if (p > 0) { wins += 1; grossWin += p; } else { grossLoss += Math.abs(p); }

@@ -103,8 +103,8 @@
           <select id="bt-run-lookback" class="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface">
             <option value="30">Last 30D</option>
             <option value="90">Last 90D</option>
-            <option value="180" selected>Last 180D</option>
-            <option value="365">Last 365D</option>
+            <option value="180">Last 180D</option>
+            <option value="365" selected>Last 1Y (365D)</option>
           </select>
           <select id="bt-run-source" class="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface">
             <option value="AUTO" selected>Auto (Finvasia Live)</option>
@@ -215,10 +215,12 @@
       function updateSourceBadge() {
         const el = document.getElementById('bt-source-badge');
         if (!el) return;
+        const prof = btMeta.strategy_profile || 'NIFTY_04011_ST';
+        const profLbl = prof === 'NIFTY_04011_ST' ? 'Option 1 (0.4011% + ST + BE)' : prof;
         const cov = (btMeta.start_date || (btMeta.data_meta && btMeta.data_meta.coverage_start))
           ? ` • ${btMeta.start_date || btMeta.data_meta.coverage_start} → ${btMeta.end_date || btMeta.data_meta.coverage_end}`
           : '';
-        el.textContent = `${btSource || 'AUTO'} • ${btMeta.strategy_profile || 'NIFTY_04011_ST'}${cov}`;
+        el.textContent = `${btSource || 'AUTO'} • ${profLbl}${cov}`;
       }
 
       async function runLiveBacktest(forceRefresh = false) {
@@ -226,7 +228,7 @@
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
-          const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 180);
+          const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
           const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
           const indices = btIndex === 'ALL' ? (strat === 'NIFTY_04011_ST' ? ['NIFTY'] : ['NIFTY', 'BANKNIFTY']) : [btIndex];
           const res = await A.api.runBacktest({
@@ -272,13 +274,16 @@
           }
           const seen = new Set();
           const merged = [];
+          let maxBtDate = '';
           for (const t of rawBt) {
             const nt = normalizeTrade(t, 'BACKTEST');
+            if (nt.date && nt.date > maxBtDate) maxBtDate = nt.date;
             const key = nt.id || `${nt.date}_${nt.tsym}_${nt.in_t}`;
             if (!seen.has(key)) { seen.add(key); merged.push(nt); }
           }
           for (const t of rawLive) {
             const nt = normalizeTrade(t, liveSnap.mode || 'LIVE');
+            if (rawBt.length > 0 && maxBtDate && (!nt.date || nt.date <= maxBtDate)) continue;
             const key = nt.id || `${nt.date}_${nt.tsym}_${nt.in_t}`;
             if (!seen.has(key)) { seen.add(key); merged.push(nt); }
           }
@@ -399,7 +404,7 @@
         renderMonthlyChart(trades);
         if (A.renderBacktestInsights) {
           A.renderBacktestInsights('bt-insights-root', trades, {
-            capital: Number(liveSnap.capital) > 0 ? Number(liveSnap.capital) : 100000
+            capital: Number((btMeta && btMeta.capital) || (liveSnap && liveSnap.capital) || 100000)
           });
         }
 

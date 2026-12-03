@@ -1,25 +1,46 @@
 {
-  "entry_start_time": "09:30",
-  "entry_cutoff_time": "15:00",
+  "strategy_profile": "NIFTY_04011_ST",
+  "strategy_label": "Option 1: 09:15 \u00b10.4011% + ST(10,4) + 12:00 BE Lock",
+  "entry_start_time": "09:20",
+  "entry_cutoff_time": "14:00",
   "orb_start_time": "09:15",
-  "orb_window_minutes": 15,
+  "orb_window_minutes": 5,
   "auto_squareoff_time": "15:15",
-  "start_date": "2025-11-20",
-  "end_date": "2026-11-20",
+  "start_date": "2025-12-03",
+  "end_date": "2026-12-03",
+  "lookback_days": 365,
   "indices": [
-    "NIFTY",
-    "BANKNIFTY"
+    "NIFTY"
   ],
+  "lots": 2,
+  "daily_loss_limit": 10000.0,
+  "capital": 100000.0,
+  "nifty_04011_pct": 0.4011,
+  "nifty_04011_be_after_time": "12:00",
+  "nifty_04011_be_trigger_mtm": 8000.0,
+  "nifty_04011_be_lock_mtm": 300.0,
+  "data_source": "SHOONYA_FINVASIA_1Y",
+  "data_meta": {
+    "source": "SHOONYA_FINVASIA_1Y",
+    "bars_by_index": {
+      "NIFTY": 19741
+    },
+    "vix_bars": 19739,
+    "coverage_start": "2025-11-06",
+    "coverage_end": "2026-12-03",
+    "finvasia_live_tail_start": "2026-12-01",
+    "fetched_at": "2026-12-03T22:45:39.851078+05:30"
+  },
   "summary": {
-    "trades": 341,
-    "wins": 114,
-    "losses": 227,
-    "win_rate": 33.43,
-    "gross": 218741.22,
-    "charges": 39254.67,
-    "net": 179486.55,
-    "pf": 1.29,
-    "max_dd": 44948.34,
-    "avg_pnl": 526.35
+    "trades": 139,
+    "wins": 75,
+    "losses": 64,
+    "win_rate": 53.96,
+    "gross": 421573.66,
+    "charges": 12807.97,
+    "net": 408765.69,
+    "pf": 2.32,
+    "max_dd": 36185.71,
+    "avg_pnl": 2940.76
   }
 }
