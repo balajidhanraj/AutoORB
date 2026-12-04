@@ -117,6 +117,28 @@ INDEX_SPECS: Dict[str, IndexSpec] = {
     ),
 }
 
+# Backtest-only index specs (keeps INDEX_SPECS limited to NIFTY & BANKNIFTY for live trading)
+BACKTEST_INDEX_SPECS: Dict[str, IndexSpec] = {
+    **INDEX_SPECS,
+    "SENSEX": IndexSpec(
+        name="SENSEX",
+        spot_exchange="BSE",
+        spot_token="1",
+        opt_exchange="BFO",
+        lot_size=20,
+        default_lots=1,
+        strike_step=100,
+        expiry_type="WEEKLY_THURSDAY",
+        sl_pts=45.0,
+        sl_buffer_pts=5.0,
+        breakeven_trigger_pts=45.0,
+        target1_pts=80.0,
+        trail_step_pts=30.0,
+        target_premium=500.0,
+        product_type="M",
+    ),
+}
+
 INDIA_VIX_EXCHANGE = "NSE"
 INDIA_VIX_TOKEN = "26017"
 INDIA_VIX_KEY = f"{INDIA_VIX_EXCHANGE}|{INDIA_VIX_TOKEN}"

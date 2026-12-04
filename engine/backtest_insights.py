@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
-from config.settings import INDIA_VIX_EXCHANGE, INDIA_VIX_TOKEN, INDEX_SPECS, IST
+from config.settings import BACKTEST_INDEX_SPECS, INDIA_VIX_EXCHANGE, INDIA_VIX_TOKEN, INDEX_SPECS, IST
 from scripts.backtest_orb import Candle, parse_shoonya_candle_row
 
 _MEMORY_CACHE_LOCK = threading.Lock()
@@ -31,8 +31,33 @@ _WEEKDAY_NAMES = (
 _YAHOO_SYMBOLS = {
     "NIFTY": "%5ENSEI",
     "BANKNIFTY": "%5ENSEBANK",
+    "SENSEX": "%5EBSESN",
     "INDIAVIX": "%5EINDIAVIX",
 }
+
+
+def _resolve_bse_sensex_token(client: Any) -> str:
+    """Resolve BSE SENSEX spot index token via Shoonya GetIndexList."""
+    api = getattr(client, "api", None)
+    post_fn = getattr(api, "_post", None)
+    if not callable(post_fn):
+        return ""
+    try:
+        uid = getattr(api, "username", "") or getattr(getattr(client, "settings", None), "shoonya_user_id", "")
+        resp = post_fn("GetIndexList", {"uid": uid, "exch": "BSE"})
+        if isinstance(resp, dict):
+            vals = resp.get("values") or []
+            for exact in (True, False):
+                for row in vals:
+                    name = str(row.get("idxname", "")).strip().upper()
+                    matched = (name == "SENSEX") if exact else ("SENSEX" in name and "50" not in name)
+                    if matched:
+                        tok = str(row.get("token", "")).strip()
+                        if tok:
+                            return tok
+    except Exception:
+        return ""
+    return ""
 
 
 def clear_in_memory_cache() -> None:
@@ -231,16 +256,35 @@ def fetch_market_data_on_the_fly(
         if can_query:
             candles_by_idx: Dict[str, List[Candle]] = {}
             for idx in indices:
-                spec = INDEX_SPECS.get(idx)
+                spec = BACKTEST_INDEX_SPECS.get(idx)
                 if not spec:
                     continue
                 cache_key = ("FINVASIA", idx, eff_start.isoformat(), eff_end.isoformat())
+
+                def _load_finvasia_idx(i_name: str = idx, s: Any = spec) -> List[Candle]:
+                    rows = _fetch_finvasia_5m(client, s.spot_exchange, s.spot_token, eff_start, eff_end)
+                    if not rows and i_name == "SENSEX":
+                        alt_tok = _resolve_bse_sensex_token(client)
+                        if alt_tok and alt_tok != str(s.spot_token):
+                            rows = _fetch_finvasia_5m(client, s.spot_exchange, alt_tok, eff_start, eff_end)
+                    return rows
+
                 candles_by_idx[idx] = _get_cached_or_fetch(
                     cache_key,
                     force_refresh,
-                    lambda s=spec: _fetch_finvasia_5m(client, s.spot_exchange, s.spot_token, eff_start, eff_end),
+                    _load_finvasia_idx,
                 )
             if any(candles_by_idx.values()):
+                for miss_idx in list(candles_by_idx.keys()):
+                    if not candles_by_idx[miss_idx] and src_pref == "AUTO":
+                        try:
+                            candles_by_idx[miss_idx] = ubd.load_candles_from_cache(miss_idx)
+                        except FileNotFoundError:
+                            candles_by_idx[miss_idx] = _get_cached_or_fetch(
+                                ("YAHOO", miss_idx, eff_start.isoformat(), eff_end.isoformat()),
+                                force_refresh,
+                                lambda m=miss_idx: _fetch_yahoo_5m(m, eff_start, eff_end),
+                            )
                 vix_key = ("FINVASIA", "INDIAVIX", eff_start.isoformat(), eff_end.isoformat())
                 vix_candles = _get_cached_or_fetch(
                     vix_key,
@@ -331,6 +375,7 @@ def run_strategy_backtest(
     nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
     banknifty_uncapped: bool = True,
+    sensex_uncapped: bool = False,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -359,38 +404,36 @@ def run_strategy_backtest(
         cutoff_t = _parse_hhmm(entry_cutoff_time, time(14, 0, 0))
         be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
-        if banknifty_uncapped and "NIFTY" in valid_indices and "BANKNIFTY" in valid_indices:
-            nf_trades, _ = run_portfolio_daily_cap_backtest(
-                indices=["NIFTY"],
-                lots=eff_lots,
-                daily_loss_cap=float(daily_loss_limit or 0.0),
-                candles_by_idx=candles_by_index,
-                st10_4_by_idx=st_by_idx,
-                vix_map=vix_map or {},
-                pct_mult=pct_mult,
-                cutoff=cutoff_t,
-                min_vix=float(min_india_vix),
-                be_after_time=be_after_t,
-                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
-                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
-            )
-            bnf_trades, _ = run_portfolio_daily_cap_backtest(
-                indices=["BANKNIFTY"],
-                lots=eff_lots,
-                daily_loss_cap=0.0,
-                candles_by_idx=candles_by_index,
-                st10_4_by_idx=st_by_idx,
-                vix_map=vix_map or {},
-                pct_mult=pct_mult,
-                cutoff=cutoff_t,
-                min_vix=float(min_india_vix),
-                be_after_time=be_after_t,
-                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
-                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
-            )
-            raw_trades = sorted(nf_trades + bnf_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
+        uncapped_map = {
+            "BANKNIFTY": bool(banknifty_uncapped),
+            "SENSEX": bool(sensex_uncapped),
+        }
+        if (banknifty_uncapped or sensex_uncapped) and len(valid_indices) > 1:
+            merged_raw: List[Dict[str, Any]] = []
+            for idx in valid_indices:
+                idx_cap = 0.0 if uncapped_map.get(idx, False) else float(daily_loss_limit or 0.0)
+                idx_trades, _ = run_portfolio_daily_cap_backtest(
+                    indices=[idx],
+                    lots=eff_lots,
+                    daily_loss_cap=idx_cap,
+                    candles_by_idx=candles_by_index,
+                    st10_4_by_idx=st_by_idx,
+                    vix_map=vix_map or {},
+                    pct_mult=pct_mult,
+                    cutoff=cutoff_t,
+                    min_vix=float(min_india_vix),
+                    be_after_time=be_after_t,
+                    be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+                    be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+                )
+                merged_raw.extend(idx_trades)
+            raw_trades = sorted(merged_raw, key=lambda r: (r["sort_ts"], r["index_name"]))
         else:
-            eff_cap = 0.0 if (banknifty_uncapped and valid_indices == ["BANKNIFTY"]) else float(daily_loss_limit or 0.0)
+            eff_cap = (
+                0.0
+                if (len(valid_indices) == 1 and uncapped_map.get(valid_indices[0], False))
+                else float(daily_loss_limit or 0.0)
+            )
             raw_trades, _ = run_portfolio_daily_cap_backtest(
                 indices=valid_indices,
                 lots=eff_lots,

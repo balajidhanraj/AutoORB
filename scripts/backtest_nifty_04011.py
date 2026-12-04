@@ -43,7 +43,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
 from broker.instrument_mapper import format_shoonya_option_symbol, get_target_expiry, round_to_strike
-from config.settings import INDEX_SPECS, IST, NSE_HOLIDAYS_2026
+from config.settings import BACKTEST_INDEX_SPECS, INDEX_SPECS, IST, NSE_HOLIDAYS_2026
 from scripts.backtest_orb import Candle, calculate_transaction_charges
 from scripts.update_backtest_data import (
     _time_to_expiry_years,
@@ -183,7 +183,7 @@ def _pick_strike(
     opt_type: str,
     target_premium: float = 0.0,
 ) -> int:
-    step = INDEX_SPECS[index_name].strike_step
+    step = BACKTEST_INDEX_SPECS[index_name].strike_step
     atm = round_to_strike(spot, step)
     if target_premium <= 0:
         return atm
@@ -215,7 +215,7 @@ def run_index_04011_backtest(
     st_maps: Optional[Dict[str, Dict[datetime, Tuple[Optional[float], int]]]] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Run the 09:15-09:20 Close +/- pct_mult strategy with selectable SL/Trailing SL mode."""
-    spec = INDEX_SPECS[index_name]
+    spec = BACKTEST_INDEX_SPECS[index_name]
     iv_mult = 1.12 if index_name == "BANKNIFTY" else 1.0
     holidays = set(NSE_HOLIDAYS_2026)
     total_qty = spec.lot_size * lots
@@ -759,7 +759,7 @@ def run_portfolio_daily_cap_backtest(
                     if sig is None:
                         continue
 
-                    spec = INDEX_SPECS[idx]
+                    spec = BACKTEST_INDEX_SPECS[idx]
                     qty = spec.lot_size * lots
                     iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
                     sigma0 = max(0.09, (vix_val / 100.0) * iv_mult)

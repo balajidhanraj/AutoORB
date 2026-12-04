@@ -454,7 +454,7 @@ def create_app(orchestrator: Any) -> FastAPI:
 
             if req.indices:
                 req_set = {str(x).upper() for x in req.indices}
-                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY") if idx in req_set)
+                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY", "SENSEX") if idx in req_set)
             elif req.use_live_gates and hasattr(orchestrator, "risk_manager"):
                 enabled_map = orchestrator.risk_manager.get_enabled_indices()
                 active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY") if enabled_map.get(idx, True))
@@ -574,6 +574,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "daily_loss_limit": daily_risk_val,
                 "nifty_daily_loss_limit": daily_risk_val,
                 "banknifty_daily_loss_limit": 0.0 if (req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST") else daily_risk_val,
+                "sensex_daily_loss_limit": daily_risk_val,
                 "capital": eff_cap,
                 "lookback_days": int(req.lookback_days or 365),
                 "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),

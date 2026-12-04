@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import requests
 
 from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient, is_sane_option_ltp
-from config.settings import INDEX_SPECS, IST, IndexSpec
+from config.settings import BACKTEST_INDEX_SPECS, INDEX_SPECS, IST, IndexSpec
 from utils.logger import get_logger
 
 logger = get_logger("broker.instrument_mapper")
@@ -58,8 +58,8 @@ def get_target_expiry(
     ref_date: Optional[date] = None,
     holidays: Optional[Set[date]] = None,
 ) -> date:
-    """Resolve current weekly Tuesday (NIFTY) or monthly last-Tuesday (BANKNIFTY) expiry."""
-    spec = INDEX_SPECS[index_name]
+    """Resolve current weekly Tuesday (NIFTY), weekly Thursday (SENSEX), or monthly last-Tuesday (BANKNIFTY) expiry."""
+    spec = BACKTEST_INDEX_SPECS[index_name]
     today = ref_date or datetime.now(IST).date()
     holiday_set = holidays or set()
 
@@ -69,6 +69,14 @@ def get_target_expiry(
         candidate = _adjust_for_holiday(candidate, today, holiday_set)
         if candidate < today:
             candidate = today + timedelta(days=((1 - today.weekday()) % 7 or 7))
+        return candidate
+
+    if spec.expiry_type == "WEEKLY_THURSDAY":
+        days_ahead = (3 - today.weekday()) % 7  # Thursday == 3
+        candidate = today + timedelta(days=days_ahead)
+        candidate = _adjust_for_holiday(candidate, today, holiday_set)
+        if candidate < today:
+            candidate = today + timedelta(days=((3 - today.weekday()) % 7 or 7))
         return candidate
 
     if spec.expiry_type == "MCX_EXPIRY":
