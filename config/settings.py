@@ -33,10 +33,53 @@ _WEEKDAY_ALIASES: Dict[str, str] = {
     "FRIDAY": "Fri",
 }
 DEFAULT_INDEX_WEEKDAYS: Dict[str, tuple[str, ...]] = {
-    "NIFTY": ("Mon", "Tue", "Fri"),
-    "BANKNIFTY": ("Tue", "Fri"),
+    "NIFTY": ("Mon", "Tue", "Wed", "Fri"),
+    "BANKNIFTY": ("Tue", "Wed", "Fri"),
     "SENSEX": ("Tue", "Thu", "Fri"),
 }
+# Per-index weekday overrides of the 09:15 close +/- band % (percent units, e.g. 0.75 = 0.75%).
+# Wednesday "Light" mode: NIFTY & BANKNIFTY only take bigger 0.75% breakouts on Wednesdays.
+DEFAULT_INDEX_WEEKDAY_BAND_PCT: Dict[str, Dict[str, float]] = {
+    "NIFTY": {"Wed": 0.75},
+    "BANKNIFTY": {"Wed": 0.75},
+    "SENSEX": {},
+}
+
+
+def normalize_weekday_band_pct(raw: Any) -> Dict[str, Dict[str, float]]:
+    """Normalize {index: {weekday: pct}} overrides; drops invalid entries (pct must be 0.05..5.0)."""
+    out: Dict[str, Dict[str, float]] = {k: {} for k in DEFAULT_INDEX_WEEKDAY_BAND_PCT}
+    if not isinstance(raw, dict):
+        return out
+    for raw_idx, raw_map in raw.items():
+        idx = str(raw_idx).strip().upper()
+        if idx not in out or not isinstance(raw_map, dict):
+            continue
+        for raw_wd, raw_pct in raw_map.items():
+            wd = normalize_weekdays([raw_wd])
+            if not wd:
+                continue
+            try:
+                pct = float(raw_pct)
+            except (TypeError, ValueError):
+                continue
+            if 0.05 <= pct <= 5.0:
+                out[idx][wd[0]] = round(pct, 4)
+    return out
+
+
+def resolve_band_pct(settings: Any, index_name: str, weekday_code: str) -> float:
+    """Return effective band % (percent units) for index on weekday, falling back to nifty_04011_pct."""
+    base = float(getattr(settings, "nifty_04011_pct", 0.4011) or 0.4011)
+    overrides = getattr(settings, "index_weekday_band_pct", None)
+    if overrides is None:
+        overrides = DEFAULT_INDEX_WEEKDAY_BAND_PCT
+    idx_map = (overrides or {}).get(str(index_name).upper()) or {}
+    try:
+        val = float(idx_map.get(weekday_code, 0.0) or 0.0)
+    except (TypeError, ValueError):
+        val = 0.0
+    return val if val > 0 else base
 
 
 def normalize_weekdays(values: Any) -> List[str]:
@@ -215,6 +258,9 @@ class AppSettings(BaseModel):
     index_weekdays: Dict[str, List[str]] = Field(
         default_factory=lambda: {k: list(v) for k, v in DEFAULT_INDEX_WEEKDAYS.items()}
     )
+    index_weekday_band_pct: Dict[str, Dict[str, float]] = Field(
+        default_factory=lambda: {k: dict(v) for k, v in DEFAULT_INDEX_WEEKDAY_BAND_PCT.items()}
+    )
 
     min_india_vix: float = Field(default=12.0)
     min_orb_range_pct: float = Field(default=0.20)
@@ -327,6 +373,19 @@ def _parse_hhmm(raw: str | None, default: time) -> time:
         return default
 
 
+def _load_weekday_band_pct_env() -> Dict[str, Dict[str, float]]:
+    """Parse INDEX_WEEKDAY_BAND_PCT JSON env (e.g. {"NIFTY": {"Wed": 0.75}}); defaults to Wednesday 0.75% for NF/BNF."""
+    raw = os.getenv("INDEX_WEEKDAY_BAND_PCT")
+    if raw is None or not raw.strip():
+        return {k: dict(v) for k, v in DEFAULT_INDEX_WEEKDAY_BAND_PCT.items()}
+    try:
+        import json as _json
+
+        return normalize_weekday_band_pct(_json.loads(raw))
+    except Exception:
+        return {k: dict(v) for k, v in DEFAULT_INDEX_WEEKDAY_BAND_PCT.items()}
+
+
 def load_settings(env_path: str | Path | None = None) -> AppSettings:
     """Load settings from optional .env file and OS environment variables."""
     if env_path is not None:
@@ -367,6 +426,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
             )
             for idx in ("NIFTY", "BANKNIFTY", "SENSEX")
         },
+        index_weekday_band_pct=_load_weekday_band_pct_env(),
         min_india_vix=float(os.getenv("MIN_INDIA_VIX", "12.0") or 12.0),
         min_orb_range_pct=float(os.getenv("MIN_ORB_RANGE_PCT", "0.20") or 0.20),
         max_orb_range_pct=float(os.getenv("MAX_ORB_RANGE_PCT", "0.85") or 0.85),

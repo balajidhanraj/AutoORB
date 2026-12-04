@@ -2413,10 +2413,11 @@
         if (sensex !== undefined) body.sensex = Boolean(sensex);
         return postJson('/api/settings/enabled-indices', body);
       },
-      setWeekdaySchedule: (enabled, index_weekdays) => {
+      setWeekdaySchedule: (enabled, index_weekdays, index_weekday_band_pct) => {
         const body = {};
         if (enabled !== undefined) body.enabled = Boolean(enabled);
         if (index_weekdays !== undefined) body.index_weekdays = index_weekdays;
+        if (index_weekday_band_pct !== undefined) body.index_weekday_band_pct = index_weekday_band_pct;
         return postJson('/api/settings/weekday-schedule', body);
       },
       resetRiskHalt: (reset_type = 'all') => postJson('/api/risk/reset-halt', { reset_type }),

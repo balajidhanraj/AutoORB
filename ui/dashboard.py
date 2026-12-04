@@ -106,6 +106,7 @@ class EnabledIndicesRequest(BaseModel):
 class WeekdayScheduleRequest(BaseModel):
     enabled: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
+    index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
 
 
 class StrategyConfigRequest(BaseModel):
@@ -157,6 +158,7 @@ class StrategyConfigRequest(BaseModel):
     sensex_target_premium: Optional[float] = None
     use_weekday_schedule: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
+    index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
 
 
 class BacktestRunRequest(BaseModel):
@@ -206,6 +208,7 @@ class BacktestRunRequest(BaseModel):
     gann_stop_atr_mult: Optional[float] = None
     use_weekday_schedule: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
+    index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
 
 
 def create_app(orchestrator: Any) -> FastAPI:
@@ -537,6 +540,11 @@ def create_app(orchestrator: Any) -> FastAPI:
                 if req.index_weekdays is not None
                 else cfg.get("index_weekdays")
             )
+            eff_band_map = (
+                req.index_weekday_band_pct
+                if req.index_weekday_band_pct is not None
+                else (cfg.get("index_weekday_band_pct") if use_wd_sched else {})
+            )
 
             trades = run_strategy_backtest(
                 candles_by_index,
@@ -551,6 +559,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 sensex_uncapped=False,
                 use_weekday_schedule=use_wd_sched,
                 index_weekdays=eff_wd_map,
+                index_weekday_band_pct=eff_band_map,
                 supertrend_period=int(pick("supertrend_period", 10)),
                 supertrend_multiplier=float(pick("supertrend_multiplier", default_mult)),
                 min_india_vix=float(pick("min_india_vix", 12.0)),
@@ -606,6 +615,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "sensex_daily_loss_limit": daily_risk_val,
                 "use_weekday_schedule": use_wd_sched,
                 "index_weekdays": eff_wd_map,
+                "index_weekday_band_pct": eff_band_map,
                 "capital": eff_cap,
                 "lookback_days": int(req.lookback_days or 365),
                 "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),
@@ -896,6 +906,7 @@ def create_app(orchestrator: Any) -> FastAPI:
         ok, msg = orchestrator.set_weekday_schedule(
             enabled=payload.enabled,
             index_weekdays=payload.index_weekdays,
+            index_weekday_band_pct=payload.index_weekday_band_pct,
         )
         return JSONResponse(
             content={

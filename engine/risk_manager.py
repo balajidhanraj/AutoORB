@@ -18,13 +18,16 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from broker.instrument_mapper import InstrumentContract, InstrumentMapper, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
+    DEFAULT_INDEX_WEEKDAY_BAND_PCT,
     DEFAULT_INDEX_WEEKDAYS,
     INDEX_SPECS,
     IST,
     WEEKDAY_CODES,
     AppSettings,
     IndexSpec,
+    normalize_weekday_band_pct,
     normalize_weekdays,
+    resolve_band_pct,
 )
 from engine.strategy_orb import ORBSignal
 from utils.logger import get_logger
@@ -410,20 +413,33 @@ class RiskManager:
                 idx: (True if not enabled else (today_code in days))
                 for idx, days in index_weekdays.items()
             }
+            raw_band = getattr(self.settings, "index_weekday_band_pct", None)
+            index_weekday_band_pct = (
+                normalize_weekday_band_pct(raw_band)
+                if isinstance(raw_band, dict)
+                else {k: dict(v) for k, v in DEFAULT_INDEX_WEEKDAY_BAND_PCT.items()}
+            )
+            band_pct_today = {
+                idx: resolve_band_pct(self.settings, idx, today_code)
+                for idx in ("NIFTY", "BANKNIFTY", "SENSEX")
+            }
             return {
                 "enabled": enabled,
                 "today": today_code,
                 "index_weekdays": index_weekdays,
                 "active_today": active_today,
+                "index_weekday_band_pct": index_weekday_band_pct,
+                "band_pct_today": band_pct_today,
             }
 
     def set_weekday_schedule(
         self,
         enabled: Optional[bool] = None,
         index_weekdays: Optional[Dict[str, Any]] = None,
+        index_weekday_band_pct: Optional[Dict[str, Any]] = None,
         notify: bool = True,
     ) -> Tuple[bool, str]:
-        """Update per-index weekday trading schedule (e.g., Plan B with Wednesday OFF)."""
+        """Update per-index weekday trading schedule and optional per-weekday band % overrides."""
         with self._lock:
             if enabled is not None:
                 self.settings.use_weekday_schedule = bool(enabled)
@@ -437,6 +453,17 @@ class RiskManager:
                     if idx in INDEX_SPECS:
                         cur_map[idx] = normalize_weekdays(raw_days)
             self.settings.index_weekdays = cur_map
+            if isinstance(index_weekday_band_pct, dict):
+                cur_band = normalize_weekday_band_pct(
+                    getattr(self.settings, "index_weekday_band_pct", None)
+                    or DEFAULT_INDEX_WEEKDAY_BAND_PCT
+                )
+                norm_in = normalize_weekday_band_pct(index_weekday_band_pct)
+                for raw_idx in index_weekday_band_pct.keys():
+                    idx = str(raw_idx or "").strip().upper()
+                    if idx in cur_band:
+                        cur_band[idx] = norm_in[idx]
+                self.settings.index_weekday_band_pct = cur_band
             sched = self.get_weekday_schedule()
             summary = " | ".join(
                 f"{idx}: {','.join(sched['index_weekdays'][idx]) or 'OFF'}"

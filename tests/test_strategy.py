@@ -2957,7 +2957,7 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
         )
         assert r2.status_code == 200 and fetch_calls["26000"] == 1
 
-        # 2b. Enabling Plan B weekday schedule skips Wednesday (2 trades: Mon & Tue)
+        # 2b. Custom weekday schedule skipping Wednesday leaves 2 trades (Mon & Tue)
         r_wd = api_c.post(
             "/api/backtest/run",
             json={
@@ -2967,6 +2967,7 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
                 "end_date": "2026-11-18",
                 "indices": ["NIFTY"],
                 "use_weekday_schedule": True,
+                "index_weekdays": {"NIFTY": ["Mon", "Tue", "Fri"]},
                 "use_live_gates": True,
                 "save": False,
             },
@@ -3361,22 +3362,30 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     assert float(meta["sensex_daily_loss_limit"]) == 5000.0
     assert meta["use_weekday_schedule"] is True
     assert meta["index_weekdays"] == {
-        "NIFTY": ["Mon", "Tue", "Fri"],
-        "BANKNIFTY": ["Tue", "Fri"],
+        "NIFTY": ["Mon", "Tue", "Wed", "Fri"],
+        "BANKNIFTY": ["Tue", "Wed", "Fri"],
         "SENSEX": ["Tue", "Thu", "Fri"],
+    }
+    assert meta["index_weekday_band_pct"] == {
+        "NIFTY": {"Wed": 0.75},
+        "BANKNIFTY": {"Wed": 0.75},
+        "SENSEX": {},
     }
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
     assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 199
-    assert all(date.fromisoformat(t["date"]).weekday() != 2 for t in trades)  # Wednesday OFF
+    assert len(trades) == 233
+    wed_tr = [t for t in trades if date.fromisoformat(t["date"]).weekday() == 2]
+    assert len(wed_tr) == 34
+    assert all(float(t.get("band_pct", 0.0)) == 0.75 for t in wed_tr)
+    assert all(t.get("idx") != "SENSEX" for t in wed_tr)  # SENSEX stays OFF on Wednesday
     assert all(int(t["lots"]) == 1 for t in trades)
     nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
     bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
     sx_tr = [t for t in trades if t.get("idx") == "SENSEX"]
-    assert len(nf_tr) == 77 and round(sum(float(t["net"]) for t in nf_tr), 2) == 154649.03
-    assert len(bnf_tr) == 57 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 118843.98
+    assert len(nf_tr) == 90 and round(sum(float(t["net"]) for t in nf_tr), 2) == 164274.85
+    assert len(bnf_tr) == 78 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 133045.14
     assert len(sx_tr) == 65 and round(sum(float(t["net"]) for t in sx_tr), 2) == 96836.07
     assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
@@ -3398,14 +3407,14 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 199
+        assert body["count"] == 233
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 370329.08
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.92
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 394156.06
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.66
         by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
-        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 77
-        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 57
+        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 90
+        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 78
         assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 65
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
@@ -3429,7 +3438,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=17" in html
+        assert "api_client.js?v=18" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
@@ -3536,10 +3545,22 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
     assert rm.can_take_new_trade("BANKNIFTY", check_time=tue) is True
     assert rm.can_take_new_trade("SENSEX", check_time=tue) is True
 
-    # Wednesday OFF across all three indices
-    assert rm.can_take_new_trade("NIFTY", check_time=wed) is False
-    assert rm.can_take_new_trade("BANKNIFTY", check_time=wed) is False
+    # Wednesday Light: NIFTY & BANKNIFTY active with 0.75% band; SENSEX stays OFF
+    assert rm.can_take_new_trade("NIFTY", check_time=wed) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=wed) is True
     assert rm.can_take_new_trade("SENSEX", check_time=wed) is False
+    wed_sched = rm.get_weekday_schedule(check_time=wed)
+    assert wed_sched["band_pct_today"]["NIFTY"] == 0.75
+    assert wed_sched["band_pct_today"]["BANKNIFTY"] == 0.75
+    assert wed_sched["band_pct_today"]["SENSEX"] == 0.4011
+
+    # Verify live ORBStrategy._update_04011_band uses 0.75% on Wed vs 0.4011% on Tue
+    tue_0915 = Candle(timestamp=_ist_dt(2026, 12, 1, 9, 15), open=25000.0, high=25020.0, low=24980.0, close=25000.0, volume=100, is_closed=True)
+    wed_0915 = Candle(timestamp=_ist_dt(2026, 12, 2, 9, 15), open=25000.0, high=25020.0, low=24980.0, close=25000.0, volume=100, is_closed=True)
+    st_tue = orch.strategy.warm_indicators_from_candles("NIFTY", [tue_0915])
+    assert st_tue.band_pct == 0.4011 and st_tue.band_upper == round(25000.0 * 1.004011, 2)
+    st_wed = orch.strategy.warm_indicators_from_candles("NIFTY", [wed_0915])
+    assert st_wed.band_pct == 0.75 and st_wed.band_upper == round(25000.0 * 1.0075, 2)
 
     assert rm.can_take_new_trade("NIFTY", check_time=thu) is False
     assert rm.can_take_new_trade("BANKNIFTY", check_time=thu) is False
@@ -3603,14 +3624,19 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
 
         r_wd = client.post(
             "/api/settings/weekday-schedule",
-            json={"enabled": False, "index_weekdays": {"SENSEX": ["Mon", "Wed"]}},
+            json={
+                "enabled": False,
+                "index_weekdays": {"SENSEX": ["Mon", "Wed"]},
+                "index_weekday_band_pct": {"NIFTY": {"Wed": 0.80}},
+            },
         )
         assert r_wd.status_code == 200 and r_wd.json()["ok"] is True
         assert r_wd.json()["weekday_schedule"]["enabled"] is False
         assert r_wd.json()["weekday_schedule"]["index_weekdays"]["SENSEX"] == ["Mon", "Wed"]
-        assert rm.can_take_new_trade("NIFTY", check_time=wed) is True  # Schedule disabled -> allowed
+        assert r_wd.json()["weekday_schedule"]["index_weekday_band_pct"]["NIFTY"] == {"Wed": 0.8}
+        assert rm.can_take_new_trade("NIFTY", check_time=thu) is True  # Schedule disabled -> Thu allowed for NIFTY
 
-    # Restart restores SENSEX toggle & weekday schedule
+    # Restart restores SENSEX toggle, weekday schedule, & per-weekday band overrides
     orch_restarted = TradingSystemOrchestrator(settings=AppSettings(
         mode="PAPER",
         token_file_path=str(tmp_path / "tok2.json"),
@@ -3621,6 +3647,7 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
     re_ws = orch_restarted.risk_manager.get_weekday_schedule()
     assert re_ws["enabled"] is False
     assert re_ws["index_weekdays"]["SENSEX"] == ["Mon", "Wed"]
+    assert re_ws["index_weekday_band_pct"]["NIFTY"] == {"Wed": 0.8}
     assert "SENSEX" in INDEX_SPECS
 
 

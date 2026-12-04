@@ -1,6 +1,6 @@
 {
   "strategy_profile": "NIFTY_04011_ST",
-  "strategy_label": "Plan B Option 1: NF (Mon/Tue/Fri 1L \u20b95k Cap) + BNF (Tue/Fri 1L Uncapped) + SENSEX (Tue/Thu/Fri 1L \u20b95k Cap) | Wed OFF | ST(10,4) + 12:00 BE",
+  "strategy_label": "Plan B + Wed Light: NF (Mon/Tue/Fri 0.4011%, Wed 0.75% | 1L \u20b95k Cap) + BNF (Tue/Fri 0.4011%, Wed 0.75% | 1L Uncapped) + SENSEX (Tue/Thu/Fri 0.4011% | 1L \u20b95k Cap) | ST(10,4) + 12:00 BE",
   "entry_start_time": "09:20",
   "entry_cutoff_time": "14:00",
   "orb_start_time": "09:15",
@@ -40,16 +40,16 @@
     "fetched_at": "2026-12-04T20:02:01.751005+05:30"
   },
   "summary": {
-    "trades": 199,
-    "wins": 128,
-    "losses": 71,
-    "win_rate": 64.32,
-    "gross": 385309.83,
-    "charges": 14980.75,
-    "net": 370329.08,
-    "pf": 2.92,
-    "max_dd": 26925.33,
-    "avg_pnl": 1860.95
+    "trades": 233,
+    "wins": 145,
+    "losses": 88,
+    "win_rate": 62.23,
+    "gross": 412418.31,
+    "charges": 18262.25,
+    "net": 394156.06,
+    "pf": 2.66,
+    "max_dd": 26925.32,
+    "avg_pnl": 1691.66
   },
   "by_index": {
     "NIFTY": {
@@ -57,37 +57,45 @@
       "weekdays": [
         "Mon",
         "Tue",
+        "Wed",
         "Fri"
       ],
+      "weekday_band_pct": {
+        "Wed": 0.75
+      },
       "daily_loss_limit": 5000.0,
-      "trades": 77,
-      "wins": 49,
-      "losses": 28,
-      "win_rate": 63.64,
-      "gross": 159620.0,
-      "charges": 4970.97,
-      "net": 154649.03,
-      "pf": 3.17,
-      "max_dd": 15894.32,
-      "avg_pnl": 2008.43
+      "trades": 90,
+      "wins": 54,
+      "losses": 36,
+      "win_rate": 60.0,
+      "gross": 170290.88,
+      "charges": 6016.03,
+      "net": 164274.85,
+      "pf": 2.96,
+      "max_dd": 16550.05,
+      "avg_pnl": 1825.28
     },
     "BANKNIFTY": {
       "lots": 1,
       "weekdays": [
         "Tue",
+        "Wed",
         "Fri"
       ],
+      "weekday_band_pct": {
+        "Wed": 0.75
+      },
       "daily_loss_limit": 0.0,
-      "trades": 57,
-      "wins": 39,
-      "losses": 18,
-      "win_rate": 68.42,
-      "gross": 124506.05,
-      "charges": 5662.07,
-      "net": 118843.98,
-      "pf": 2.95,
-      "max_dd": 14548.88,
-      "avg_pnl": 2084.98
+      "trades": 78,
+      "wins": 51,
+      "losses": 27,
+      "win_rate": 65.38,
+      "gross": 140943.65,
+      "charges": 7898.51,
+      "net": 133045.14,
+      "pf": 2.44,
+      "max_dd": 14548.87,
+      "avg_pnl": 1705.71
     },
     "SENSEX": {
       "lots": 1,
@@ -96,8 +104,8 @@
         "Thu",
         "Fri"
       ],
+      "weekday_band_pct": {},
       "daily_loss_limit": 5000.0,
-      "coverage_start": "2026-03-10",
       "trades": 65,
       "wins": 40,
       "losses": 25,
@@ -107,7 +115,8 @@
       "net": 96836.07,
       "pf": 2.59,
       "max_dd": 8012.59,
-      "avg_pnl": 1489.79
+      "avg_pnl": 1489.79,
+      "coverage_start": "2026-03-10"
     }
   },
   "recommended_capital_1l": 115000.0,
@@ -116,10 +125,12 @@
     "NIFTY": [
       "Mon",
       "Tue",
+      "Wed",
       "Fri"
     ],
     "BANKNIFTY": [
       "Tue",
+      "Wed",
       "Fri"
     ],
     "SENSEX": [
@@ -128,6 +139,16 @@
       "Fri"
     ]
   },
-  "wednesday_off": true,
-  "first_trade_date": "2026-01-20"
+  "wednesday_off": false,
+  "first_trade_date": "2026-01-20",
+  "index_weekday_band_pct": {
+    "NIFTY": {
+      "Wed": 0.75
+    },
+    "BANKNIFTY": {
+      "Wed": 0.75
+    },
+    "SENSEX": {}
+  },
+  "wednesday_light_band_pct": 0.75
 }

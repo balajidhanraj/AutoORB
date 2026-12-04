@@ -17,6 +17,7 @@ from broker.auth import ShoonyaAuthenticator
 from broker.instrument_mapper import InstrumentMapper, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
+    DEFAULT_INDEX_WEEKDAY_BAND_PCT,
     DEFAULT_INDEX_WEEKDAYS,
     INDEX_SPECS,
     INDIA_VIX_EXCHANGE,
@@ -28,7 +29,9 @@ from config.settings import (
     AppSettings,
     is_nse_trading_day,
     load_settings,
+    normalize_weekday_band_pct,
     normalize_weekdays,
+    resolve_band_pct,
 )
 from engine.candle_builder import Candle, CandleBuilder
 from engine.risk_manager import RiskManager
@@ -311,6 +314,7 @@ class TradingSystemOrchestrator:
                 self.risk_manager.set_weekday_schedule(
                     enabled=wd_sched.get("enabled"),
                     index_weekdays=wd_sched.get("index_weekdays"),
+                    index_weekday_band_pct=wd_sched.get("index_weekday_band_pct"),
                     notify=False,
                 )
 
@@ -1328,6 +1332,7 @@ class TradingSystemOrchestrator:
                 "sensex_target_premium": float(getattr(s, "sensex_target_premium", 0.0)),
                 "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
                 "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
+                "index_weekday_band_pct": self.risk_manager.get_weekday_schedule()["index_weekday_band_pct"],
             }
 
     @staticmethod
@@ -1490,6 +1495,18 @@ class TradingSystemOrchestrator:
                     cur_wd[norm_idx] = normalize_weekdays(raw_days)
             parsed_weekdays = cur_wd
 
+        parsed_band_overrides: Optional[Dict[str, Dict[str, float]]] = None
+        if isinstance(clean.get("index_weekday_band_pct"), dict):
+            cur_band = normalize_weekday_band_pct(
+                getattr(s, "index_weekday_band_pct", None) or DEFAULT_INDEX_WEEKDAY_BAND_PCT
+            )
+            norm_in = normalize_weekday_band_pct(clean["index_weekday_band_pct"])
+            for raw_idx in clean["index_weekday_band_pct"].keys():
+                norm_idx = str(raw_idx or "").strip().upper()
+                if norm_idx in cur_band:
+                    cur_band[norm_idx] = norm_in[norm_idx]
+            parsed_band_overrides = cur_band
+
         orb_or_ind_changed = (
             new_orb_start != s.orb_start_time
             or new_orb_min != int(s.orb_window_minutes)
@@ -1503,6 +1520,7 @@ class TradingSystemOrchestrator:
                     "supertrend_period",
                     "supertrend_multiplier",
                     "nifty_04011_pct",
+                    "index_weekday_band_pct",
                     "nifty_use_htf_swing_hybrid",
                     "nifty_htf_swing_len",
                     "gann_confirm_candles",
@@ -1531,6 +1549,8 @@ class TradingSystemOrchestrator:
             setattr(s, k, val)
         if parsed_weekdays is not None:
             s.index_weekdays = parsed_weekdays
+        if parsed_band_overrides is not None:
+            s.index_weekday_band_pct = parsed_band_overrides
 
         if any(
             k in parsed_nums
@@ -1601,12 +1621,20 @@ class TradingSystemOrchestrator:
         self,
         enabled: Optional[bool] = None,
         index_weekdays: Optional[Dict[str, Any]] = None,
+        index_weekday_band_pct: Optional[Dict[str, Any]] = None,
     ) -> Tuple[bool, str]:
-        """Configure per-index weekday deployment schedule (e.g., Plan B with Wednesday OFF)."""
+        """Configure per-index weekday deployment schedule and optional weekday band % overrides."""
         ok, msg = self.risk_manager.set_weekday_schedule(
-            enabled=enabled, index_weekdays=index_weekdays
+            enabled=enabled,
+            index_weekdays=index_weekdays,
+            index_weekday_band_pct=index_weekday_band_pct,
         )
         if ok:
+            if index_weekday_band_pct is not None:
+                for idx_name, builder in self.candle_builders.items():
+                    candles = builder.get_candles()
+                    if candles:
+                        self.strategy.warm_indicators_from_candles(idx_name, candles)
             self._persist_runtime_state(sync=True, force_remote=True)
         return ok, msg
 
@@ -2435,7 +2463,7 @@ class TradingSystemOrchestrator:
             radar_state = "HALTED_OR_MAX_TRADES"
             radar_summary = f"Auto entries paused: {self.risk_manager.halt_reason or 'Max daily trades reached'}."
         elif is_04011:
-            pct_disp = float(getattr(self.settings, "nifty_04011_pct", 0.4011) or 0.4011)
+            pct_disp = resolve_band_pct(self.settings, index_name, sched_info["today"])
             if not orb_ready:
                 radar_state = "WAITING_0915_CLOSE"
                 radar_summary = f"Waiting for 09:15-09:20 candle close to mark +/- {pct_disp:.4f}% CE/PE breakout levels."
@@ -2596,6 +2624,8 @@ class TradingSystemOrchestrator:
             "is_scheduled_today": is_scheduled_today,
             "use_weekday_schedule": bool(sched_info["enabled"]),
             "today_weekday": sched_info["today"],
+            "band_pct": resolve_band_pct(self.settings, index_name, sched_info["today"]),
+            "weekday_band_overrides": sched_info["index_weekday_band_pct"].get(index_name, {}),
             "daily_loss_cap": idx_daily_loss_cap,
         }
 

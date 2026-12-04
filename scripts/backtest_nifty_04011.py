@@ -556,6 +556,7 @@ def run_portfolio_daily_cap_backtest(
     be_after_time: Optional[time] = time(12, 0, 0),
     be_trigger_mtm: float = 5000.0,
     be_lock_mtm: float = 300.0,
+    index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""
     holidays = set(NSE_HOLIDAYS_2026)
@@ -574,16 +575,22 @@ def run_portfolio_daily_cap_backtest(
     valid_days = 0
 
     for d in sorted(all_days):
-        levels: Dict[str, Tuple[float, float, float]] = {}
+        levels: Dict[str, Tuple[float, float, float, float]] = {}
         day_ts: set[datetime] = set()
+        wd_code = d.strftime("%a")
         for idx in indices:
             bars = by_day_idx[idx].get(d, {})
             day_ts.update(bars.keys())
             c0_bars = [b for ts, b in bars.items() if ts.time() == time(9, 15, 0)]
             if c0_bars:
                 c0 = float(c0_bars[0].close)
-                band = c0 * pct_mult
-                levels[idx] = (c0, round(c0 + band, 2), round(c0 - band, 2))
+                eff_pct_mult = pct_mult
+                if index_weekday_band_pct:
+                    ov = (index_weekday_band_pct.get(idx) or {}).get(wd_code)
+                    if ov is not None and float(ov) > 0:
+                        eff_pct_mult = float(ov) / 100.0
+                band = c0 * eff_pct_mult
+                levels[idx] = (c0, round(c0 + band, 2), round(c0 - band, 2), round(eff_pct_mult * 100.0, 4))
         if not levels:
             continue
         valid_days += 1
@@ -754,7 +761,7 @@ def run_portfolio_daily_cap_backtest(
                     vix_val = vix_map.get(ts, 14.5)
                     if vix_val < min_vix:
                         continue
-                    c0, upper, lower = levels[idx]
+                    c0, upper, lower, eff_band_pct = levels[idx]
                     sig = "CE" if bar.close > upper else ("PE" if bar.close < lower else None)
                     if sig is None:
                         continue
@@ -783,6 +790,7 @@ def run_portfolio_daily_cap_backtest(
                             "date": d.isoformat(),
                             "weekday": d.strftime("%a"),
                             "c0_close": round(c0, 2),
+                            "band_pct": eff_band_pct,
                             "upper_level": upper,
                             "lower_level": lower,
                             "st_entry": st0_val,

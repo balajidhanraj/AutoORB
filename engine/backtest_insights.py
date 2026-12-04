@@ -13,12 +13,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
 from config.settings import (
     BACKTEST_INDEX_SPECS,
+    DEFAULT_INDEX_WEEKDAY_BAND_PCT,
     DEFAULT_INDEX_WEEKDAYS,
     INDIA_VIX_EXCHANGE,
     INDIA_VIX_TOKEN,
     INDEX_SPECS,
     IST,
     WEEKDAY_CODES,
+    normalize_weekday_band_pct,
     normalize_weekdays,
 )
 from scripts.backtest_orb import Candle, parse_shoonya_candle_row
@@ -387,6 +389,7 @@ def run_strategy_backtest(
     sensex_uncapped: bool = False,
     use_weekday_schedule: bool = False,
     index_weekdays: Optional[Dict[str, Sequence[str]]] = None,
+    index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -415,6 +418,15 @@ def run_strategy_backtest(
         cutoff_t = _parse_hhmm(entry_cutoff_time, time(14, 0, 0))
         be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
+        eff_band_overrides = (
+            normalize_weekday_band_pct(index_weekday_band_pct)
+            if index_weekday_band_pct is not None
+            else (
+                {k: dict(v) for k, v in DEFAULT_INDEX_WEEKDAY_BAND_PCT.items()}
+                if use_weekday_schedule
+                else {}
+            )
+        )
         uncapped_map = {
             "BANKNIFTY": bool(banknifty_uncapped),
             "SENSEX": bool(sensex_uncapped),
@@ -436,6 +448,7 @@ def run_strategy_backtest(
                     be_after_time=be_after_t,
                     be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
                     be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+                    index_weekday_band_pct=eff_band_overrides,
                 )
                 merged_raw.extend(idx_trades)
             raw_trades = sorted(merged_raw, key=lambda r: (r["sort_ts"], r["index_name"]))
@@ -458,6 +471,7 @@ def run_strategy_backtest(
                 be_after_time=be_after_t,
                 be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
                 be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+                index_weekday_band_pct=eff_band_overrides,
             )
         allowed_wd_map: Optional[Dict[str, set[str]]] = None
         if use_weekday_schedule:

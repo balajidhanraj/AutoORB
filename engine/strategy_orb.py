@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Dict, Optional, Sequence, Tuple
 
-from config.settings import INDEX_SPECS, IST, AppSettings
+from config.settings import INDEX_SPECS, IST, WEEKDAY_CODES, AppSettings, resolve_band_pct
 from engine.candle_builder import Candle
 from engine.indicators import (
     build_htf_15m_series,
@@ -52,6 +52,7 @@ class ORBState:
     anchor_0915_close: Optional[float] = None
     band_upper: Optional[float] = None
     band_lower: Optional[float] = None
+    band_pct: Optional[float] = None
     last_signal: Optional[str] = None
     last_eval_time: Optional[str] = None
 
@@ -304,7 +305,9 @@ class ORBStrategy:
             return None
 
         c0 = round(float(anchor_bar.close), 2)
-        pct = max(0.05, float(getattr(self.settings, "nifty_04011_pct", 0.4011) or 0.4011)) / 100.0
+        wd_code = WEEKDAY_CODES[session_date.weekday()] if session_date.weekday() < 5 else ""
+        pct = max(0.05, resolve_band_pct(self.settings, getattr(state, "index_name", ""), wd_code)) / 100.0
+        state.band_pct = round(pct * 100.0, 4)
         upper = round(c0 * (1.0 + pct), 2)
         lower = round(c0 * (1.0 - pct), 2)
         state.anchor_0915_close = c0

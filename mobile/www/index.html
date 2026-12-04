@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=17"></script>
+  <script src="./static/api_client.js?v=18"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -69,7 +69,7 @@
 
       <!-- Compact 3-Capability Strip -->
       <div class="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 font-label-caps text-on-surface-variant">
-        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Plan B &bull; Wed OFF &bull; 12:00 BE</span>
+        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Plan B &bull; Wed 0.75% &bull; 12:00 BE</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>AES-256 Vault</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>Kill-Switch</span>
       </div>
@@ -980,7 +980,7 @@
         <div class="flex items-center justify-between gap-2 pt-0.5">
           <label class="inline-flex items-center gap-1.5 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
             <input id="m-bt-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
-            <span>Plan B (Wed OFF)</span>
+            <span>Plan B (Wed 0.75%)</span>
           </label>
           <span class="font-label-caps text-[9.5px] text-on-surface-variant">NF:M·T·F | BNF:T·F | SX:T·Th·F</span>
         </div>
@@ -1084,14 +1084,20 @@
       const spotHist = { NIFTY: [], BANKNIFTY: [], SENSEX: [] };
       const M_WD_CODES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
       const M_PLAN_B_WEEKDAYS = {
-        NIFTY: ['Mon', 'Tue', 'Fri'],
-        BANKNIFTY: ['Tue', 'Fri'],
+        NIFTY: ['Mon', 'Tue', 'Wed', 'Fri'],
+        BANKNIFTY: ['Tue', 'Wed', 'Fri'],
         SENSEX: ['Tue', 'Thu', 'Fri']
+      };
+      const M_PLAN_B_BAND_OVERRIDES = {
+        NIFTY: { Wed: 0.75 },
+        BANKNIFTY: { Wed: 0.75 },
+        SENSEX: {}
       };
 
       function getMobWeekdaySchedule() {
         const ws = snap.weekday_schedule || {};
         const rawMap = ws.index_weekdays || {};
+        const rawBand = ws.index_weekday_band_pct || {};
         return {
           enabled: ws.enabled !== false,
           today: ws.today || '',
@@ -1099,6 +1105,11 @@
             NIFTY: Array.isArray(rawMap.NIFTY) ? rawMap.NIFTY.slice() : M_PLAN_B_WEEKDAYS.NIFTY.slice(),
             BANKNIFTY: Array.isArray(rawMap.BANKNIFTY) ? rawMap.BANKNIFTY.slice() : M_PLAN_B_WEEKDAYS.BANKNIFTY.slice(),
             SENSEX: Array.isArray(rawMap.SENSEX) ? rawMap.SENSEX.slice() : M_PLAN_B_WEEKDAYS.SENSEX.slice()
+          },
+          index_weekday_band_pct: {
+            NIFTY: rawBand.NIFTY && typeof rawBand.NIFTY === 'object' ? { ...rawBand.NIFTY } : { ...M_PLAN_B_BAND_OVERRIDES.NIFTY },
+            BANKNIFTY: rawBand.BANKNIFTY && typeof rawBand.BANKNIFTY === 'object' ? { ...rawBand.BANKNIFTY } : { ...M_PLAN_B_BAND_OVERRIDES.BANKNIFTY },
+            SENSEX: rawBand.SENSEX && typeof rawBand.SENSEX === 'object' ? { ...rawBand.SENSEX } : { ...M_PLAN_B_BAND_OVERRIDES.SENSEX }
           }
         };
       }
@@ -1127,10 +1138,10 @@
 
       window.mResetWeekdaySchedulePlanB = async () => {
         try {
-          const r = await A.api.setWeekdaySchedule(true, M_PLAN_B_WEEKDAYS);
+          const r = await A.api.setWeekdaySchedule(true, M_PLAN_B_WEEKDAYS, M_PLAN_B_BAND_OVERRIDES);
           snap = r.snapshot || snap;
           renderMobile();
-          A.showToast('Plan B Weekday Schedule applied (Wed OFF)');
+          A.showToast('Plan B + Wed 0.75% schedule applied');
         } catch (e) { A.showToast(e.message, 'error'); }
       };
 
@@ -1141,13 +1152,18 @@
         const rows = ['NIFTY', 'BANKNIFTY', 'SENSEX'].map((idx) => {
           const shortIdx = idx === 'BANKNIFTY' ? 'BNF' : (idx === 'SENSEX' ? 'SX' : 'NF');
           const days = new Set(ws.index_weekdays[idx] || []);
+          const bandOv = ws.index_weekday_band_pct[idx] || {};
           const pills = M_WD_CODES.map((d) => {
             const on = days.has(d);
-            const isWed = d === 'Wed';
-            const cls = on
-              ? 'bg-primary-container text-on-primary-fixed font-bold'
-              : (isWed ? 'bg-error-container/25 text-loss opacity-75' : 'bg-surface-container text-on-surface-variant opacity-70');
-            return `<button type="button" onclick="mToggleIndexWeekdayDay('${idx}','${d}')" class="px-1.5 py-0.5 rounded text-[9.5px] font-label-caps cursor-pointer ${cls}">${d}</button>`;
+            const ovPct = bandOv[d];
+            const isLight = on && ovPct && Number(ovPct) > 0;
+            const cls = isLight
+              ? 'bg-amber-tactical/25 text-amber-tactical border border-amber-tactical/50 font-bold'
+              : (on
+                ? 'bg-primary-container text-on-primary-fixed font-bold'
+                : (d === 'Wed' ? 'bg-error-container/25 text-loss opacity-75' : 'bg-surface-container text-on-surface-variant opacity-70'));
+            const lbl = isLight ? `${d} ${Number(ovPct)}%` : d;
+            return `<button type="button" onclick="mToggleIndexWeekdayDay('${idx}','${d}')" class="px-1.5 py-0.5 rounded text-[9.5px] font-label-caps cursor-pointer ${cls}">${lbl}</button>`;
           }).join('');
           return `<div class="flex items-center justify-between gap-2">
             <span class="font-bold text-on-surface w-8">${shortIdx}</span>
@@ -1159,7 +1175,7 @@
             <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="mToggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
             <span class="font-label-caps text-[10px] font-bold ${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">DAY SCHEDULE (${ws.enabled ? (ws.today || 'PLAN B') : 'ALL DAYS'})</span>
           </label>
-          <button type="button" onclick="mResetWeekdaySchedulePlanB()" class="px-2 py-0.5 rounded bg-primary-container/20 text-profit font-label-caps text-[9px] font-bold cursor-pointer">PLAN B (WED OFF)</button>
+          <button type="button" onclick="mResetWeekdaySchedulePlanB()" class="px-2 py-0.5 rounded bg-primary-container/20 text-profit font-label-caps text-[9px] font-bold cursor-pointer">PLAN B (WED 0.75%)</button>
         </div>
         <div class="space-y-1.5">${rows}</div>`;
       }
@@ -1902,7 +1918,7 @@
         const badge = document.getElementById('m-bt-meta-badge');
         if (badge && mBtMeta) {
           const profLbl = (mBtMeta.strategy_profile === 'NIFTY_04011_ST')
-            ? (mBtMeta.use_weekday_schedule === false ? 'Option 1 (All Days)' : 'Plan B (Wed OFF)')
+            ? (mBtMeta.use_weekday_schedule === false ? 'Option 1 (All Days)' : 'Plan B + Wed 0.75%')
             : (mBtMeta.strategy_profile === 'GANN_BOX_5M') ? '1st 5m Gann' : 'Dual Engine';
           const srcLbl = mBtMeta.data_source || 'AUTO';
           const cov = mBtMeta.start_date ? ` • ${mBtMeta.start_date}→${mBtMeta.end_date || 'Today'}` : '';
