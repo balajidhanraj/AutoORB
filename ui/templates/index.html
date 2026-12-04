@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=15"></script>
+  <script src="/static/api_client.js?v=16"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -80,7 +80,7 @@
             Precision ORB Execution.
           </h1>
           <p class="font-body-md text-on-surface-variant max-w-lg mx-auto leading-relaxed">
-            Automated NIFTY &amp; BANKNIFTY Opening Range Breakouts on Finvasia Shoonya with disciplined risk guardrails.
+            Automated NIFTY, BANKNIFTY &amp; SENSEX Opening Range Breakouts on Finvasia Shoonya with disciplined risk guardrails.
           </p>
         </div>
 
@@ -103,15 +103,15 @@
         <div class="w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 tabular-nums">
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">1Y BACKTEST NET</span>
-            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;7,49,155</span>
+            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;10,14,598</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">WIN RATE</span>
-            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">58.8%</span>
+            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">57.9%</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">PROFIT FACTOR</span>
-            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">2.05</span>
+            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">2.07</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">BROKERAGE</span>
@@ -121,7 +121,7 @@
 
         <!-- Subtle Capability Micro-Badges -->
         <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-data-mono-sm text-on-surface-variant opacity-85">
-          <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">verified</span>NF (&#8377;10k Cap) + BNF (Uncapped) &bull; 12:00 BE</span>
+          <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">verified</span>NF+SX (&#8377;10k Cap) + BNF (Uncapped) &bull; 12:00 BE</span>
           <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-profit">lock</span>AES-256 Vault</span>
           <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-loss">power_settings_new</span>Instant Kill-Switch</span>
         </div>
@@ -679,10 +679,10 @@
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF OPTION 1 &bull; 1Y PRIMARY</span>
+              <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
               <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">1Y BACKTEST</span>
             </div>
-            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; NF 2L &#8377;10k Cap + BNF 2L Uncapped &bull; 12:00 BE (+&#8377;5k &rarr; +&#8377;300)</span>
+            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; NF+SX 2L &#8377;10k Cap + BNF 2L Uncapped &bull; 12:00 BE (+&#8377;5k &rarr; +&#8377;300)</span>
           </div>
         </div>
 
@@ -744,6 +744,7 @@
                 <button data-idx="ALL" type="button" class="desk-bt-idx px-2.5 py-1 rounded bg-surface-container-high text-primary font-label-caps text-label-caps font-bold cursor-pointer">ALL</button>
                 <button data-idx="NIFTY" type="button" class="desk-bt-idx px-2.5 py-1 rounded text-on-surface-variant font-label-caps text-label-caps cursor-pointer">NIFTY</button>
                 <button data-idx="BANKNIFTY" type="button" class="desk-bt-idx px-2.5 py-1 rounded text-on-surface-variant font-label-caps text-label-caps cursor-pointer">BANKNIFTY</button>
+                <button data-idx="SENSEX" type="button" class="desk-bt-idx px-2.5 py-1 rounded text-on-surface-variant font-label-caps text-label-caps cursor-pointer">SENSEX</button>
               </div>
               <div class="flex flex-wrap items-center gap-2 ml-auto">
                 <span id="bt-window-badge" class="px-2 py-1 rounded bg-primary-container/15 text-profit font-data-mono-sm text-[11px] font-bold">09:20–14:00 IST &bull; ST(10,4) &bull; AUTO</span>
@@ -2130,11 +2131,22 @@
               ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 5000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
               : '';
             const idxList = meta.indices || ['NIFTY'];
-            const capTxt = (prof === 'NIFTY_04011_ST' && idxList.includes('NIFTY') && idxList.includes('BANKNIFTY'))
-              ? `NF ${meta.lots || 2}L ₹${Math.round(Number(meta.nifty_daily_loss_limit ?? meta.daily_loss_limit ?? 10000) / 1000)}k Cap + BNF ${meta.lots || 2}L Uncapped`
-              : (prof === 'NIFTY_04011_ST' && idxList.length === 1 && idxList[0] === 'BANKNIFTY' && Number(meta.banknifty_daily_loss_limit ?? 0) === 0)
-                ? `BANKNIFTY ${meta.lots || 2}L Uncapped`
-                : `${idxList.join('+')} ${meta.lots || 2} Lots • ₹${Math.round(Number(meta.daily_loss_limit ?? 10000) / 1000)}k Cap`;
+            const lotN = meta.lots || 2;
+            const nfCapK = Math.round(Number(meta.nifty_daily_loss_limit ?? meta.daily_loss_limit ?? 10000) / 1000);
+            const sxCapK = Math.round(Number(meta.sensex_daily_loss_limit ?? meta.daily_loss_limit ?? 10000) / 1000);
+            const hasNf = idxList.includes('NIFTY');
+            const hasBnf = idxList.includes('BANKNIFTY');
+            const hasSx = idxList.includes('SENSEX');
+            const bnfUncapped = Number(meta.banknifty_daily_loss_limit ?? 0) === 0;
+            const capTxt = (prof === 'NIFTY_04011_ST' && hasNf && hasBnf && hasSx && bnfUncapped)
+              ? `NF+SX ${lotN}L ₹${nfCapK}k Cap + BNF ${lotN}L Uncapped`
+              : (prof === 'NIFTY_04011_ST' && hasNf && hasBnf && bnfUncapped)
+                ? `NF ${lotN}L ₹${nfCapK}k Cap + BNF ${lotN}L Uncapped`
+                : (prof === 'NIFTY_04011_ST' && idxList.length === 1 && hasBnf && bnfUncapped)
+                  ? `BANKNIFTY ${lotN}L Uncapped`
+                  : (prof === 'NIFTY_04011_ST' && idxList.length === 1 && hasSx)
+                    ? `SENSEX ${lotN}L ₹${sxCapK}k Cap`
+                    : `${idxList.join('+')} ${lotN} Lots • ₹${Math.round(Number(meta.daily_loss_limit ?? 10000) / 1000)}k Cap`;
             subEl.textContent = `${cov} • ${capTxt}${beTxt} • ${srcLbl}`;
           }
         }
@@ -2162,7 +2174,7 @@
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
-            indices: btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY'] : [btIndex],
+            indices: btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [btIndex],
             lookback_days: Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365),
             data_source: (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),

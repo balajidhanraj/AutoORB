@@ -1,6 +1,6 @@
 {
   "strategy_profile": "NIFTY_04011_ST",
-  "strategy_label": "Option 1: NF 2L (\u20b910k Cap) + BNF 2L (Uncapped) | ST(10,4) + 12:00 BE (\u20b95k\u2192\u20b9300)",
+  "strategy_label": "Option 1: NF 2L (\u20b910k Cap) + BNF 2L (Uncapped) + SENSEX 2L (\u20b910k Cap) | ST(10,4) + 12:00 BE (\u20b95k\u2192\u20b9300)",
   "entry_start_time": "09:20",
   "entry_cutoff_time": "14:00",
   "orb_start_time": "09:15",
@@ -11,12 +11,14 @@
   "lookback_days": 365,
   "indices": [
     "NIFTY",
-    "BANKNIFTY"
+    "BANKNIFTY",
+    "SENSEX"
   ],
   "lots": 2,
   "daily_loss_limit": 10000.0,
   "nifty_daily_loss_limit": 10000.0,
   "banknifty_daily_loss_limit": 0.0,
+  "sensex_daily_loss_limit": 10000.0,
   "capital": 100000.0,
   "nifty_04011_pct": 0.4011,
   "nifty_04011_be_after_time": "12:00",
@@ -27,24 +29,27 @@
     "source": "SHOONYA_YAHOO_1Y",
     "bars_by_index": {
       "NIFTY": 19816,
-      "BANKNIFTY": 19816
+      "BANKNIFTY": 19816,
+      "SENSEX": 13666
     },
     "vix_bars": 19814,
     "coverage_start": "2025-11-06",
     "coverage_end": "2026-12-04",
-    "fetched_at": "2026-12-04T18:43:09.817520+05:30"
+    "sensex_coverage_start": "2026-03-10",
+    "sensex_coverage_end": "2026-12-04",
+    "fetched_at": "2026-12-04T20:02:01.751005+05:30"
   },
   "summary": {
-    "trades": 303,
-    "wins": 178,
-    "losses": 125,
-    "win_rate": 58.75,
-    "gross": 787385.74,
-    "charges": 38230.61,
-    "net": 749155.13,
-    "pf": 2.05,
-    "max_dd": 80135.46,
-    "avg_pnl": 2472.46
+    "trades": 418,
+    "wins": 242,
+    "losses": 176,
+    "win_rate": 57.89,
+    "gross": 1062566.61,
+    "charges": 47968.62,
+    "net": 1014597.99,
+    "pf": 2.07,
+    "max_dd": 103928.23,
+    "avg_pnl": 2427.27
   },
   "by_index": {
     "NIFTY": {
@@ -74,6 +79,21 @@
       "pf": 1.88,
       "max_dd": 58978.41,
       "avg_pnl": 2234.57
+    },
+    "SENSEX": {
+      "lots": 2,
+      "daily_loss_limit": 10000.0,
+      "coverage_start": "2026-03-10",
+      "trades": 115,
+      "wins": 64,
+      "losses": 51,
+      "win_rate": 55.65,
+      "gross": 275180.87,
+      "charges": 9738.01,
+      "net": 265442.86,
+      "pf": 2.11,
+      "max_dd": 34153.94,
+      "avg_pnl": 2308.2
     }
   }
 }

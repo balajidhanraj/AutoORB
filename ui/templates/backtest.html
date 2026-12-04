@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=15"></script>
+  <script src="/static/api_client.js?v=16"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -131,6 +131,7 @@
           <button data-idx="ALL" type="button" class="bt-idx px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps font-bold cursor-pointer">ALL</button>
           <button data-idx="NIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">NIFTY</button>
           <button data-idx="BANKNIFTY" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">BANKNIFTY</button>
+          <button data-idx="SENSEX" type="button" class="bt-idx px-3 py-1 rounded text-on-surface-variant font-label-caps cursor-pointer">SENSEX</button>
         </div>
       </div>
     </section>
@@ -233,7 +234,7 @@
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
           const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
           const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
-          const indices = btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY'] : [btIndex];
+          const indices = btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [btIndex];
           const res = await A.api.runBacktest({
             strategy_profile: strat,
             lookback_days: lookback,

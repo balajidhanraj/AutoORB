@@ -3299,11 +3299,18 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
 
 
 def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
-    """Verify Option 1 1Y NF (Rs10k cap) + BNF (Uncapped) primary dataset across API and UIs."""
+    """Verify Option 1 1Y NF+SX (Rs10k cap) + BNF (Uncapped) primary dataset, SENSEX specs, and UIs."""
     from fastapi.testclient import TestClient
+    from broker.instrument_mapper import get_target_expiry
+    from config.settings import BACKTEST_INDEX_SPECS, INDEX_SPECS
     from database.connection import get_db
     from main import TradingSystemOrchestrator
     from ui.dashboard import create_app
+
+    assert "SENSEX" not in INDEX_SPECS
+    assert BACKTEST_INDEX_SPECS["SENSEX"].lot_size == 20
+    assert BACKTEST_INDEX_SPECS["SENSEX"].opt_exchange == "BFO"
+    assert get_target_expiry("SENSEX", ref_date=date(2026, 12, 4)) == date(2026, 12, 10)
 
     root = Path(__file__).resolve().parent.parent
     trades = json.loads((root / "data" / "backtest" / "all_trades_180d.json").read_text(encoding="utf-8"))
@@ -3313,21 +3320,25 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     assert meta["start_date"] == "2025-12-04"
     assert meta["end_date"] == "2026-12-04"
     assert meta["lookback_days"] == 365
-    assert meta["indices"] == ["NIFTY", "BANKNIFTY"]
+    assert meta["indices"] == ["NIFTY", "BANKNIFTY", "SENSEX"]
     assert float(meta["nifty_daily_loss_limit"]) == 10000.0
     assert float(meta["banknifty_daily_loss_limit"]) == 0.0
+    assert float(meta["sensex_daily_loss_limit"]) == 10000.0
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
     assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 303
+    assert len(trades) == 418
     nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
     bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
+    sx_tr = [t for t in trades if t.get("idx") == "SENSEX"]
     assert len(nf_tr) == 140 and round(sum(float(t["net"]) for t in nf_tr), 2) == 384920.22
     assert len(bnf_tr) == 163 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 364234.91
+    assert len(sx_tr) == 115 and round(sum(float(t["net"]) for t in sx_tr), 2) == 265442.86
     assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in bnf_tr)
+    assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in sx_tr)
     assert trades[-1]["date"] == "2026-12-04"
 
     # API serves primary dataset with strategy capital (100k) even when paper account balance differs
@@ -3344,14 +3355,15 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 303
+        assert body["count"] == 418
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 749155.13
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.05
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 1014597.99
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.07
         by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
         assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 140
         assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 163
+        assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 115
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
@@ -3365,12 +3377,15 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert "function renderDayWiseTable(" in js_txt
         assert "buildDayWiseSummary," in js_txt
         assert "renderDayWiseTable," in js_txt
+        assert "sx_trades" in js_txt
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=15" in html
+        assert "api_client.js?v=16" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
-    assert "NIFTY + BNF OPTION 1" in desk_html and "desk-bt-idx" in desk_html
+    assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
+    assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
+    assert 'data-mbt-i="SENSEX"' in mob_html and 'data-mbt-i="SENSEX"' in www_html
     assert "desk-bt-daywise-root" in desk_html and "renderDayWiseTable" in desk_html
     assert "bt-daywise-root" in bt_html and "renderDayWiseTable" in bt_html
     assert "m-bt-daywise-root" in mob_html and "renderDayWiseTable" in mob_html
