@@ -1297,7 +1297,7 @@ class TradingSystemOrchestrator:
                 "nifty_04011_pct": float(getattr(s, "nifty_04011_pct", 0.4011)),
                 "nifty_04011_max_trades_per_day": int(getattr(s, "nifty_04011_max_trades_per_day", 1)),
                 "nifty_04011_be_after_time": getattr(s, "nifty_04011_be_after_time", dt_time(12, 0)).strftime("%H:%M"),
-                "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 8000.0)),
+                "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(getattr(s, "nifty_04011_be_lock_mtm", 300.0)),
                 "gann_box_mode": str(getattr(s, "gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 "gann_confirm_candles": int(getattr(s, "gann_confirm_candles", 1)),
@@ -2460,6 +2460,14 @@ class TradingSystemOrchestrator:
             orl_txt = f"{dist_to_orl:+.2f}" if dist_to_orl is not None else "--"
             radar_summary = f"Inside range: {orh_txt} pts to ORH (CE) | {orl_txt} pts above ORL (PE)."
 
+        be_scale = max(1, int(lots)) / 2.0
+        be_base_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 5000.0) or 0.0)
+        be_base_lock = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
+        be_after_t = getattr(self.settings, "nifty_04011_be_after_time", dt_time(12, 0, 0))
+        be_after_str = (
+            be_after_t.strftime("%H:%M") if isinstance(be_after_t, dt_time) else str(be_after_t or "12:00")[:5]
+        )
+
         return {
             "strategy_mode": strategy_mode,
             "system_ready": system_ready,
@@ -2504,6 +2512,9 @@ class TradingSystemOrchestrator:
             "lots": lots,
             "dynamic_lots": dynamic_lots,
             "is_custom_lots": is_custom,
+            "be_after_time": be_after_str,
+            "effective_be_trigger_mtm": round(be_base_trig * be_scale, 2),
+            "effective_be_lock_mtm": round(be_base_lock * be_scale, 2),
             "avail_fund": round(avail_fund, 2),
             "alloc_pct": alloc_pct,
             "alloc_fund": alloc_fund,

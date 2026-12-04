@@ -2777,10 +2777,10 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert pos.entry_avg_price == 151.0
     assert pos.sl_trigger_price == round(151.0 - round(10000.0 / 130, 1), 1)
 
-    # Pure ST ride: +59 pt gain must NOT trigger partial exit
+    # Pure ST ride: +59 pt gain during morning must NOT trigger partial or early BE exit
     opt_key = f"{pos.contract.exchange}|{pos.contract.token}"
     client.update_ltp(opt_key, 210.0)
-    rm.on_option_tick("NIFTY", 210.0)
+    rm.on_option_tick("NIFTY", 210.0, tick_time=_ist_dt(2026, 11, 16, 10, 0))
     assert pos.remaining_qty == 130
     assert pos.state == PositionState.OPEN_FULL
 
@@ -3001,7 +3001,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     default_cfg = AppSettings()
     assert default_cfg.max_weekly_losses == 0
     assert default_cfg.nifty_04011_be_after_time == time(12, 0, 0)
-    assert default_cfg.nifty_04011_be_trigger_mtm == 8000.0
+    assert default_cfg.nifty_04011_be_trigger_mtm == 5000.0
     assert default_cfg.nifty_04011_be_lock_mtm == 300.0
 
     # 2. Verify weekly loss circuit breaker is disabled when max_weekly_losses=0
@@ -3012,7 +3012,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         max_weekly_losses=0,
         paper_slippage_pts=0.0,
         nifty_04011_be_after_time=time(12, 0, 0),
-        nifty_04011_be_trigger_mtm=8000.0,
+        nifty_04011_be_trigger_mtm=5000.0,
         nifty_04011_be_lock_mtm=300.0,
     )
     paper_client = ShoonyaClient(paper_settings)
@@ -3129,10 +3129,10 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     assert pos.entry_avg_price == 151.0
 
     tok_key = f"{pos.contract.exchange}|{pos.contract.token}"
-    # 11:30 peak -> +8970 MTM (>= +8k trigger, still morning so no BE lock yet)
-    be_client.update_ltp(tok_key, 220.0)
-    be_rm.on_option_tick("NIFTY", 220.0, tick_time=_ist_dt(2026, 12, 3, 11, 30, 0))
-    assert round(pos.highest_mtm, 2) == 8970.0
+    # 11:30 peak -> +5720 MTM (>= +5k 2-lot trigger, still morning so no BE lock yet)
+    be_client.update_ltp(tok_key, 195.0)
+    be_rm.on_option_tick("NIFTY", 195.0, tick_time=_ist_dt(2026, 12, 3, 11, 30, 0))
+    assert round(pos.highest_mtm, 2) == 5720.0
     assert pos.be_profit_locked is False
     assert pos.state == PositionState.OPEN_FULL
 
@@ -3143,8 +3143,8 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     assert pos.state == PositionState.OPEN_FULL
 
     # 12:05 afternoon -> moves exchange SL-LMT to 153.3 (151.0 + 300/130)
-    be_client.update_ltp(tok_key, 190.0)
-    be_rm.on_option_tick("NIFTY", 190.0, tick_time=_ist_dt(2026, 12, 3, 12, 5, 0))
+    be_client.update_ltp(tok_key, 185.0)
+    be_rm.on_option_tick("NIFTY", 185.0, tick_time=_ist_dt(2026, 12, 3, 12, 5, 0))
     assert pos.be_profit_locked is True
     assert pos.state == PositionState.OPEN_FULL_BREAKEVEN
     assert pos.sl_trigger_price == 153.3
@@ -3156,7 +3156,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     assert len(be_rm.completed_trades) == 1
     assert be_rm.completed_trades[0].exit_reason == "BE_PROFIT_LOCK"
 
-    # Instant exit path: peak >= 8k in morning, then first tick at 12:00 is already <= 153.3
+    # Instant exit path: peak >= 5k in morning, then first tick at 12:00 is already <= 153.3
     be_rm.reset_trades_counter()
     be_rm.sl_hit_today_by_index.clear()
     be_rm.daily_realized_pnl = 0.0
@@ -3167,14 +3167,66 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     be_rm.check_pending_entries()
     assert pos2.state == PositionState.OPEN_FULL
     tok_key2 = f"{pos2.contract.exchange}|{pos2.contract.token}"
-    be_client.update_ltp(tok_key2, 220.0)
-    be_rm.on_option_tick("NIFTY", 220.0, tick_time=_ist_dt(2026, 12, 3, 11, 40, 0))
-    assert pos2.highest_mtm >= 8000.0
+    be_client.update_ltp(tok_key2, 195.0)
+    be_rm.on_option_tick("NIFTY", 195.0, tick_time=_ist_dt(2026, 12, 3, 11, 40, 0))
+    assert pos2.highest_mtm >= 5000.0
     be_client.update_ltp(tok_key2, 152.0)
     be_rm.on_option_tick("NIFTY", 152.0, tick_time=_ist_dt(2026, 12, 3, 12, 0, 0))
     assert "NIFTY" not in be_rm.positions
     assert len(be_rm.completed_trades) == 2
     assert be_rm.completed_trades[1].exit_reason == "BE_PROFIT_LOCK"
+
+    # 1-lot dynamic scaling: 5000 (2L) -> 2500 (1L) and 300 (2L) -> 150 (1L)
+    be_rm.reset_trades_counter()
+    be_rm.sl_hit_today_by_index.clear()
+    be_rm.daily_realized_pnl = 0.0
+    be_rm.daily_halt = False
+    be_rm.daily_halt_reason = ""
+    pos3 = be_rm.execute_entry(sig_be, option_ltp=151.0, lots=1)
+    assert pos3 is not None
+    be_rm.check_pending_entries()
+    assert pos3.initial_qty == 65
+    tok_key3 = f"{pos3.contract.exchange}|{pos3.contract.token}"
+    be_client.update_ltp(tok_key3, 181.0)  # +1950 MTM (< 2500 -> should NOT trigger at 12:05)
+    be_rm.on_option_tick("NIFTY", 181.0, tick_time=_ist_dt(2026, 12, 3, 11, 30, 0))
+    be_client.update_ltp(tok_key3, 160.0)
+    be_rm.on_option_tick("NIFTY", 160.0, tick_time=_ist_dt(2026, 12, 3, 12, 5, 0))
+    assert pos3.be_profit_locked is False
+    be_client.update_ltp(tok_key3, 192.0)  # +2665 MTM (>= 2500 1-lot threshold)
+    be_rm.on_option_tick("NIFTY", 192.0, tick_time=_ist_dt(2026, 12, 3, 12, 10, 0))
+    assert pos3.be_profit_locked is True
+    assert pos3.sl_trigger_price == 153.3  # round(151.0 + 150.0 / 65, 1)
+    be_client.update_ltp(tok_key3, 153.0)
+    be_rm.on_option_tick("NIFTY", 153.0, tick_time=_ist_dt(2026, 12, 3, 12, 15, 0))
+    assert len(be_rm.completed_trades) == 3
+    assert be_rm.completed_trades[2].exit_reason == "BE_PROFIT_LOCK"
+
+    # Radar dynamic lot-scaled BE trigger/lock across POST /api/settings/lots (2L -> 5000, 1L -> 2500)
+    from fastapi.testclient import TestClient
+    from database.connection import get_db
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    orch = TradingSystemOrchestrator(settings=_make_settings(
+        tmp_path / "radar_test",
+        strategy_profile="NIFTY_04011_ST",
+        nifty_04011_be_trigger_mtm=5000.0,
+        nifty_04011_be_lock_mtm=300.0,
+    ))
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as api_c:
+        r_2l = api_c.post("/api/settings/lots", json={"index_name": "NIFTY", "lots": 2})
+        assert r_2l.status_code == 200
+        rad2 = r_2l.json()["snapshot"]["indices"]["NIFTY"]["radar"]
+        assert rad2["effective_be_trigger_mtm"] == 5000.0
+        assert rad2["effective_be_lock_mtm"] == 300.0
+
+        r_1l = api_c.post("/api/settings/lots", json={"index_name": "NIFTY", "lots": 1})
+        assert r_1l.status_code == 200
+        rad1 = r_1l.json()["snapshot"]["indices"]["NIFTY"]["radar"]
+        assert rad1["effective_be_trigger_mtm"] == 2500.0
+        assert rad1["effective_be_lock_mtm"] == 150.0
 
     # 5. Global Halt Banner, Disabled Weekly Guard, and Option 1 BE fields across all UI templates
     root = Path(__file__).resolve().parent.parent
@@ -3194,7 +3246,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
 
 
 def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
-    """Verify Option 1 1Y (2025-12-03 -> 2026-12-03) is served as primary backtest across API and UIs."""
+    """Verify Option 1 1Y (2025-12-04 -> 2026-12-04) is served as primary backtest across API and UIs."""
     from fastapi.testclient import TestClient
     from database.connection import get_db
     from main import TradingSystemOrchestrator
@@ -3205,18 +3257,18 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     meta = json.loads((root / "data" / "backtest" / "backtest_meta.json").read_text(encoding="utf-8"))
 
     assert meta["strategy_profile"] == "NIFTY_04011_ST"
-    assert meta["start_date"] == "2025-12-03"
-    assert meta["end_date"] == "2026-12-03"
+    assert meta["start_date"] == "2025-12-04"
+    assert meta["end_date"] == "2026-12-04"
     assert meta["lookback_days"] == 365
     assert meta["indices"] == ["NIFTY"]
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
-    assert float(meta["nifty_04011_be_trigger_mtm"]) == 8000.0
+    assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 139
-    assert all(t.get("idx") == "NIFTY" and "2025-12-03" <= t["date"] <= "2026-12-03" for t in trades)
+    assert len(trades) == 140
+    assert all(t.get("idx") == "NIFTY" and "2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in trades)
-    assert trades[-1]["date"] == "2026-12-03"
+    assert trades[-1]["date"] == "2026-12-04"
 
     # API serves primary dataset with strategy capital (100k) even when paper account balance differs
     settings = _make_settings(
@@ -3232,11 +3284,11 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 139
+        assert body["count"] == 140
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 408765.69
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.32
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 384920.22
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.3
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
@@ -3247,6 +3299,9 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert '<option value="365" selected>' in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY OPTION 1" in desk_html
+    assert "effective_be_trigger_mtm" in desk_html
+    assert "effective_be_trigger_mtm" in mob_html
+    assert "effective_be_trigger_mtm" in www_html
     assert 'id="ml-bt-pnl"' in mob_html and 'id="ml-bt-pf"' in mob_html
     assert "loadMobileLandingBacktestStrip" in mob_html
     assert 'id="ml-bt-pnl"' in www_html and 'id="ml-bt-pf"' in www_html

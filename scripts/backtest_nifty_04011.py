@@ -554,7 +554,7 @@ def run_portfolio_daily_cap_backtest(
     cutoff: time = time(14, 0, 0),
     min_vix: float = 12.0,
     be_after_time: Optional[time] = time(12, 0, 0),
-    be_trigger_mtm: float = 8000.0,
+    be_trigger_mtm: float = 5000.0,
     be_lock_mtm: float = 300.0,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""

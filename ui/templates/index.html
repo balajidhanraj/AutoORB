@@ -103,15 +103,15 @@
         <div class="w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 tabular-nums">
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">1Y BACKTEST NET</span>
-            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;4,08,766</span>
+            <span id="dl-bt-pnl" class="font-headline-md text-[19px] font-bold text-profit mt-0.5 block">+&#8377;3,84,920</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">WIN RATE</span>
-            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">54.0%</span>
+            <span id="dl-bt-wr" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">57.9%</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">PROFIT FACTOR</span>
-            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">2.32</span>
+            <span id="dl-bt-pf" class="font-headline-md text-[19px] font-bold text-on-surface mt-0.5 block">2.30</span>
           </div>
           <div class="p-3 rounded-xl bg-surface-container-low/90 glass-panel text-left">
             <span class="font-label-caps text-on-surface-variant block">BROKERAGE</span>
@@ -682,7 +682,7 @@
               <span class="font-headline-md text-headline-md text-primary">NIFTY OPTION 1 &bull; 1Y PRIMARY</span>
               <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">1Y BACKTEST</span>
             </div>
-            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-03 &rarr; 2026-12-03) &bull; NIFTY 2 Lots &bull; &#8377;10k Cap &bull; 12:00 BE (+&#8377;8k &rarr; +&#8377;300)</span>
+            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; NIFTY 2 Lots &bull; &#8377;10k Cap &bull; 12:00 BE (+&#8377;5k &rarr; +&#8377;300)</span>
           </div>
         </div>
 
@@ -1143,8 +1143,8 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">09:15 Band %</label><input id="cfg-04011-pct" type="number" step="0.0001" min="0.1" max="2.0" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">0.4011 Max/Day</label><input id="cfg-04011-max" type="number" min="1" max="5" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE After IST</label><input id="cfg-04011-be-after" type="time" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Peak Trig (₹)</label><input id="cfg-04011-be-trig" type="number" step="500" min="0" max="50000" placeholder="8000 (0=Off)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Lock MTM (₹)</label><input id="cfg-04011-be-lock" type="number" step="50" min="-5000" max="20000" placeholder="300" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Trig 2L (₹)</label><input id="cfg-04011-be-trig" type="number" step="500" min="0" max="50000" placeholder="5000 (1L=2500, 0=Off)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Lock 2L (₹)</label><input id="cfg-04011-be-lock" type="number" step="50" min="-5000" max="20000" placeholder="300 (1L=150)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -1747,6 +1747,7 @@
                   <span>${esc(stBadgeTxt)}</span>
                   <span>&bull;</span>
                   <span>Est. Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b></span>
+                  ${(is04011 && Number(r.effective_be_trigger_mtm) > 0) ? `<span>&bull;</span><span>BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b> (${lots}L)</span>` : ''}
                 </div>
               </div>
 
@@ -2116,7 +2117,7 @@
           if (subEl) {
             const cov = meta.start_date ? `${meta.start_date} → ${meta.end_date || 'Today'}` : 'Past 1Y';
             const beTxt = prof === 'NIFTY_04011_ST'
-              ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 8000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
+              ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 5000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
               : '';
             subEl.textContent = `${cov} • ${(meta.indices || ['NIFTY']).join('+')} ${meta.lots || 2} Lots • ₹${Math.round(Number(meta.daily_loss_limit ?? 10000) / 1000)}k Cap${beTxt} • ${srcLbl}`;
           }
@@ -2674,7 +2675,7 @@
         setV('cfg-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('cfg-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
         setV('cfg-04011-be-after', cfg.nifty_04011_be_after_time || '12:00');
-        setV('cfg-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 8000);
+        setV('cfg-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 5000);
         setV('cfg-04011-be-lock', cfg.nifty_04011_be_lock_mtm ?? 300);
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
@@ -2706,7 +2707,7 @@
             nifty_04011_pct: 0.4011,
             nifty_04011_max_trades_per_day: 1,
             nifty_04011_be_after_time: '12:00',
-            nifty_04011_be_trigger_mtm: 8000,
+            nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
           });
         } else if (preset === 'gann_5m') {

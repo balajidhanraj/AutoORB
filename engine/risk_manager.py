@@ -955,12 +955,12 @@ class RiskManager:
         tick_time: Optional[datetime],
         spec: IndexSpec,
     ) -> bool:
-        """Option 1 profit protection: after cutoff time (12:00 IST), if peak MTM >= +8k, lock SL at Cost +300."""
-        be_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 8000.0) or 0.0)
+        """Option 1 profit protection: after cutoff time (12:00 IST), if peak MTM >= +5k (2L) / +2.5k (1L), lock SL at Cost +300."""
+        be_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 5000.0) or 0.0)
         if be_trig <= 0 or pos.remaining_qty <= 0 or pos.entry_avg_price <= 0:
             return False
 
-        # Scale trigger & lock proportionally when trading 1 lot vs 2 lots (8k/300 -> 4k/150)
+        # Scale trigger & lock proportionally when trading N lots vs 2-lot baseline (5k/300 -> 2.5k/150 for 1 lot)
         ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
         scale = ref_lots / 2.0
         eff_trig = be_trig * scale

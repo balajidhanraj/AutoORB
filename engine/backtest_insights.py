@@ -328,7 +328,7 @@ def run_strategy_backtest(
     entry_cutoff_time: Any = time(14, 0, 0),
     nifty_04011_pct: float = 0.4011,
     nifty_04011_be_after_time: Any = time(12, 0, 0),
-    nifty_04011_be_trigger_mtm: float = 8000.0,
+    nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
