@@ -330,6 +330,7 @@ def run_strategy_backtest(
     nifty_04011_be_after_time: Any = time(12, 0, 0),
     nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
+    banknifty_uncapped: bool = True,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -346,7 +347,7 @@ def run_strategy_backtest(
         if not valid_indices:
             return []
 
-        eff_lots = max(1, int(lots or 2))
+        eff_lots = max(1, int(lots or 1))
         st_by_idx = {
             idx: _build_supertrend_series(
                 candles_by_index[idx],
@@ -358,20 +359,52 @@ def run_strategy_backtest(
         cutoff_t = _parse_hhmm(entry_cutoff_time, time(14, 0, 0))
         be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
-        raw_trades, _ = run_portfolio_daily_cap_backtest(
-            indices=valid_indices,
-            lots=eff_lots,
-            daily_loss_cap=float(daily_loss_limit or 0.0),
-            candles_by_idx=candles_by_index,
-            st10_4_by_idx=st_by_idx,
-            vix_map=vix_map or {},
-            pct_mult=pct_mult,
-            cutoff=cutoff_t,
-            min_vix=float(min_india_vix),
-            be_after_time=be_after_t,
-            be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
-            be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
-        )
+        if banknifty_uncapped and "NIFTY" in valid_indices and "BANKNIFTY" in valid_indices:
+            nf_trades, _ = run_portfolio_daily_cap_backtest(
+                indices=["NIFTY"],
+                lots=eff_lots,
+                daily_loss_cap=float(daily_loss_limit or 0.0),
+                candles_by_idx=candles_by_index,
+                st10_4_by_idx=st_by_idx,
+                vix_map=vix_map or {},
+                pct_mult=pct_mult,
+                cutoff=cutoff_t,
+                min_vix=float(min_india_vix),
+                be_after_time=be_after_t,
+                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+            )
+            bnf_trades, _ = run_portfolio_daily_cap_backtest(
+                indices=["BANKNIFTY"],
+                lots=eff_lots,
+                daily_loss_cap=0.0,
+                candles_by_idx=candles_by_index,
+                st10_4_by_idx=st_by_idx,
+                vix_map=vix_map or {},
+                pct_mult=pct_mult,
+                cutoff=cutoff_t,
+                min_vix=float(min_india_vix),
+                be_after_time=be_after_t,
+                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+            )
+            raw_trades = sorted(nf_trades + bnf_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
+        else:
+            eff_cap = 0.0 if (banknifty_uncapped and valid_indices == ["BANKNIFTY"]) else float(daily_loss_limit or 0.0)
+            raw_trades, _ = run_portfolio_daily_cap_backtest(
+                indices=valid_indices,
+                lots=eff_lots,
+                daily_loss_cap=eff_cap,
+                candles_by_idx=candles_by_index,
+                st10_4_by_idx=st_by_idx,
+                vix_map=vix_map or {},
+                pct_mult=pct_mult,
+                cutoff=cutoff_t,
+                min_vix=float(min_india_vix),
+                be_after_time=be_after_t,
+                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+            )
         out: List[Dict[str, Any]] = []
         for row in raw_trades:
             d_val = date.fromisoformat(row["date"])

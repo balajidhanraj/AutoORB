@@ -119,6 +119,7 @@ class RiskManager:
         self.trades_taken_by_index: Dict[str, int] = {}
         self.sl_hit_today_by_index: Dict[str, bool] = {}
         self.realized_pnl_today: float = 0.0
+        self.realized_pnl_by_index: Dict[str, float] = {}
         self.halted: bool = False
         self.halt_reason: Optional[str] = None
         self.custom_lots: Dict[str, int] = {}
@@ -237,6 +238,7 @@ class RiskManager:
                 self.trades_taken_by_index.clear()
                 self.sl_hit_today_by_index.clear()
                 self.realized_pnl_today = 0.0
+                self.realized_pnl_by_index.clear()
                 self.weekly_losses[cal_week] = 0
                 msg = "All system halts cleared: Daily orders (0), Weekly loss guard (0), and Daily MTM loss (₹0) reset."
             elif norm in {"daily_orders", "orders", "trades"}:
@@ -253,6 +255,7 @@ class RiskManager:
                 msg = f"Weekly loss circuit breaker reset to 0 for {cal_week[0]}-W{cal_week[1]:02d} and halt cleared."
             elif norm in {"daily_mtm", "mtm"}:
                 self.realized_pnl_today = 0.0
+                self.realized_pnl_by_index.clear()
                 self.halted = False
                 self.halt_reason = None
                 msg = "Daily MTM realized loss baseline reset to ₹0 and MTM halt cleared."
@@ -290,10 +293,7 @@ class RiskManager:
         option_ltp: float = 0.0,
         trade_time: Optional[datetime] = None,
     ) -> int:
-        """Position sizing based on institutional day rule:
-        - Tuesday (expiry alpha booster): 4 lots for both NIFTY and BANKNIFTY
-        - Mon / Wed / Thu / Fri: 2 lots (BNF - 2 lots, NF - 2 lots)
-        """
+        """Default lots = spec.default_lots (1 lot); Tuesday boost (4 lots) only when enabled outside NIFTY_04011_ST."""
         spec = INDEX_SPECS.get(index_name)
         if not spec:
             return 1
@@ -754,11 +754,16 @@ class RiskManager:
     def _place_initial_sl_locked(self, pos: ActivePosition) -> None:
         spec = INDEX_SPECS[pos.index_name]
         if getattr(pos, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST":
-            max_loss_cap = max(1000.0, float(self.get_dynamic_max_daily_loss()))
-            qty_div = max(1, int(pos.initial_qty))
-            sl_pts = round(max(spec.sl_pts, max_loss_cap / qty_div), 1)
-            trig_px = round(max(0.5, pos.entry_avg_price - sl_pts), 1)
-            limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
+            if pos.index_name == "BANKNIFTY" and self.custom_max_daily_loss is None:
+                # BANKNIFTY runs uncapped under 0.4011% + ST(10,4): deep catastrophic exchange floor only
+                trig_px = round(max(0.5, pos.entry_avg_price * 0.10), 1)
+                limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
+            else:
+                max_loss_cap = max(1000.0, float(self.get_dynamic_max_daily_loss()))
+                qty_div = max(1, int(pos.initial_qty))
+                sl_pts = round(max(spec.sl_pts, max_loss_cap / qty_div), 1)
+                trig_px = round(max(0.5, pos.entry_avg_price - sl_pts), 1)
+                limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
         else:
             if getattr(pos, "opt_sl_cap_pts", None) is not None and float(pos.opt_sl_cap_pts) > 0:
                 sl_pts = float(pos.opt_sl_cap_pts)
@@ -1174,6 +1179,9 @@ class RiskManager:
         charges_est = self._estimate_charges(pos.entry_avg_price, exit_price, pos.initial_qty)
         net_pnl = round(gross_pnl - charges_est, 2)
         self.realized_pnl_today = round(self.realized_pnl_today + gross_pnl, 2)
+        self.realized_pnl_by_index[pos.index_name] = round(
+            self.realized_pnl_by_index.get(pos.index_name, 0.0) + gross_pnl, 2
+        )
 
         now_ist = datetime.now(IST)
         weighted_exit = round(
@@ -1234,22 +1242,61 @@ class RiskManager:
         return round(stt + exch_txn + sebi_stamp + gst, 2)
 
     def check_mtm_kill_switch(self) -> bool:
-        """Monitor live MTM every 1s; liquidate and halt if MTM <= -dynamic_max_daily_loss."""
+        """Monitor live MTM every 1s; liquidate and halt if MTM <= -dynamic_max_daily_loss.
+
+        Under NIFTY_04011_ST without a custom global daily loss override, the ₹5k/lot kill-switch
+        applies strictly to NIFTY while BANKNIFTY runs uncapped via ST(10,4) + Afternoon BE.
+        """
         with self._lock:
             if self.halted:
                 return True
             max_limit = self.get_dynamic_max_daily_loss()
-            mtm = self.total_mtm()
-            if mtm > -abs(max_limit):
-                return False
+            is_04011 = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
+            if is_04011 and self.custom_max_daily_loss is None:
+                nf_positions = [p for p in self.positions.values() if p.index_name == "NIFTY"]
+                bnf_positions = [p for p in self.positions.values() if p.index_name == "BANKNIFTY"]
+                if "NIFTY" in self.realized_pnl_by_index or nf_positions:
+                    nf_real = float(self.realized_pnl_by_index.get("NIFTY", 0.0))
+                elif not self.realized_pnl_by_index and not bnf_positions:
+                    nf_real = float(self.realized_pnl_today)
+                else:
+                    nf_real = 0.0
+                mtm = round(
+                    nf_real + sum(float(p.realized_pnl) + float(p.unrealized_pnl) for p in nf_positions),
+                    2,
+                )
+                if mtm > -abs(max_limit):
+                    return False
 
-            reason = f"DAILY_LOSS_LIMIT_BREACHED (MTM ₹{mtm:.2f} <= -₹{max_limit:.2f})"
-            logger.critical("KILL SWITCH TRIGGERED: %s", reason)
-            self._liquidate_all_locked(exit_reason="KILL_SWITCH_MTM")
-            self.halted = True
-            self.halt_reason = reason
-            if self.notifier:
-                self.notifier.send_async(f"🚨 CRITICAL KILL SWITCH: {reason}")
+                reason = f"NIFTY DAILY_LOSS_LIMIT_BREACHED (MTM ₹{mtm:.2f} <= -₹{max_limit:.2f})"
+                if bnf_positions:
+                    logger.critical("NIFTY KILL SWITCH TRIGGERED (BANKNIFTY uncapped kept active): %s", reason)
+                    for p in nf_positions:
+                        self._exit_position_locked(p, "KILL_SWITCH_MTM")
+                    self.sl_hit_today_by_index["NIFTY"] = True
+                    if self.notifier:
+                        self.notifier.send_async(f"🚨 NIFTY KILL SWITCH: {reason}")
+                    self._notify_state_changed()
+                    return True
+
+                logger.critical("KILL SWITCH TRIGGERED: %s", reason)
+                self._liquidate_all_locked(exit_reason="KILL_SWITCH_MTM")
+                self.halted = True
+                self.halt_reason = reason
+                if self.notifier:
+                    self.notifier.send_async(f"🚨 CRITICAL KILL SWITCH: {reason}")
+            else:
+                mtm = self.total_mtm()
+                if mtm > -abs(max_limit):
+                    return False
+
+                reason = f"DAILY_LOSS_LIMIT_BREACHED (MTM ₹{mtm:.2f} <= -₹{max_limit:.2f})"
+                logger.critical("KILL SWITCH TRIGGERED: %s", reason)
+                self._liquidate_all_locked(exit_reason="KILL_SWITCH_MTM")
+                self.halted = True
+                self.halt_reason = reason
+                if self.notifier:
+                    self.notifier.send_async(f"🚨 CRITICAL KILL SWITCH: {reason}")
         self._notify_state_changed()
         return True
 
@@ -1578,6 +1625,7 @@ class RiskManager:
             self.trades_taken_by_index.clear()
             self.sl_hit_today_by_index.clear()
             self.realized_pnl_today = 0.0
+            self.realized_pnl_by_index.clear()
             self.halted = False
             self.halt_reason = None
 

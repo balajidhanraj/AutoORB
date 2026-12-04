@@ -1039,7 +1039,7 @@ def test_master_alpha_strategy_pillars(tmp_path: Path) -> None:
     tue_lots = rm.calculate_dynamic_lots("NIFTY", 200.0, tuesday_signal.candle_time)
     assert tue_lots == 4
     mon_lots = rm.calculate_dynamic_lots("NIFTY", 200.0, mon_dt)
-    assert mon_lots == 2
+    assert mon_lots == 1
 
     pos = rm.execute_entry(tuesday_signal, option_ltp=200.0)
     assert pos is not None
@@ -2670,13 +2670,13 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
 
     mon_dt = _ist_dt(2026, 11, 16, 9, 30)
     tue_dt = _ist_dt(2026, 11, 17, 9, 30)
-    assert rm.calculate_dynamic_lots("NIFTY", trade_time=mon_dt) == 2
-    assert rm.calculate_dynamic_lots("NIFTY", trade_time=tue_dt) == 2  # No Tuesday 4-lot boost
-    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
-    rm.custom_lots["NIFTY"] = 1
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=mon_dt) == 1
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=tue_dt) == 1  # No Tuesday 4-lot boost
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
-    rm.custom_lots.clear()
+    rm.custom_lots["NIFTY"] = 2
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
+    rm.custom_lots.clear()
+    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is True
     assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is False
 
@@ -2773,15 +2773,15 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     pos = rm.execute_entry(sig, option_ltp=150.0)
     assert pos is not None
     assert pos.contract.strike == 24100
-    assert pos.initial_qty == 130
+    assert pos.initial_qty == 65
     assert pos.entry_avg_price == 151.0
-    assert pos.sl_trigger_price == round(151.0 - round(10000.0 / 130, 1), 1)
+    assert pos.sl_trigger_price == round(151.0 - round(5000.0 / 65, 1), 1)
 
     # Pure ST ride: +59 pt gain during morning must NOT trigger partial or early BE exit
     opt_key = f"{pos.contract.exchange}|{pos.contract.token}"
     client.update_ltp(opt_key, 210.0)
     rm.on_option_tick("NIFTY", 210.0, tick_time=_ist_dt(2026, 11, 16, 10, 0))
-    assert pos.remaining_qty == 130
+    assert pos.remaining_qty == 65
     assert pos.state == PositionState.OPEN_FULL
 
     # Forming-bar ST cross must NOT exit; closed-bar ST cross MUST exit with SUPERTREND_TRAIL
@@ -2799,9 +2799,9 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert rm.completed_trades[-1].exit_reason == "SUPERTREND_TRAIL"
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is False  # Max 1/day
 
-    # MTM kill switch halts at -₹10,000 cap
+    # MTM kill switch halts at -₹5,000 cap for default 1-lot NIFTY_04011_ST
     rm_halt = RiskManager(prod_settings, ShoonyaClient(prod_settings), mapper)
-    rm_halt.realized_pnl_today = -10000.0
+    rm_halt.realized_pnl_today = -5000.0
     assert rm_halt.check_mtm_kill_switch() is True
     assert rm_halt.halted is True
     assert "DAILY_LOSS_LIMIT_BREACHED" in (rm_halt.halt_reason or "")
@@ -3228,6 +3228,59 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         assert rad1["effective_be_trigger_mtm"] == 2500.0
         assert rad1["effective_be_lock_mtm"] == 150.0
 
+    # BANKNIFTY under NIFTY_04011_ST runs Uncapped (catastrophic safety SL floor, no -5k/-10k MTM kill switch)
+    bnf_settings = _make_settings(
+        tmp_path / "bnf_uncapped",
+        mode="PAPER",
+        strategy_profile="NIFTY_04011_ST",
+        enable_banknifty_trading=True,
+        max_weekly_losses=0,
+        paper_slippage_pts=0.0,
+        nifty_04011_be_after_time=time(12, 0, 0),
+        nifty_04011_be_trigger_mtm=5000.0,
+        nifty_04011_be_lock_mtm=300.0,
+    )
+    bnf_client = ShoonyaClient(bnf_settings)
+    bnf_mapper = InstrumentMapper(bnf_client)
+    bnf_contract = InstrumentContract(
+        index_name="BANKNIFTY",
+        tradingsymbol="BANKNIFTY29DEC26C63000",
+        token="SIM_BNF63000CE",
+        exchange="NFO",
+        lot_size=30,
+        strike=63000,
+        option_type="CE",
+        expiry=date(2026, 12, 29),
+    )
+    bnf_mapper.select_option_contract = MagicMock(return_value=bnf_contract)
+    bnf_rm = RiskManager(bnf_settings, bnf_client, bnf_mapper)
+    sig_bnf = ORBSignal(
+        index_name="BANKNIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 12, 4, 9, 30, 0),
+        spot_close=63150.0,
+        orh=63100.0,
+        orl=62600.0,
+        vwap=63050.0,
+        rsi=65.0,
+        india_vix=15.5,
+        strategy_mode="NIFTY_04011_ST",
+        spot_sl_price=None,
+        opt_sl_cap_pts=None,
+        pure_supertrend_trail=True,
+        st_dir_at_entry=1,
+    )
+    pos_bnf = bnf_rm.execute_entry(sig_bnf, option_ltp=600.0)
+    assert pos_bnf is not None
+    assert pos_bnf.initial_qty == 30  # default 1 lot for BANKNIFTY
+    assert pos_bnf.sl_trigger_price == 60.0  # deep catastrophic floor (10% of 600), uncapped
+    bnf_key = f"{pos_bnf.contract.exchange}|{pos_bnf.contract.token}"
+    bnf_client.update_ltp(bnf_key, 100.0)
+    bnf_rm.on_option_tick("BANKNIFTY", 100.0, tick_time=_ist_dt(2026, 12, 4, 10, 0, 0))
+    assert pos_bnf.unrealized_pnl == -15000.0
+    assert bnf_rm.check_mtm_kill_switch() is False  # BANKNIFTY does NOT trigger NIFTY daily loss cap
+    assert "BANKNIFTY" in bnf_rm.positions
+
     # 5. Global Halt Banner, Disabled Weekly Guard, and Option 1 BE fields across all UI templates
     root = Path(__file__).resolve().parent.parent
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
@@ -3246,7 +3299,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
 
 
 def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
-    """Verify Option 1 1Y (2025-12-04 -> 2026-12-04) is served as primary backtest across API and UIs."""
+    """Verify Option 1 1Y NF (Rs10k cap) + BNF (Uncapped) primary dataset across API and UIs."""
     from fastapi.testclient import TestClient
     from database.connection import get_db
     from main import TradingSystemOrchestrator
@@ -3260,14 +3313,21 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     assert meta["start_date"] == "2025-12-04"
     assert meta["end_date"] == "2026-12-04"
     assert meta["lookback_days"] == 365
-    assert meta["indices"] == ["NIFTY"]
+    assert meta["indices"] == ["NIFTY", "BANKNIFTY"]
+    assert float(meta["nifty_daily_loss_limit"]) == 10000.0
+    assert float(meta["banknifty_daily_loss_limit"]) == 0.0
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
     assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 140
-    assert all(t.get("idx") == "NIFTY" and "2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
-    assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in trades)
+    assert len(trades) == 303
+    nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
+    bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
+    assert len(nf_tr) == 140 and round(sum(float(t["net"]) for t in nf_tr), 2) == 384920.22
+    assert len(bnf_tr) == 163 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 364234.91
+    assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
+    assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
+    assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in bnf_tr)
     assert trades[-1]["date"] == "2026-12-04"
 
     # API serves primary dataset with strategy capital (100k) even when paper account balance differs
@@ -3284,11 +3344,14 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 140
+        assert body["count"] == 303
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 384920.22
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.3
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 749155.13
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.05
+        by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
+        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 140
+        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 163
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
@@ -3298,7 +3361,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
-    assert "NIFTY OPTION 1" in desk_html
+    assert "NIFTY + BNF OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert "effective_be_trigger_mtm" in desk_html
     assert "effective_be_trigger_mtm" in mob_html
     assert "effective_be_trigger_mtm" in www_html

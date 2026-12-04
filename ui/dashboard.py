@@ -493,15 +493,19 @@ def create_app(orchestrator: Any) -> FastAPI:
             orb_min_val = int(pick("orb_window_minutes", 5 if strat_prof_val == "NIFTY_04011_ST" else 15))
             squareoff_val = pick("auto_squareoff_time", "15:15")
             max_tr_val = int(pick("max_trades_per_day", 4))
-            daily_risk_val = float(
-                req.daily_loss_limit
-                if req.daily_loss_limit is not None
-                else getattr(orchestrator.settings, "max_daily_loss", 10000.0)
-            )
             eff_lots = req.lots
             if eff_lots is None and hasattr(orchestrator, "risk_manager"):
                 rm = orchestrator.risk_manager
                 eff_lots = rm.custom_lots.get("NIFTY") or rm.calculate_dynamic_lots("NIFTY")
+            daily_risk_val = float(
+                req.daily_loss_limit
+                if req.daily_loss_limit is not None
+                else (
+                    float(max(1, eff_lots or 1) * 5000.0)
+                    if strat_prof_val == "NIFTY_04011_ST"
+                    else getattr(orchestrator.settings, "max_daily_loss", 10000.0)
+                )
+            )
             eff_cap = float(
                 req.capital
                 if req.capital is not None
@@ -517,6 +521,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 end_date=end_d,
                 lots=eff_lots,
                 daily_loss_limit=daily_risk_val,
+                banknifty_uncapped=(req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST"),
                 supertrend_period=int(pick("supertrend_period", 10)),
                 supertrend_multiplier=float(pick("supertrend_multiplier", default_mult)),
                 min_india_vix=float(pick("min_india_vix", 12.0)),
@@ -567,6 +572,8 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "indices": list(active_indices),
                 "lots": eff_lots,
                 "daily_loss_limit": daily_risk_val,
+                "nifty_daily_loss_limit": daily_risk_val,
+                "banknifty_daily_loss_limit": 0.0 if (req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST") else daily_risk_val,
                 "capital": eff_cap,
                 "lookback_days": int(req.lookback_days or 365),
                 "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),

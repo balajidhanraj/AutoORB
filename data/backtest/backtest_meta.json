@@ -1,6 +1,6 @@
 {
   "strategy_profile": "NIFTY_04011_ST",
-  "strategy_label": "Option 1: 09:15 \u00b10.4011% + ST(10,4) + 12:00 BE Lock",
+  "strategy_label": "Option 1: NF 2L (\u20b910k Cap) + BNF 2L (Uncapped) | ST(10,4) + 12:00 BE (\u20b95k\u2192\u20b9300)",
   "entry_start_time": "09:20",
   "entry_cutoff_time": "14:00",
   "orb_start_time": "09:15",
@@ -10,10 +10,13 @@
   "end_date": "2026-12-04",
   "lookback_days": 365,
   "indices": [
-    "NIFTY"
+    "NIFTY",
+    "BANKNIFTY"
   ],
   "lots": 2,
   "daily_loss_limit": 10000.0,
+  "nifty_daily_loss_limit": 10000.0,
+  "banknifty_daily_loss_limit": 0.0,
   "capital": 100000.0,
   "nifty_04011_pct": 0.4011,
   "nifty_04011_be_after_time": "12:00",
@@ -29,18 +32,48 @@
     "vix_bars": 19814,
     "coverage_start": "2025-11-06",
     "coverage_end": "2026-12-04",
-    "fetched_at": "2026-12-04T18:19:44.467984+05:30"
+    "fetched_at": "2026-12-04T18:43:09.817520+05:30"
   },
   "summary": {
-    "trades": 140,
-    "wins": 81,
-    "losses": 59,
-    "win_rate": 57.86,
-    "gross": 397792.54,
-    "charges": 12872.32,
-    "net": 384920.22,
-    "pf": 2.3,
-    "max_dd": 34374.11,
-    "avg_pnl": 2749.43
+    "trades": 303,
+    "wins": 178,
+    "losses": 125,
+    "win_rate": 58.75,
+    "gross": 787385.74,
+    "charges": 38230.61,
+    "net": 749155.13,
+    "pf": 2.05,
+    "max_dd": 80135.46,
+    "avg_pnl": 2472.46
+  },
+  "by_index": {
+    "NIFTY": {
+      "lots": 2,
+      "daily_loss_limit": 10000.0,
+      "trades": 140,
+      "wins": 81,
+      "losses": 59,
+      "win_rate": 57.86,
+      "gross": 397792.54,
+      "charges": 12872.32,
+      "net": 384920.22,
+      "pf": 2.3,
+      "max_dd": 34374.11,
+      "avg_pnl": 2749.43
+    },
+    "BANKNIFTY": {
+      "lots": 2,
+      "daily_loss_limit": 0.0,
+      "trades": 163,
+      "wins": 97,
+      "losses": 66,
+      "win_rate": 59.51,
+      "gross": 389593.2,
+      "charges": 25358.29,
+      "net": 364234.91,
+      "pf": 1.88,
+      "max_dd": 58978.41,
+      "avg_pnl": 2234.57
+    }
   }
 }

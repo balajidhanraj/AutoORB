@@ -69,7 +69,7 @@
 
       <!-- Compact 3-Capability Strip -->
       <div class="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 font-label-caps text-on-surface-variant">
-        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Option 1 &bull; ST(10,4) + BE</span>
+        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>NF+BNF Option 1 &bull; 12:00 BE</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>AES-256 Vault</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>Kill-Switch</span>
       </div>
@@ -78,11 +78,11 @@
       <div class="w-full grid grid-cols-3 gap-2 rounded-2xl bg-surface-container-low/90 glass-panel p-2.5 tabular-nums">
         <div class="flex flex-col items-center py-0.5">
           <span class="font-label-caps text-on-surface-variant">1Y NET P&amp;L</span>
-          <span id="ml-bt-pnl" class="font-data-mono-lg text-profit font-bold mt-0.5">+&#8377;3.85L</span>
+          <span id="ml-bt-pnl" class="font-data-mono-lg text-profit font-bold mt-0.5">+&#8377;7.49L</span>
         </div>
         <div class="flex flex-col items-center py-0.5 border-x border-outline-variant/25">
           <span class="font-label-caps text-on-surface-variant">PROFIT FACTOR</span>
-          <span id="ml-bt-pf" class="font-data-mono-lg text-on-surface font-bold mt-0.5">2.30</span>
+          <span id="ml-bt-pf" class="font-data-mono-lg text-on-surface font-bold mt-0.5">2.05</span>
         </div>
         <div class="flex flex-col items-center py-0.5">
           <span class="font-label-caps text-on-surface-variant">BROKER FEE</span>
@@ -1289,7 +1289,7 @@
                   <span class="font-headline-md text-[15px] font-bold text-on-surface">${esc(idx)} ${is04011 ? `0.4011% + ${stLbl}` : isGann ? '1st 5m Gann + ATM' : isHybrid ? `15m HTF + ${stLbl}` : `ORB + ${stLbl}`}</span>
                   <span class="db-strat__chip ${isLiveMode ? 'db-strat__chip--live' : 'db-strat__chip--paper'}">${isLiveMode ? 'LIVE AUTO' : 'PAPER'}</span>
                 </div>
-                <span class="font-data-mono-sm text-on-surface-variant block truncate mt-0.5">Spot <b class="${isBear ? 'text-loss' : 'text-profit'}">${A.fmtNum(ltp, 2)}</b> &bull; ${r.total_qty || (lots * lotSize)} qty &bull; Margin ${A.fmtINR(r.est_margin || 0, 0)}${(is04011 && Number(r.effective_be_trigger_mtm) > 0) ? ` &bull; BE &ge;${esc(r.be_after_time || '12:00')} <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)}&rarr;+${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : ''}</span>
+                <span class="font-data-mono-sm text-on-surface-variant block truncate mt-0.5">Spot <b class="${isBear ? 'text-loss' : 'text-profit'}">${A.fmtNum(ltp, 2)}</b> &bull; ${r.total_qty || (lots * lotSize)} qty &bull; Margin ${A.fmtINR(r.est_margin || 0, 0)}${(is04011 && idx === 'BANKNIFTY') ? ' &bull; <b class="text-profit">Uncapped</b>' : ''}${(is04011 && Number(r.effective_be_trigger_mtm) > 0) ? ` &bull; BE &ge;${esc(r.be_after_time || '12:00')} <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)}&rarr;+${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : ''}</span>
               </div>
               <div class="text-right shrink-0">
                 <div class="font-data-mono-lg font-bold ${stratPnl >= 0 ? 'text-profit' : 'text-loss'} tabular-nums">${A.fmtSignedINR(stratPnl)}</div>
@@ -1786,8 +1786,14 @@
         if (badge && mBtMeta) {
           const profLbl = (mBtMeta.strategy_profile === 'NIFTY_04011_ST') ? 'Option 1' : (mBtMeta.strategy_profile === 'GANN_BOX_5M') ? '1st 5m Gann' : 'Dual Engine';
           const srcLbl = mBtMeta.data_source || 'AUTO';
+          const idxArr = mBtMeta.indices || [];
+          const capNote = (mBtMeta.strategy_profile === 'NIFTY_04011_ST' && idxArr.includes('NIFTY') && idxArr.includes('BANKNIFTY'))
+            ? ' • NF ₹10k Cap + BNF Uncapped'
+            : (mBtMeta.strategy_profile === 'NIFTY_04011_ST' && mBtIdx === 'BANKNIFTY')
+              ? ' • BNF Uncapped'
+              : '';
           const cov = mBtMeta.start_date ? ` • ${mBtMeta.start_date}→${mBtMeta.end_date || 'Today'}` : '';
-          badge.textContent = `${profLbl} • ${srcLbl}${cov} • ${trades.length} trades`;
+          badge.textContent = `${profLbl}${capNote} • ${srcLbl}${cov} • ${trades.length} trades`;
         }
         const pnls = trades.map(t => Number(t.net ?? t.net_pnl ?? t.pnl ?? 0));
         const total = pnls.reduce((a, b) => a + b, 0);
@@ -1885,6 +1891,7 @@
           const strat = (document.getElementById('m-bt-strategy') && document.getElementById('m-bt-strategy').value) || 'NIFTY_04011_ST';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
+            indices: mBtIdx === 'ALL' ? ['NIFTY', 'BANKNIFTY'] : [mBtIdx],
             lookback_days: Number((document.getElementById('m-bt-lookback') && document.getElementById('m-bt-lookback').value) || 365),
             data_source: (document.getElementById('m-bt-source') && document.getElementById('m-bt-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),

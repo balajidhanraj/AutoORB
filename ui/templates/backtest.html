@@ -230,7 +230,7 @@
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
           const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
           const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
-          const indices = btIndex === 'ALL' ? (strat === 'NIFTY_04011_ST' ? ['NIFTY'] : ['NIFTY', 'BANKNIFTY']) : [btIndex];
+          const indices = btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY'] : [btIndex];
           const res = await A.api.runBacktest({
             strategy_profile: strat,
             lookback_days: lookback,
