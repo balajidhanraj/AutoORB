@@ -17,7 +17,15 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from broker.instrument_mapper import InstrumentContract, InstrumentMapper, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
-from config.settings import INDEX_SPECS, IST, AppSettings, IndexSpec
+from config.settings import (
+    DEFAULT_INDEX_WEEKDAYS,
+    INDEX_SPECS,
+    IST,
+    WEEKDAY_CODES,
+    AppSettings,
+    IndexSpec,
+    normalize_weekdays,
+)
 from engine.strategy_orb import ORBSignal
 from utils.logger import get_logger
 from utils.notifier import TelegramNotifier
@@ -183,9 +191,24 @@ class RiskManager:
         norm = product_type.strip().upper()
         self.custom_product_types[index_name] = "M" if norm in {"M", "NRML", "NORMAL"} else "I"
 
+    def get_index_max_daily_loss(
+        self, index_name: str, now_dt: Optional[datetime] = None
+    ) -> float:
+        """Return effective daily loss limit for an index (0.0 = uncapped under Option 1 BNF)."""
+        if self.custom_max_daily_loss is not None and self.custom_max_daily_loss > 0:
+            return float(self.custom_max_daily_loss)
+        now = now_dt or datetime.now(IST)
+        idx = str(index_name or "").strip().upper()
+        if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
+            if idx == "BANKNIFTY":
+                return 0.0
+            idx_lots = int(self.custom_lots.get(idx) or self.calculate_dynamic_lots(idx, trade_time=now))
+            return float(max(1, idx_lots) * 5000.0)
+        return self.get_dynamic_max_daily_loss(now)
+
     def get_dynamic_max_daily_loss(self, now_dt: Optional[datetime] = None) -> float:
         """Return user-configured Daily Max Loss Guardrail if set, else dynamic lot-based limit:
-        - NIFTY_04011_ST: Rs 5,000 per active NIFTY lot (1L = Rs 5,000, 2L = Rs 10,000)
+        - NIFTY_04011_ST: Rs 5,000 per active NIFTY/SENSEX lot (1L = Rs 5,000, 2L = Rs 10,000)
         - Other strategies: max(active_lots) * Rs 2,500 (floor base MAX_DAILY_LOSS)
         """
         if self.custom_max_daily_loss is not None and self.custom_max_daily_loss > 0:
@@ -199,7 +222,8 @@ class RiskManager:
             return limit
         nf_lots = self.custom_lots.get("NIFTY") or self.calculate_dynamic_lots("NIFTY", trade_time=now)
         bnf_lots = self.custom_lots.get("BANKNIFTY") or self.calculate_dynamic_lots("BANKNIFTY", trade_time=now)
-        active_lots = max(1, int(nf_lots), int(bnf_lots))
+        sx_lots = self.custom_lots.get("SENSEX") or self.calculate_dynamic_lots("SENSEX", trade_time=now)
+        active_lots = max(1, int(nf_lots), int(bnf_lots), int(sx_lots))
         base_limit = float(self.settings.max_daily_loss or 10000.0)
         limit = max(base_limit, float(active_lots * 2500.0))
         self.settings.max_daily_loss = limit
@@ -346,23 +370,103 @@ class RiskManager:
             return {
                 "NIFTY": bool(getattr(self.settings, "enable_nifty_trading", True)),
                 "BANKNIFTY": bool(getattr(self.settings, "enable_banknifty_trading", True)),
+                "SENSEX": bool(getattr(self.settings, "enable_sensex_trading", True)),
             }
 
     def set_enabled_indices(
         self,
         nifty: Optional[bool] = None,
         banknifty: Optional[bool] = None,
+        sensex: Optional[bool] = None,
     ) -> Tuple[bool, str]:
         with self._lock:
             if nifty is not None:
                 self.settings.enable_nifty_trading = bool(nifty)
             if banknifty is not None:
                 self.settings.enable_banknifty_trading = bool(banknifty)
+            if sensex is not None:
+                self.settings.enable_sensex_trading = bool(sensex)
             active = [k for k, v in self.get_enabled_indices().items() if v]
             label = " + ".join(active) if active else "NONE (Paused)"
             msg = f"Active strategy indices updated: {label}"
             logger.info(msg)
             return True, msg
+
+    def get_weekday_schedule(self, check_time: Optional[datetime] = None) -> Dict[str, Any]:
+        """Return enabled flag, current IST weekday code, and per-index scheduled weekdays."""
+        now_dt = check_time or datetime.now(IST)
+        wd_idx = now_dt.weekday()
+        today_code = WEEKDAY_CODES[wd_idx] if wd_idx < len(WEEKDAY_CODES) else now_dt.strftime("%a")
+        with self._lock:
+            enabled = bool(getattr(self.settings, "use_weekday_schedule", True))
+            raw_map = getattr(self.settings, "index_weekdays", None) or {}
+            index_weekdays: Dict[str, List[str]] = {}
+            for idx in ("NIFTY", "BANKNIFTY", "SENSEX"):
+                if idx in raw_map:
+                    index_weekdays[idx] = normalize_weekdays(raw_map[idx])
+                else:
+                    index_weekdays[idx] = list(DEFAULT_INDEX_WEEKDAYS[idx])
+            active_today = {
+                idx: (True if not enabled else (today_code in days))
+                for idx, days in index_weekdays.items()
+            }
+            return {
+                "enabled": enabled,
+                "today": today_code,
+                "index_weekdays": index_weekdays,
+                "active_today": active_today,
+            }
+
+    def set_weekday_schedule(
+        self,
+        enabled: Optional[bool] = None,
+        index_weekdays: Optional[Dict[str, Any]] = None,
+        notify: bool = True,
+    ) -> Tuple[bool, str]:
+        """Update per-index weekday trading schedule (e.g., Plan B with Wednesday OFF)."""
+        with self._lock:
+            if enabled is not None:
+                self.settings.use_weekday_schedule = bool(enabled)
+            cur_map = dict(getattr(self.settings, "index_weekdays", None) or {})
+            for idx in ("NIFTY", "BANKNIFTY", "SENSEX"):
+                if idx not in cur_map:
+                    cur_map[idx] = list(DEFAULT_INDEX_WEEKDAYS[idx])
+            if isinstance(index_weekdays, dict):
+                for raw_idx, raw_days in index_weekdays.items():
+                    idx = str(raw_idx or "").strip().upper()
+                    if idx in INDEX_SPECS:
+                        cur_map[idx] = normalize_weekdays(raw_days)
+            self.settings.index_weekdays = cur_map
+            sched = self.get_weekday_schedule()
+            summary = " | ".join(
+                f"{idx}: {','.join(sched['index_weekdays'][idx]) or 'OFF'}"
+                for idx in ("NIFTY", "BANKNIFTY", "SENSEX")
+            )
+            mode_lbl = "ON" if sched["enabled"] else "OFF (Trade All Weekdays)"
+            msg = f"Weekday schedule ({mode_lbl}): {summary}"
+            logger.info(msg)
+        if notify:
+            self._notify_state_changed()
+        return True, msg
+
+    def is_index_scheduled_today(
+        self, index_name: str, check_time: Optional[datetime] = None
+    ) -> bool:
+        """Return True if index_name is scheduled to trade on check_time's weekday."""
+        if not bool(getattr(self.settings, "use_weekday_schedule", True)):
+            return True
+        now_dt = check_time or datetime.now(IST)
+        wd_idx = now_dt.weekday()
+        if wd_idx >= len(WEEKDAY_CODES):
+            return False
+        today_code = WEEKDAY_CODES[wd_idx]
+        raw_map = getattr(self.settings, "index_weekdays", None) or {}
+        idx = str(index_name or "").strip().upper()
+        if idx in raw_map:
+            allowed = normalize_weekdays(raw_map[idx])
+        else:
+            allowed = list(DEFAULT_INDEX_WEEKDAYS.get(idx, WEEKDAY_CODES))
+        return today_code in allowed
 
     def can_take_new_trade(self, index_name: str, check_time: Optional[datetime] = None) -> bool:
         with self._lock:
@@ -371,6 +475,10 @@ class RiskManager:
             if index_name == "NIFTY" and not getattr(self.settings, "enable_nifty_trading", True):
                 return False
             if index_name == "BANKNIFTY" and not getattr(self.settings, "enable_banknifty_trading", True):
+                return False
+            if index_name == "SENSEX" and not getattr(self.settings, "enable_sensex_trading", True):
+                return False
+            if not self.is_index_scheduled_today(index_name, check_time=check_time):
                 return False
             is_04011_profile = (
                 getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
@@ -387,6 +495,8 @@ class RiskManager:
             if not is_nifty_hybrid and not is_gann_profile and not is_04011_profile and self.sl_hit_today_by_index.get(index_name, False):
                 return False
             if is_04011_profile:
+                if self.sl_hit_today_by_index.get(index_name, False):
+                    return False
                 max_04011 = int(getattr(self.settings, "nifty_04011_max_trades_per_day", 1) or 1)
                 if self.trades_taken_by_index.get(index_name, 0) >= max_04011:
                     return False
@@ -588,6 +698,8 @@ class RiskManager:
                     )
                     for item in values:
                         if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == signal.signal_type:
+                            if self.mapper._is_excluded_contract_item(signal.index_name, item):
+                                continue
                             raw_stk = item.get("strike") or item.get("strprc")
                             item_tsym = str(item.get("tsym") or "").strip()
                             if raw_stk is not None and str(raw_stk).strip() != "":
@@ -759,7 +871,7 @@ class RiskManager:
                 trig_px = round(max(0.5, pos.entry_avg_price * 0.10), 1)
                 limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
             else:
-                max_loss_cap = max(1000.0, float(self.get_dynamic_max_daily_loss()))
+                max_loss_cap = max(1000.0, float(self.get_index_max_daily_loss(pos.index_name)))
                 qty_div = max(1, int(pos.initial_qty))
                 sl_pts = round(max(spec.sl_pts, max_loss_cap / qty_div), 1)
                 trig_px = round(max(0.5, pos.entry_avg_price - sl_pts), 1)
@@ -1244,48 +1356,65 @@ class RiskManager:
     def check_mtm_kill_switch(self) -> bool:
         """Monitor live MTM every 1s; liquidate and halt if MTM <= -dynamic_max_daily_loss.
 
-        Under NIFTY_04011_ST without a custom global daily loss override, the ₹5k/lot kill-switch
-        applies strictly to NIFTY while BANKNIFTY runs uncapped via ST(10,4) + Afternoon BE.
+        Under NIFTY_04011_ST without a custom global daily loss override, NIFTY and SENSEX each
+        enforce independent ₹5k/lot kill-switches while BANKNIFTY runs uncapped via ST(10,4) + Afternoon BE.
         """
         with self._lock:
             if self.halted:
                 return True
-            max_limit = self.get_dynamic_max_daily_loss()
             is_04011 = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
             if is_04011 and self.custom_max_daily_loss is None:
-                nf_positions = [p for p in self.positions.values() if p.index_name == "NIFTY"]
-                bnf_positions = [p for p in self.positions.values() if p.index_name == "BANKNIFTY"]
-                if "NIFTY" in self.realized_pnl_by_index or nf_positions:
-                    nf_real = float(self.realized_pnl_by_index.get("NIFTY", 0.0))
-                elif not self.realized_pnl_by_index and not bnf_positions:
-                    nf_real = float(self.realized_pnl_today)
-                else:
-                    nf_real = 0.0
-                mtm = round(
-                    nf_real + sum(float(p.realized_pnl) + float(p.unrealized_pnl) for p in nf_positions),
-                    2,
-                )
-                if mtm > -abs(max_limit):
+                any_triggered = False
+                for capped_idx in ("NIFTY", "SENSEX"):
+                    if self.sl_hit_today_by_index.get(capped_idx, False):
+                        continue
+                    idx_limit = self.get_index_max_daily_loss(capped_idx)
+                    if idx_limit <= 0:
+                        continue
+                    idx_positions = [p for p in self.positions.values() if p.index_name == capped_idx]
+                    if capped_idx in self.realized_pnl_by_index or idx_positions:
+                        idx_real = float(self.realized_pnl_by_index.get(capped_idx, 0.0))
+                    elif capped_idx == "NIFTY" and not self.realized_pnl_by_index and not self.positions:
+                        idx_real = float(self.realized_pnl_today)
+                    else:
+                        idx_real = 0.0
+                    idx_mtm = round(
+                        idx_real + sum(float(p.realized_pnl) + float(p.unrealized_pnl) for p in idx_positions),
+                        2,
+                    )
+                    if idx_mtm > -abs(idx_limit):
+                        continue
+
+                    reason = f"{capped_idx} DAILY_LOSS_LIMIT_BREACHED (MTM ₹{idx_mtm:.2f} <= -₹{idx_limit:.2f})"
+                    other_positions = [p for p in self.positions.values() if p.index_name != capped_idx]
+                    other_enabled = any(k != capped_idx and v for k, v in self.get_enabled_indices().items())
+                    if other_positions or (idx_positions and other_enabled):
+                        logger.critical(
+                            "%s KILL SWITCH TRIGGERED (other indices kept active): %s",
+                            capped_idx,
+                            reason,
+                        )
+                        for p in idx_positions:
+                            self._exit_position_locked(p, "KILL_SWITCH_MTM")
+                        self.sl_hit_today_by_index[capped_idx] = True
+                        if self.notifier:
+                            self.notifier.send_async(f"🚨 {capped_idx} KILL SWITCH: {reason}")
+                        any_triggered = True
+                    else:
+                        logger.critical("KILL SWITCH TRIGGERED: %s", reason)
+                        self._liquidate_all_locked(exit_reason="KILL_SWITCH_MTM")
+                        self.halted = True
+                        self.halt_reason = reason
+                        if self.notifier:
+                            self.notifier.send_async(f"🚨 CRITICAL KILL SWITCH: {reason}")
+                        any_triggered = True
+                        break
+                if not any_triggered:
                     return False
-
-                reason = f"NIFTY DAILY_LOSS_LIMIT_BREACHED (MTM ₹{mtm:.2f} <= -₹{max_limit:.2f})"
-                if bnf_positions:
-                    logger.critical("NIFTY KILL SWITCH TRIGGERED (BANKNIFTY uncapped kept active): %s", reason)
-                    for p in nf_positions:
-                        self._exit_position_locked(p, "KILL_SWITCH_MTM")
-                    self.sl_hit_today_by_index["NIFTY"] = True
-                    if self.notifier:
-                        self.notifier.send_async(f"🚨 NIFTY KILL SWITCH: {reason}")
-                    self._notify_state_changed()
-                    return True
-
-                logger.critical("KILL SWITCH TRIGGERED: %s", reason)
-                self._liquidate_all_locked(exit_reason="KILL_SWITCH_MTM")
-                self.halted = True
-                self.halt_reason = reason
-                if self.notifier:
-                    self.notifier.send_async(f"🚨 CRITICAL KILL SWITCH: {reason}")
+                self._notify_state_changed()
+                return True
             else:
+                max_limit = self.get_dynamic_max_daily_loss()
                 mtm = self.total_mtm()
                 if mtm > -abs(max_limit):
                     return False

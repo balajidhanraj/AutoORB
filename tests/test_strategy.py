@@ -55,6 +55,8 @@ def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
         "sebi_algo_id": "ALGO_TEST_2026",
         "enable_nifty_trading": True,
         "enable_banknifty_trading": True,
+        "enable_sensex_trading": True,
+        "use_weekday_schedule": False,
         "entry_start_time": time(10, 0, 0),
         "entry_cutoff_time": time(13, 15, 0),
         "supertrend_multiplier": 3.0,
@@ -536,7 +538,9 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
     assert prod_settings.capital == 100000.0
     assert prod_settings.strategy_profile == "NIFTY_04011_ST"
     assert prod_settings.enable_nifty_trading is True
-    assert prod_settings.enable_banknifty_trading is False
+    assert prod_settings.enable_banknifty_trading is True
+    assert prod_settings.enable_sensex_trading is True
+    assert prod_settings.use_weekday_schedule is True
     assert prod_settings.use_supertrend_filter is True
     assert prod_settings.supertrend_period == 10
     assert prod_settings.supertrend_multiplier == 4.0
@@ -559,6 +563,7 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
     # Switch profile to legacy Dual-ORB + both indices enabled for multi-index assertions below
     prod_settings.strategy_profile = "DUAL_ORB_HYBRID"
     prod_settings.enable_banknifty_trading = True
+    prod_settings.use_weekday_schedule = False
     prod_settings.supertrend_multiplier = 3.0
     prod_settings.tuesday_expiry_boost = True
     prod_settings.entry_start_time = time(10, 0, 0)
@@ -920,11 +925,13 @@ def test_indices_specs_only_nifty_and_banknifty(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path, mode="PAPER")
     orch = TradingSystemOrchestrator(settings=settings)
 
-    # 1. Verify CRUDEOILM is removed, only NIFTY and BANKNIFTY remain
+    # 1. Verify CRUDEOILM is removed and NIFTY, BANKNIFTY, SENSEX are live
     assert "CRUDEOILM" not in INDEX_SPECS
-    assert set(INDEX_SPECS.keys()) == {"NIFTY", "BANKNIFTY"}
+    assert set(INDEX_SPECS.keys()) == {"NIFTY", "BANKNIFTY", "SENSEX"}
     assert INDEX_SPECS["NIFTY"].lot_size == 65
     assert INDEX_SPECS["BANKNIFTY"].lot_size == 30
+    assert INDEX_SPECS["SENSEX"].lot_size == 20
+    assert INDEX_SPECS["SENSEX"].opt_exchange == "BFO"
 
     # 2. Verify Option Contract Selection for NIFTY
     contract = orch.mapper.select_option_contract(
@@ -1384,7 +1391,11 @@ def test_runtime_state_persistence_across_restart(tmp_path: Path) -> None:
     assert orch2.custom_lots["NIFTY"] == 4
     assert orch2.custom_product_types["BANKNIFTY"] == "I"
     assert orch2.risk_manager.custom_max_daily_loss == 7500.0
-    assert orch2.risk_manager.get_enabled_indices() == {"NIFTY": True, "BANKNIFTY": False}
+    assert orch2.risk_manager.get_enabled_indices() == {
+        "NIFTY": True,
+        "BANKNIFTY": False,
+        "SENSEX": True,
+    }
     assert orch2.settings.orb_window_minutes == 15
     assert orch2.settings.entry_cutoff_time == time(14, 30, 0)
 
@@ -2651,7 +2662,9 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     )
     assert prod_settings.strategy_profile == "NIFTY_04011_ST"
     assert prod_settings.enable_nifty_trading is True
-    assert prod_settings.enable_banknifty_trading is False
+    assert prod_settings.enable_banknifty_trading is True
+    assert prod_settings.enable_sensex_trading is True
+    assert prod_settings.use_weekday_schedule is True
     assert prod_settings.capital == 100000.0
     assert prod_settings.max_daily_loss == 10000.0
     assert prod_settings.supertrend_period == 10
@@ -2889,7 +2902,7 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
     app = create_app(orch)
     app.dependency_overrides[get_db] = lambda: None
     with TestClient(app) as api_c:
-        # 1. Run NIFTY_04011_ST directly on Finvasia stream
+        # 1. Run NIFTY_04011_ST directly on Finvasia stream (weekday filter disabled for 3-day synthetic fixture)
         r1 = api_c.post(
             "/api/backtest/run",
             json={
@@ -2898,6 +2911,7 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
                 "start_date": "2026-11-16",
                 "end_date": "2026-11-18",
                 "indices": ["NIFTY"],
+                "use_weekday_schedule": False,
                 "use_live_gates": True,
                 "save": False,
             },
@@ -2936,11 +2950,30 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
                 "start_date": "2026-11-16",
                 "end_date": "2026-11-18",
                 "indices": ["NIFTY"],
+                "use_weekday_schedule": False,
                 "use_live_gates": True,
                 "save": False,
             },
         )
         assert r2.status_code == 200 and fetch_calls["26000"] == 1
+
+        # 2b. Enabling Plan B weekday schedule skips Wednesday (2 trades: Mon & Tue)
+        r_wd = api_c.post(
+            "/api/backtest/run",
+            json={
+                "strategy_profile": "NIFTY_04011_ST",
+                "data_source": "FINVASIA",
+                "start_date": "2026-11-16",
+                "end_date": "2026-11-18",
+                "indices": ["NIFTY"],
+                "use_weekday_schedule": True,
+                "use_live_gates": True,
+                "save": False,
+            },
+        )
+        assert r_wd.status_code == 200
+        assert r_wd.json()["count"] == 2
+        assert [d["name"] for d in r_wd.json()["insights"]["by_day_of_week"]] == ["Monday", "Tuesday"]
 
         # 3. force_refresh=True bypasses in-memory cache cleanly
         r3 = api_c.post(
@@ -2952,6 +2985,7 @@ def test_on_the_fly_finvasia_backtest_and_insights(tmp_path: Path) -> None:
                 "start_date": "2026-11-16",
                 "end_date": "2026-11-18",
                 "indices": ["NIFTY"],
+                "use_weekday_schedule": False,
                 "use_live_gates": True,
                 "save": False,
             },
@@ -3299,7 +3333,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
 
 
 def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
-    """Verify Option 1 1Y NF+SX (Rs10k cap) + BNF (Uncapped) primary dataset, SENSEX specs, and UIs."""
+    """Verify Option 1 Plan B 1Y 1-lot primary dataset (Wed OFF), live SENSEX specs, and UIs."""
     from fastapi.testclient import TestClient
     from broker.instrument_mapper import get_target_expiry
     from config.settings import BACKTEST_INDEX_SPECS, INDEX_SPECS
@@ -3307,7 +3341,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     from main import TradingSystemOrchestrator
     from ui.dashboard import create_app
 
-    assert "SENSEX" not in INDEX_SPECS
+    assert set(INDEX_SPECS.keys()) == {"NIFTY", "BANKNIFTY", "SENSEX"}
     assert BACKTEST_INDEX_SPECS["SENSEX"].lot_size == 20
     assert BACKTEST_INDEX_SPECS["SENSEX"].opt_exchange == "BFO"
     assert get_target_expiry("SENSEX", ref_date=date(2026, 12, 4)) == date(2026, 12, 10)
@@ -3320,21 +3354,30 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     assert meta["start_date"] == "2025-12-04"
     assert meta["end_date"] == "2026-12-04"
     assert meta["lookback_days"] == 365
+    assert int(meta["lots"]) == 1
     assert meta["indices"] == ["NIFTY", "BANKNIFTY", "SENSEX"]
-    assert float(meta["nifty_daily_loss_limit"]) == 10000.0
+    assert float(meta["nifty_daily_loss_limit"]) == 5000.0
     assert float(meta["banknifty_daily_loss_limit"]) == 0.0
-    assert float(meta["sensex_daily_loss_limit"]) == 10000.0
+    assert float(meta["sensex_daily_loss_limit"]) == 5000.0
+    assert meta["use_weekday_schedule"] is True
+    assert meta["index_weekdays"] == {
+        "NIFTY": ["Mon", "Tue", "Fri"],
+        "BANKNIFTY": ["Tue", "Fri"],
+        "SENSEX": ["Tue", "Thu", "Fri"],
+    }
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
     assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 418
+    assert len(trades) == 199
+    assert all(date.fromisoformat(t["date"]).weekday() != 2 for t in trades)  # Wednesday OFF
+    assert all(int(t["lots"]) == 1 for t in trades)
     nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
     bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
     sx_tr = [t for t in trades if t.get("idx") == "SENSEX"]
-    assert len(nf_tr) == 140 and round(sum(float(t["net"]) for t in nf_tr), 2) == 384920.22
-    assert len(bnf_tr) == 163 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 364234.91
-    assert len(sx_tr) == 115 and round(sum(float(t["net"]) for t in sx_tr), 2) == 265442.86
+    assert len(nf_tr) == 77 and round(sum(float(t["net"]) for t in nf_tr), 2) == 154649.03
+    assert len(bnf_tr) == 57 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 118843.98
+    assert len(sx_tr) == 65 and round(sum(float(t["net"]) for t in sx_tr), 2) == 96836.07
     assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in bnf_tr)
@@ -3355,15 +3398,15 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 418
+        assert body["count"] == 199
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 1014597.99
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.07
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 370329.08
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.92
         by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
-        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 140
-        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 163
-        assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 115
+        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 77
+        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 57
+        assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 65
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
@@ -3375,18 +3418,30 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     for js_txt in (api_js, mob_api_js):
         assert "function buildDayWiseSummary(" in js_txt
         assert "function renderDayWiseTable(" in js_txt
+        assert "function scaleTradesByIndexLots(" in js_txt
+        assert "function computeRequiredCapital(" in js_txt
+        assert "function renderLotCapitalPanel(" in js_txt
+        assert "setWeekdaySchedule:" in js_txt
         assert "buildDayWiseSummary," in js_txt
         assert "renderDayWiseTable," in js_txt
+        assert "renderLotCapitalPanel," in js_txt
         assert "sx_trades" in js_txt
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=16" in html
+        assert "api_client.js?v=17" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
     assert 'data-mbt-i="SENSEX"' in mob_html and 'data-mbt-i="SENSEX"' in www_html
     assert "desk-bt-daywise-root" in desk_html and "renderDayWiseTable" in desk_html
+    assert "desk-bt-lot-capital-root" in desk_html and "renderLotCapitalPanel" in desk_html
+    assert "bt-lot-capital-root" in bt_html and "renderLotCapitalPanel" in bt_html
+    assert "m-bt-lot-capital-root" in mob_html and "renderLotCapitalPanel" in mob_html
+    assert "m-bt-lot-capital-root" in www_html and "renderLotCapitalPanel" in www_html
+    assert "desk-weekday-sched-bar" in desk_html and "tt-chk-sensex" in desk_html
+    assert "mc-weekday-sched-box" in mob_html and "mc-chk-sensex" in mob_html
+    assert "mc-weekday-sched-box" in www_html and "mc-chk-sensex" in www_html
     assert "bt-daywise-root" in bt_html and "renderDayWiseTable" in bt_html
     assert "m-bt-daywise-root" in mob_html and "renderDayWiseTable" in mob_html
     assert "m-bt-daywise-root" in www_html and "renderDayWiseTable" in www_html
@@ -3398,6 +3453,176 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     assert 'id="ml-bt-pnl"' in www_html and 'id="ml-bt-pf"' in www_html
     assert "loadMobileLandingBacktestStrip" in www_html
     assert "rawBt.length > 0 && maxBtDate" in bt_html
+
+
+def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch) -> None:
+    """Verify BFO BSXOPT zip parsing, Plan B weekday gating, API persistence, and SENSEX independent SL cap."""
+    import io
+    import zipfile
+    from fastapi.testclient import TestClient
+    import broker.instrument_mapper as im_mod
+    from config.settings import INDEX_SPECS
+    from database.connection import get_db
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    # 1. Master zip loader parses NFO + BFO (BSXOPT -> SENSEX), ignores SX50OPT, and uses BFO LotSize
+    nfo_csv = "\n".join([
+        "Exchange,Token,LotSize,Symbol,TradingSymbol,Expiry,Instrument,OptionType,StrikePrice,TickSize",
+        "NFO,1001,65,NIFTY,NIFTY10DEC26C24500,10-DEC-2026,OPTIDX,CE,24500,0.05",
+        "NFO,1002,30,BANKNIFTY,BANKNIFTY29DEC26C52500,29-DEC-2026,OPTIDX,CE,52500,0.05",
+    ])
+    bfo_csv = "\n".join([
+        "Exchange,Token,LotSize,Symbol,TradingSymbol,Expiry,Instrument,OptionType,StrikePrice,TickSize",
+        "BFO,2001,20,BSXOPT,SENSEX26D1080500CE,10-DEC-2026,OPTIDX,CE,80500,0.05",
+        "BFO,2002,15,SX50OPT,SENSEX5026D1025500CE,10-DEC-2026,OPTIDX,CE,25500,0.05",
+    ])
+
+    def _zip_bytes(csv_txt: str) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("symbols.txt", csv_txt)
+        return buf.getvalue()
+
+    class _FakeResp:
+        def __init__(self, content: bytes) -> None:
+            self.content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+    def _fake_get(url: str, timeout: int = 20):
+        return _FakeResp(_zip_bytes(bfo_csv if "BFO_symbols" in url else nfo_csv))
+
+    monkeypatch.setattr(im_mod.requests, "get", _fake_get)
+    s_zip = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok.json"),
+        data_dir=str(tmp_path / "d1"),
+        log_dir=str(tmp_path / "l1"),
+    )
+    mapper = InstrumentMapper(ShoonyaClient(s_zip), settings=s_zip)
+    count = mapper.refresh_instrument_cache(ref_date=date(2026, 12, 4), use_master_zip=True)
+    assert count == 3
+    sx_c = mapper.resolve_contract_by_strike("SENSEX", 80500, "CE", ref_date=date(2026, 12, 4))
+    assert sx_c.tradingsymbol == "SENSEX26D1080500CE"
+    assert sx_c.exchange == "BFO"
+    assert sx_c.lot_size == 20
+    assert sx_c.token == "2001"
+    assert all("SENSEX50" not in c.tradingsymbol for c in mapper._contracts.values())
+
+    # 2. Plan B weekday schedule gating & API endpoints (Mon/Tue/Wed/Thu/Fri)
+    s_live = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok2.json"),
+        data_dir=str(tmp_path / "d2"),
+        log_dir=str(tmp_path / "l2"),
+    )
+    orch = TradingSystemOrchestrator(settings=s_live)
+    rm = orch.risk_manager
+
+    # Fixed IST weekdays (Nov 30..Dec 4, 2026: Mon..Fri)
+    mon = _ist_dt(2026, 11, 30, 10, 0)
+    tue = _ist_dt(2026, 12, 1, 10, 0)
+    wed = _ist_dt(2026, 12, 2, 10, 0)
+    thu = _ist_dt(2026, 12, 3, 10, 0)
+    fri = _ist_dt(2026, 12, 4, 10, 0)
+
+    assert rm.can_take_new_trade("NIFTY", check_time=mon) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon) is False
+    assert rm.can_take_new_trade("SENSEX", check_time=mon) is False
+
+    assert rm.can_take_new_trade("NIFTY", check_time=tue) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=tue) is True
+    assert rm.can_take_new_trade("SENSEX", check_time=tue) is True
+
+    # Wednesday OFF across all three indices
+    assert rm.can_take_new_trade("NIFTY", check_time=wed) is False
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=wed) is False
+    assert rm.can_take_new_trade("SENSEX", check_time=wed) is False
+
+    assert rm.can_take_new_trade("NIFTY", check_time=thu) is False
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=thu) is False
+    assert rm.can_take_new_trade("SENSEX", check_time=thu) is True
+
+    assert rm.can_take_new_trade("NIFTY", check_time=fri) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=fri) is True
+    assert rm.can_take_new_trade("SENSEX", check_time=fri) is True
+
+    # 3. SENSEX has independent ₹5k/lot cap and isolates from open BANKNIFTY uncapped position
+    sx_sig = ORBSignal(
+        index_name="SENSEX",
+        signal_type="CE",
+        candle_time=fri,
+        spot_close=80520.0,
+        orh=80500.0,
+        orl=80200.0,
+        vwap=80400.0,
+        rsi=65.0,
+        india_vix=15.0,
+        strategy_mode="NIFTY_04011_ST",
+        pure_supertrend_trail=True,
+    )
+    bnf_sig = ORBSignal(
+        index_name="BANKNIFTY",
+        signal_type="CE",
+        candle_time=fri,
+        spot_close=52550.0,
+        orh=52500.0,
+        orl=52200.0,
+        vwap=52400.0,
+        rsi=65.0,
+        india_vix=15.0,
+        strategy_mode="NIFTY_04011_ST",
+        pure_supertrend_trail=True,
+    )
+    pos_sx = rm.execute_entry(sx_sig, option_ltp=500.0, lots=1)
+    pos_bnf = rm.execute_entry(bnf_sig, option_ltp=600.0, lots=1)
+    assert pos_sx is not None and pos_bnf is not None
+    # Paper fill adds +1.0 slippage (501.0 / 601.0): SENSEX 1L SL cap = 5000/20 = 250 -> trig 251.0; BNF uncapped 10% floor -> 60.1
+    assert pos_sx.sl_trigger_price == 251.0
+    assert pos_bnf.sl_trigger_price == 60.1
+
+    # Breach SENSEX ₹5,000 cap -> closes ONLY SENSEX, keeps BANKNIFTY active & system unhalted
+    pos_sx.unrealized_pnl = -5200.0
+    assert rm.check_mtm_kill_switch() is True
+    assert "SENSEX" not in rm.positions
+    assert "BANKNIFTY" in rm.positions
+    assert rm.halted is False
+    assert rm.sl_hit_today_by_index.get("SENSEX") is True
+    assert rm.can_take_new_trade("SENSEX", check_time=fri) is False
+    assert rm.can_take_new_trade("NIFTY", check_time=fri) is True
+
+    # 4. REST API endpoints for weekday schedule & enabled-indices (including SENSEX) + runtime persistence
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as client:
+        r_en = client.post("/api/settings/enabled-indices", json={"nifty": True, "banknifty": True, "sensex": False})
+        assert r_en.status_code == 200 and r_en.json()["enabled_indices"]["SENSEX"] is False
+        assert r_en.json()["snapshot"]["weekday_schedule"]["today"] in {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+
+        r_wd = client.post(
+            "/api/settings/weekday-schedule",
+            json={"enabled": False, "index_weekdays": {"SENSEX": ["Mon", "Wed"]}},
+        )
+        assert r_wd.status_code == 200 and r_wd.json()["ok"] is True
+        assert r_wd.json()["weekday_schedule"]["enabled"] is False
+        assert r_wd.json()["weekday_schedule"]["index_weekdays"]["SENSEX"] == ["Mon", "Wed"]
+        assert rm.can_take_new_trade("NIFTY", check_time=wed) is True  # Schedule disabled -> allowed
+
+    # Restart restores SENSEX toggle & weekday schedule
+    orch_restarted = TradingSystemOrchestrator(settings=AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok2.json"),
+        data_dir=str(tmp_path / "d2"),
+        log_dir=str(tmp_path / "l2"),
+    ))
+    assert orch_restarted.risk_manager.get_enabled_indices()["SENSEX"] is False
+    re_ws = orch_restarted.risk_manager.get_weekday_schedule()
+    assert re_ws["enabled"] is False
+    assert re_ws["index_weekdays"]["SENSEX"] == ["Mon", "Wed"]
+    assert "SENSEX" in INDEX_SPECS
+
 
 
 

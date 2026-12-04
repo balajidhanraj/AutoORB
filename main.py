@@ -17,15 +17,18 @@ from broker.auth import ShoonyaAuthenticator
 from broker.instrument_mapper import InstrumentMapper, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
+    DEFAULT_INDEX_WEEKDAYS,
     INDEX_SPECS,
     INDIA_VIX_EXCHANGE,
     INDIA_VIX_KEY,
     INDIA_VIX_TOKEN,
     IST,
     NSE_HOLIDAYS_2026,
+    WEEKDAY_CODES,
     AppSettings,
     is_nse_trading_day,
     load_settings,
+    normalize_weekdays,
 )
 from engine.candle_builder import Candle, CandleBuilder
 from engine.risk_manager import RiskManager
@@ -207,6 +210,7 @@ class TradingSystemOrchestrator:
                 "capital": float(self.settings.capital),
                 "custom_max_daily_loss": self.risk_manager.custom_max_daily_loss,
                 "enabled_indices": self.risk_manager.get_enabled_indices(),
+                "weekday_schedule": self.risk_manager.get_weekday_schedule(),
                 "custom_lots": {str(k): int(v) for k, v in self.custom_lots.items()},
                 "custom_product_types": {str(k): str(v) for k, v in self.custom_product_types.items()},
                 "orb_start_time": self.settings.orb_start_time.strftime("%H:%M"),
@@ -299,6 +303,15 @@ class TradingSystemOrchestrator:
                 self.risk_manager.set_enabled_indices(
                     nifty=en_map.get("NIFTY"),
                     banknifty=en_map.get("BANKNIFTY"),
+                    sensex=en_map.get("SENSEX"),
+                )
+
+            wd_sched = state.get("weekday_schedule")
+            if isinstance(wd_sched, dict):
+                self.risk_manager.set_weekday_schedule(
+                    enabled=wd_sched.get("enabled"),
+                    index_weekdays=wd_sched.get("index_weekdays"),
+                    notify=False,
                 )
 
             lots_map = state.get("custom_lots")
@@ -993,9 +1006,9 @@ class TradingSystemOrchestrator:
         if int(quantity) <= 0:
             return False, "Order quantity must be positive.", {}
 
-        # Auto-resolve / sanitize symbol if formatted like NIFTY26NOV24500CE or NIFTY 24500 CE
-        m = re.search(r"(NIFTY|BANKNIFTY)[\s\w]*?(\d{4,5})\s*(CE|PE|C|P)", tsym)
-        if m and (exchange == "NFO" or "NIFTY" in tsym):
+        # Auto-resolve / sanitize symbol if formatted like NIFTY26NOV24500CE or SENSEX 80500 CE
+        m = re.search(r"(BANKNIFTY|NIFTY|SENSEX)[\s\w]*?(\d{4,5})\s*(CE|PE|C|P)", tsym)
+        if m and (exchange in {"NFO", "BFO"} or "NIFTY" in tsym or "SENSEX" in tsym):
             idx_name = m.group(1)
             strike = int(m.group(2))
             opt_type = "CE" if "C" in m.group(3) else "PE"
@@ -1312,6 +1325,9 @@ class TradingSystemOrchestrator:
                 "allow_concurrent_indices": bool(getattr(s, "allow_concurrent_indices", True)),
                 "nifty_target_premium": float(getattr(s, "nifty_target_premium", 200.0)),
                 "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 600.0)),
+                "sensex_target_premium": float(getattr(s, "sensex_target_premium", 0.0)),
+                "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
+                "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
             }
 
     @staticmethod
@@ -1424,6 +1440,7 @@ class TradingSystemOrchestrator:
             "max_weekly_losses": (0, 10, int),
             "nifty_target_premium": (0.0, 2000.0, float),
             "banknifty_target_premium": (0.0, 5000.0, float),
+            "sensex_target_premium": (0.0, 5000.0, float),
         }
         parsed_nums: Dict[str, Any] = {}
         for k, (lo, hi, caster) in num_specs.items():
@@ -1457,8 +1474,21 @@ class TradingSystemOrchestrator:
             "tuesday_expiry_boost",
             "banknifty_be_pyramiding",
             "allow_concurrent_indices",
+            "use_weekday_schedule",
         )
         parsed_bools = {k: self._coerce_bool(clean[k]) for k in bool_keys if k in clean}
+
+        parsed_weekdays: Optional[Dict[str, list[str]]] = None
+        if isinstance(clean.get("index_weekdays"), dict):
+            cur_wd = dict(getattr(s, "index_weekdays", None) or {})
+            for idx_k in INDEX_SPECS:
+                if idx_k not in cur_wd:
+                    cur_wd[idx_k] = list(DEFAULT_INDEX_WEEKDAYS.get(idx_k, WEEKDAY_CODES))
+            for raw_idx, raw_days in clean["index_weekdays"].items():
+                norm_idx = str(raw_idx or "").strip().upper()
+                if norm_idx in INDEX_SPECS:
+                    cur_wd[norm_idx] = normalize_weekdays(raw_days)
+            parsed_weekdays = cur_wd
 
         orb_or_ind_changed = (
             new_orb_start != s.orb_start_time
@@ -1499,8 +1529,13 @@ class TradingSystemOrchestrator:
             setattr(s, k, val)
         for k, val in parsed_bools.items():
             setattr(s, k, val)
+        if parsed_weekdays is not None:
+            s.index_weekdays = parsed_weekdays
 
-        if "nifty_target_premium" in parsed_nums or "banknifty_target_premium" in parsed_nums:
+        if any(
+            k in parsed_nums
+            for k in ("nifty_target_premium", "banknifty_target_premium", "sensex_target_premium")
+        ):
             self.mapper.clear_premium_cache()
 
         return orb_or_ind_changed
@@ -1552,9 +1587,25 @@ class TradingSystemOrchestrator:
         self,
         nifty: Optional[bool] = None,
         banknifty: Optional[bool] = None,
+        sensex: Optional[bool] = None,
     ) -> Tuple[bool, str]:
-        """Toggle whether NIFTY and/or BANKNIFTY are enabled for live strategy execution."""
-        ok, msg = self.risk_manager.set_enabled_indices(nifty=nifty, banknifty=banknifty)
+        """Toggle whether NIFTY, BANKNIFTY, and/or SENSEX are enabled for live strategy execution."""
+        ok, msg = self.risk_manager.set_enabled_indices(
+            nifty=nifty, banknifty=banknifty, sensex=sensex
+        )
+        if ok:
+            self._persist_runtime_state(sync=True, force_remote=True)
+        return ok, msg
+
+    def set_weekday_schedule(
+        self,
+        enabled: Optional[bool] = None,
+        index_weekdays: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[bool, str]:
+        """Configure per-index weekday deployment schedule (e.g., Plan B with Wednesday OFF)."""
+        ok, msg = self.risk_manager.set_weekday_schedule(
+            enabled=enabled, index_weekdays=index_weekdays
+        )
         if ok:
             self._persist_runtime_state(sync=True, force_remote=True)
         return ok, msg
@@ -2145,15 +2196,23 @@ class TradingSystemOrchestrator:
         use_gann_prot = bool(getattr(self.settings, "gann_use_htf_view_protection", True))
 
         idx_enabled = self.risk_manager.get_enabled_indices().get(index_name, True)
+        sched_info = self.risk_manager.get_weekday_schedule(now_ist)
+        scheduled_days = sched_info["index_weekdays"].get(index_name, list(WEEKDAY_CODES))
+        is_scheduled_today = sched_info["active_today"].get(index_name, True)
+        idx_daily_loss_cap = self.risk_manager.get_index_max_daily_loss(index_name, now_ist)
         allow_concurrent = bool(getattr(self.settings, "allow_concurrent_indices", True))
         blocked_by_other_pos = (not allow_concurrent and len(self.risk_manager.positions) > 0 and index_name not in self.risk_manager.positions)
-        sl_locked = (not is_hybrid and not is_gann and not is_04011 and self.risk_manager.sl_hit_today_by_index.get(index_name, False))
+        sl_locked = (
+            (not is_hybrid and not is_gann and not is_04011 and self.risk_manager.sl_hit_today_by_index.get(index_name, False))
+            or (is_04011 and self.risk_manager.sl_hit_today_by_index.get(index_name, False))
+        )
         idx_max_reached = (
             is_04011
             and self.risk_manager.trades_taken_by_index.get(index_name, 0) >= int(getattr(self.settings, "nifty_04011_max_trades_per_day", 1) or 1)
         )
         system_ready = (
             idx_enabled
+            and is_scheduled_today
             and not self.risk_manager.halted
             and self.risk_manager.trades_taken_today < self.settings.max_trades_per_day
             and not idx_max_reached
@@ -2361,7 +2420,11 @@ class TradingSystemOrchestrator:
             )
         elif not idx_enabled:
             radar_state = "DISABLED"
-            radar_summary = f"{index_name} paused (NIFTY-only mode active)."
+            radar_summary = f"{index_name} paused (index toggle disabled)."
+        elif not is_scheduled_today:
+            radar_state = "OFF_TODAY_SCHEDULE"
+            sched_txt = ", ".join(scheduled_days) if scheduled_days else "NONE"
+            radar_summary = f"{index_name} OFF today ({sched_info['today']}). Scheduled: {sched_txt}."
         elif blocked_by_other_pos:
             radar_state = "LOCKED_OTHER_INDEX_OPEN"
             radar_summary = f"Paused: Single-order lock active while {', '.join(self.risk_manager.positions.keys())} position is open."
@@ -2529,6 +2592,11 @@ class TradingSystemOrchestrator:
             "selected_ce_ltp": round(ce_ltp, 2) if ce_ltp is not None else None,
             "selected_pe_ltp": round(pe_ltp, 2) if pe_ltp is not None else None,
             "est_margin": est_margin,
+            "scheduled_weekdays": scheduled_days,
+            "is_scheduled_today": is_scheduled_today,
+            "use_weekday_schedule": bool(sched_info["enabled"]),
+            "today_weekday": sched_info["today"],
+            "daily_loss_cap": idx_daily_loss_cap,
         }
 
     def _build_schedule_status(self, now_ist: datetime) -> Dict[str, Any]:
@@ -2802,6 +2870,7 @@ class TradingSystemOrchestrator:
             "max_daily_loss": self.risk_manager.get_dynamic_max_daily_loss(now_ist),
             "is_custom_max_daily_loss": self.risk_manager.custom_max_daily_loss is not None,
             "enabled_indices": self.risk_manager.get_enabled_indices(),
+            "weekday_schedule": self.risk_manager.get_weekday_schedule(now_ist),
             "allow_concurrent_indices": bool(getattr(self.settings, "allow_concurrent_indices", True)),
             "strategy_profile": active_profile,
             "strategy_config": self.get_strategy_config(),

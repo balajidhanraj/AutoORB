@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -100,6 +100,12 @@ class ResetRiskRequest(BaseModel):
 class EnabledIndicesRequest(BaseModel):
     nifty: Optional[bool] = None
     banknifty: Optional[bool] = None
+    sensex: Optional[bool] = None
+
+
+class WeekdayScheduleRequest(BaseModel):
+    enabled: Optional[bool] = None
+    index_weekdays: Optional[Dict[str, List[str]]] = None
 
 
 class StrategyConfigRequest(BaseModel):
@@ -148,6 +154,9 @@ class StrategyConfigRequest(BaseModel):
     allow_concurrent_indices: Optional[bool] = None
     nifty_target_premium: Optional[float] = None
     banknifty_target_premium: Optional[float] = None
+    sensex_target_premium: Optional[float] = None
+    use_weekday_schedule: Optional[bool] = None
+    index_weekdays: Optional[Dict[str, List[str]]] = None
 
 
 class BacktestRunRequest(BaseModel):
@@ -195,6 +204,8 @@ class BacktestRunRequest(BaseModel):
     gann_warmup_minutes: Optional[int] = None
     gann_use_htf_view_protection: Optional[bool] = None
     gann_stop_atr_mult: Optional[float] = None
+    use_weekday_schedule: Optional[bool] = None
+    index_weekdays: Optional[Dict[str, List[str]]] = None
 
 
 def create_app(orchestrator: Any) -> FastAPI:
@@ -454,12 +465,12 @@ def create_app(orchestrator: Any) -> FastAPI:
 
             if req.indices:
                 req_set = {str(x).upper() for x in req.indices}
-                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY", "SENSEX") if idx in req_set)
+                active_indices = tuple(idx for idx in ("NIFTY", "BANKNIFTY", "SENSEX") if idx in req_set)
             elif req.use_live_gates and hasattr(orchestrator, "risk_manager"):
                 enabled_map = orchestrator.risk_manager.get_enabled_indices()
-                active_indices = tuple(idx for idx in ("BANKNIFTY", "NIFTY") if enabled_map.get(idx, True))
+                active_indices = tuple(idx for idx in ("NIFTY", "BANKNIFTY", "SENSEX") if enabled_map.get(idx, True))
             else:
-                active_indices = ("BANKNIFTY", "NIFTY")
+                active_indices = ("NIFTY", "BANKNIFTY", "SENSEX")
             if not active_indices:
                 active_indices = ("NIFTY",)
 
@@ -512,6 +523,21 @@ def create_app(orchestrator: Any) -> FastAPI:
                 else (getattr(orchestrator.settings, "capital", 100000.0) or 100000.0)
             )
 
+            use_wd_sched = (
+                bool(req.use_weekday_schedule)
+                if req.use_weekday_schedule is not None
+                else (
+                    bool(cfg.get("use_weekday_schedule", True))
+                    if (req.use_live_gates and strat_prof_val == "NIFTY_04011_ST")
+                    else False
+                )
+            )
+            eff_wd_map = (
+                req.index_weekdays
+                if req.index_weekdays is not None
+                else cfg.get("index_weekdays")
+            )
+
             trades = run_strategy_backtest(
                 candles_by_index,
                 vix_map=vix_map,
@@ -522,6 +548,9 @@ def create_app(orchestrator: Any) -> FastAPI:
                 lots=eff_lots,
                 daily_loss_limit=daily_risk_val,
                 banknifty_uncapped=(req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST"),
+                sensex_uncapped=False,
+                use_weekday_schedule=use_wd_sched,
+                index_weekdays=eff_wd_map,
                 supertrend_period=int(pick("supertrend_period", 10)),
                 supertrend_multiplier=float(pick("supertrend_multiplier", default_mult)),
                 min_india_vix=float(pick("min_india_vix", 12.0)),
@@ -575,6 +604,8 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "nifty_daily_loss_limit": daily_risk_val,
                 "banknifty_daily_loss_limit": 0.0 if (req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST") else daily_risk_val,
                 "sensex_daily_loss_limit": daily_risk_val,
+                "use_weekday_schedule": use_wd_sched,
+                "index_weekdays": eff_wd_map,
                 "capital": eff_cap,
                 "lookback_days": int(req.lookback_days or 365),
                 "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),
@@ -849,12 +880,28 @@ def create_app(orchestrator: Any) -> FastAPI:
         ok, msg = orchestrator.set_enabled_indices(
             nifty=payload.nifty,
             banknifty=payload.banknifty,
+            sensex=payload.sensex,
         )
         return JSONResponse(
             content={
                 "ok": ok,
                 "message": msg,
                 "enabled_indices": orchestrator.risk_manager.get_enabled_indices(),
+                "snapshot": orchestrator.get_status_snapshot(),
+            }
+        )
+
+    @app.post("/api/settings/weekday-schedule")
+    def api_set_weekday_schedule(payload: WeekdayScheduleRequest) -> JSONResponse:
+        ok, msg = orchestrator.set_weekday_schedule(
+            enabled=payload.enabled,
+            index_weekdays=payload.index_weekdays,
+        )
+        return JSONResponse(
+            content={
+                "ok": ok,
+                "message": msg,
+                "weekday_schedule": orchestrator.risk_manager.get_weekday_schedule(),
                 "snapshot": orchestrator.get_status_snapshot(),
             }
         )
@@ -1041,6 +1088,8 @@ def create_app(orchestrator: Any) -> FastAPI:
         "api_modify_sl": api_modify_sl,
         "api_public_config": api_public_config,
         "api_reset_trades": api_reset_trades,
+        "api_set_enabled_indices": api_set_enabled_indices,
+        "api_set_weekday_schedule": api_set_weekday_schedule,
         "api_telegram_test": api_telegram_test,
         "api_telegram_send_eod_csv": api_telegram_send_eod_csv,
         "health": health,

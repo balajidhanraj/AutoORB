@@ -11,7 +11,16 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
-from config.settings import BACKTEST_INDEX_SPECS, INDIA_VIX_EXCHANGE, INDIA_VIX_TOKEN, INDEX_SPECS, IST
+from config.settings import (
+    BACKTEST_INDEX_SPECS,
+    DEFAULT_INDEX_WEEKDAYS,
+    INDIA_VIX_EXCHANGE,
+    INDIA_VIX_TOKEN,
+    INDEX_SPECS,
+    IST,
+    WEEKDAY_CODES,
+    normalize_weekdays,
+)
 from scripts.backtest_orb import Candle, parse_shoonya_candle_row
 
 _MEMORY_CACHE_LOCK = threading.Lock()
@@ -376,6 +385,8 @@ def run_strategy_backtest(
     nifty_04011_be_lock_mtm: float = 300.0,
     banknifty_uncapped: bool = True,
     sensex_uncapped: bool = False,
+    use_weekday_schedule: bool = False,
+    index_weekdays: Optional[Dict[str, Sequence[str]]] = None,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -448,6 +459,16 @@ def run_strategy_backtest(
                 be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
                 be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
             )
+        allowed_wd_map: Optional[Dict[str, set[str]]] = None
+        if use_weekday_schedule:
+            raw_wd = index_weekdays or {}
+            allowed_wd_map = {}
+            for idx in valid_indices:
+                if idx in raw_wd:
+                    allowed_wd_map[idx] = set(normalize_weekdays(raw_wd[idx]))
+                else:
+                    allowed_wd_map[idx] = set(DEFAULT_INDEX_WEEKDAYS.get(idx, WEEKDAY_CODES))
+
         out: List[Dict[str, Any]] = []
         for row in raw_trades:
             d_val = date.fromisoformat(row["date"])
@@ -455,6 +476,11 @@ def run_strategy_backtest(
                 continue
             if end_date and d_val > end_date:
                 continue
+            if allowed_wd_map is not None:
+                row_idx = str(row.get("index_name") or row.get("idx") or "").strip().upper()
+                wd_code = WEEKDAY_CODES[d_val.weekday()] if d_val.weekday() < len(WEEKDAY_CODES) else ""
+                if wd_code not in allowed_wd_map.get(row_idx, set()):
+                    continue
             out.append(_normalize_04011_trade(row, eff_lots))
         return out
 

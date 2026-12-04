@@ -22,6 +22,17 @@ from utils.logger import get_logger
 logger = get_logger("broker.instrument_mapper")
 
 NFO_MASTER_ZIP_URL = "https://api.shoonya.com/NFO_symbols.txt.zip"
+BFO_MASTER_ZIP_URL = "https://api.shoonya.com/BFO_symbols.txt.zip"
+
+_EXCHANGE_MASTER_URLS: Dict[str, str] = {
+    "NFO": NFO_MASTER_ZIP_URL,
+    "BFO": BFO_MASTER_ZIP_URL,
+}
+_MASTER_SYMBOL_TO_INDEX: Dict[Tuple[str, str], str] = {
+    ("NFO", "NIFTY"): "NIFTY",
+    ("NFO", "BANKNIFTY"): "BANKNIFTY",
+    ("BFO", "BSXOPT"): "SENSEX",
+}
 
 
 @dataclass(frozen=True)
@@ -309,7 +320,7 @@ class InstrumentMapper:
         ref_date: Optional[date] = None,
         use_master_zip: bool = True,
     ) -> int:
-        """Download & cache active NFO OPTIDX contracts once before market open."""
+        """Download & cache active NFO/BFO OPTIDX contracts once before market open."""
         today = ref_date or datetime.now(IST).date()
         target_expiries = {
             name: get_target_expiry(name, ref_date=today)
@@ -323,10 +334,13 @@ class InstrumentMapper:
         if loaded == 0:
             loaded = self._load_from_searchscrip(target_expiries)
         else:
-            # Also load any non-NFO instruments (e.g. MCX commodity options)
-            non_nfo = {name: exp for name, exp in target_expiries.items() if INDEX_SPECS[name].opt_exchange != "NFO"}
-            if non_nfo:
-                loaded += self._load_from_searchscrip(non_nfo)
+            missing = {
+                name: exp
+                for name, exp in target_expiries.items()
+                if not any(sym == name for (sym, _exp, _opt, _stk) in self._contracts)
+            }
+            if missing:
+                loaded += self._load_from_searchscrip(missing)
 
         logger.info("Instrument cache refreshed: %d contracts cached", loaded)
         return loaded
@@ -336,71 +350,84 @@ class InstrumentMapper:
         target_expiries: Dict[str, date],
         min_date: Optional[date] = None,
     ) -> int:
-        try:
-            resp = requests.get(NFO_MASTER_ZIP_URL, timeout=20)
-            resp.raise_for_status()
-            with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-                txt_names = [n for n in zf.namelist() if n.endswith(".txt")]
-                if not txt_names:
-                    return 0
-                raw_text = zf.read(txt_names[0]).decode("utf-8", errors="ignore")
-        except Exception as exc:
-            logger.warning("NFO master zip download failed, falling back to searchscrip: %s", exc)
+        today = min_date or datetime.now(IST).date()
+        parsed_rows: List[Tuple[str, str, date, str, int, int, str, str]] = []
+        expiries_by_index: Dict[str, Set[date]] = {sym: set() for sym in target_expiries}
+
+        exchanges_needed = []
+        for idx_name in target_expiries:
+            spec = INDEX_SPECS.get(idx_name)
+            if spec and spec.opt_exchange in _EXCHANGE_MASTER_URLS and spec.opt_exchange not in exchanges_needed:
+                exchanges_needed.append(spec.opt_exchange)
+
+        for exch in exchanges_needed:
+            url = _EXCHANGE_MASTER_URLS[exch]
+            try:
+                resp = requests.get(url, timeout=20)
+                resp.raise_for_status()
+                with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                    txt_names = [n for n in zf.namelist() if n.endswith(".txt")]
+                    if not txt_names:
+                        continue
+                    raw_text = zf.read(txt_names[0]).decode("utf-8", errors="ignore")
+            except Exception as exc:
+                logger.warning("%s master zip download failed, falling back to searchscrip: %s", exch, exc)
+                continue
+
+            reader = csv.DictReader(io.StringIO(raw_text))
+            for row in reader:
+                if (row.get("Instrument") or "").strip().upper() != "OPTIDX":
+                    continue
+                symbol = (row.get("Symbol") or "").strip().upper()
+                idx_name = _MASTER_SYMBOL_TO_INDEX.get((exch, symbol))
+                if not idx_name or idx_name not in target_expiries:
+                    continue
+                exp_raw = (row.get("Expiry") or "").strip().upper()
+                try:
+                    exp_date = self._parse_expiry_str(exp_raw)
+                except ValueError:
+                    continue
+                if exp_date < today:
+                    continue
+                try:
+                    strike = int(float(row["StrikePrice"]))
+                    lot_size = int(float(row["LotSize"]))
+                except (KeyError, ValueError):
+                    continue
+                opt_type = (row.get("OptionType") or "").strip().upper()
+                tsym = (row.get("TradingSymbol") or "").strip()
+                token = str(row.get("Token") or "").strip()
+                if not tsym or not token or opt_type not in {"CE", "PE"}:
+                    continue
+                if idx_name == "SENSEX" and "SENSEX50" in tsym.upper():
+                    continue
+                expiries_by_index[idx_name].add(exp_date)
+                parsed_rows.append((idx_name, exch, exp_date, opt_type, strike, lot_size, tsym, token))
+
+        if not parsed_rows:
             return 0
 
-        today = min_date or datetime.now(IST).date()
-        parsed_rows: List[Tuple[str, date, str, int, int, str, str]] = []
-        expiries_by_symbol: Dict[str, Set[date]] = {sym: set() for sym in target_expiries}
-
-        reader = csv.DictReader(io.StringIO(raw_text))
-        for row in reader:
-            if row.get("Instrument") != "OPTIDX":
-                continue
-            symbol = (row.get("Symbol") or "").strip().upper()
-            if symbol not in target_expiries:
-                continue
-            exp_raw = (row.get("Expiry") or "").strip().upper()
-            try:
-                exp_date = datetime.strptime(exp_raw, "%d-%b-%Y").date()
-            except ValueError:
-                continue
-            if exp_date < today:
-                continue
-            try:
-                strike = int(float(row["StrikePrice"]))
-                lot_size = int(float(row["LotSize"]))
-            except (KeyError, ValueError):
-                continue
-            opt_type = (row.get("OptionType") or "").strip().upper()
-            tsym = (row.get("TradingSymbol") or "").strip()
-            token = str(row.get("Token") or "").strip()
-            if not tsym or not token or opt_type not in {"CE", "PE"}:
-                continue
-            expiries_by_symbol[symbol].add(exp_date)
-            parsed_rows.append((symbol, exp_date, opt_type, strike, lot_size, tsym, token))
-
-        # Resolve active expiry per symbol from live master data (handles exchange holiday shifts)
+        # Resolve active expiry per index from live master data (handles exchange holiday shifts)
         active_expiries: Dict[str, date] = {}
-        for symbol, fallback_exp in target_expiries.items():
-            candidates = sorted(expiries_by_symbol.get(symbol, set()))
+        for idx_name, fallback_exp in target_expiries.items():
+            candidates = sorted(expiries_by_index.get(idx_name, set()))
             if not candidates:
-                active_expiries[symbol] = fallback_exp
+                active_expiries[idx_name] = fallback_exp
             elif fallback_exp in candidates:
-                active_expiries[symbol] = fallback_exp
+                active_expiries[idx_name] = fallback_exp
             else:
-                # Pick nearest active expiry in the same month/week (e.g., Monday holiday shift)
-                active_expiries[symbol] = candidates[0]
-            self._resolved_expiries[symbol] = active_expiries[symbol]
+                active_expiries[idx_name] = candidates[0]
+            self._resolved_expiries[idx_name] = active_expiries[idx_name]
 
         loaded = 0
-        for symbol, exp_date, opt_type, strike, lot_size, tsym, token in parsed_rows:
-            if exp_date != active_expiries[symbol]:
+        for idx_name, exch, exp_date, opt_type, strike, lot_size, tsym, token in parsed_rows:
+            if exp_date != active_expiries[idx_name]:
                 continue
-            self._contracts[(symbol, exp_date, opt_type, strike)] = InstrumentContract(
-                index_name=symbol,
+            self._contracts[(idx_name, exp_date, opt_type, strike)] = InstrumentContract(
+                index_name=idx_name,
                 tradingsymbol=tsym,
                 token=token,
-                exchange="NFO",
+                exchange=exch,
                 lot_size=lot_size,
                 strike=strike,
                 option_type=opt_type,
@@ -408,6 +435,15 @@ class InstrumentMapper:
             )
             loaded += 1
         return loaded
+
+    @staticmethod
+    def _is_excluded_contract_item(index_name: str, item: Dict[str, Any]) -> bool:
+        """Exclude SENSEX50 / SX50OPT contracts when resolving main SENSEX (BSXOPT) options."""
+        if index_name != "SENSEX":
+            return False
+        tsym = str(item.get("tsym") or "").strip().upper()
+        symname = str(item.get("symname") or item.get("symbol") or "").strip().upper()
+        return "SENSEX50" in tsym or symname == "SX50OPT"
 
     def _load_from_searchscrip(self, target_expiries: Dict[str, date]) -> int:
         loaded = 0
@@ -422,6 +458,8 @@ class InstrumentMapper:
             values = resp.get("values", []) if isinstance(resp, dict) else []
             for item in values:
                 if item.get("instname") not in {"OPTIDX", "OPTFUT"}:
+                    continue
+                if self._is_excluded_contract_item(index_name, item):
                     continue
                 tsym = (item.get("tsym") or "").strip()
                 token = str(item.get("token") or "").strip()
@@ -510,6 +548,8 @@ class InstrumentMapper:
                 values = resp.get("values", []) if isinstance(resp, dict) else []
                 for item in values:
                     if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == opt:
+                        if self._is_excluded_contract_item(index_name, item):
+                            continue
                         raw_stk = item.get("strike") or item.get("strprc")
                         tsym_str = str(item.get("tsym") or "").strip()
                         if raw_stk is not None and str(raw_stk).strip() != "":

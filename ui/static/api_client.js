@@ -1931,6 +1931,403 @@
     return buildDayWiseSummary(_dayWisePayload[id].trades);
   }
 
+  // ---------------------------------------------------------------------------
+  // Client-Side Per-Index Lot Size Filter & Intraday Required Capital Engine
+  // ---------------------------------------------------------------------------
+  const INDEX_LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+  const INDEX_SCHED_SHORT = {
+    NIFTY: 'Mon·Tue·Fri',
+    BANKNIFTY: 'Tue·Fri',
+    SENSEX: 'Tue·Thu·Fri'
+  };
+  const _lotCapState = {};
+  const _lotCapPayload = {};
+
+  function _round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function _ceilTo5k(n) {
+    const v = Number(n) || 0;
+    return v <= 0 ? 0 : Math.ceil(v / 5000) * 5000;
+  }
+
+  function _parseTimeMins(tStr) {
+    const parts = String(tStr || '').trim().split(':');
+    if (parts.length < 2) return null;
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (Number.isNaN(h) || Number.isNaN(m)) return null;
+    return h * 60 + m;
+  }
+
+  function _defaultLotMap() {
+    return { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+  }
+
+  function _normalizeLotMap(raw) {
+    const out = _defaultLotMap();
+    if (!raw || typeof raw !== 'object') return out;
+    ['NIFTY', 'BANKNIFTY', 'SENSEX'].forEach((k) => {
+      if (raw[k] !== undefined && raw[k] !== null && raw[k] !== '') {
+        const v = Math.round(Number(raw[k]));
+        if (!Number.isNaN(v)) out[k] = Math.max(0, Math.min(10, v));
+      }
+    });
+    return out;
+  }
+
+  function calculateTransactionCharges(buyTurnover, sellTurnover, ordersCount = 2) {
+    const buyT = Math.max(0, Number(buyTurnover) || 0);
+    const sellT = Math.max(0, Number(sellTurnover) || 0);
+    const tot = buyT + sellT;
+    const brokerage = 20.0 * Math.max(1, Number(ordersCount) || 2);
+    const stt = sellT * 0.001;
+    const txn = tot * 0.0005;
+    const gst = (brokerage + txn) * 0.18;
+    const sebi = tot * 0.000001;
+    const stamp = buyT * 0.00003;
+    return _round2(brokerage + stt + txn + gst + sebi + stamp);
+  }
+
+  function scaleTradesByIndexLots(trades, lotMap) {
+    const lots = _normalizeLotMap(lotMap);
+    const out = [];
+    (trades || []).forEach((raw) => {
+      if (!raw) return;
+      const idx = String(raw.idx || raw.index_name || 'OTHER').trim().toUpperCase();
+      const targetLots = Object.prototype.hasOwnProperty.call(lots, idx) ? lots[idx] : 1;
+      if (targetLots === 0) return;
+
+      const unitLot = INDEX_LOT_SIZES[idx] || 1;
+      const baseQty = Number(raw.qty ?? raw.quantity ?? 0);
+      const baseLots = Math.max(1, Number(raw.lots) || (baseQty > 0 ? Math.round(baseQty / unitLot) : 1));
+      const scale = targetLots / baseLots;
+      const newQty = baseQty > 0 ? Math.max(1, Math.round(baseQty * scale)) : targetLots * unitLot;
+      const inPx = Number(raw.in_px ?? raw.entry_price ?? 0);
+      const outPx = Number(raw.out_px ?? raw.exit_price ?? 0);
+      const baseNet = Number(raw.net ?? raw.net_pnl ?? raw.pnl ?? 0);
+      const hasRawCharges = raw.charges !== undefined && raw.charges !== null && !Number.isNaN(Number(raw.charges));
+      const baseCharges = hasRawCharges
+        ? Number(raw.charges)
+        : (inPx > 0 && baseQty > 0 ? calculateTransactionCharges(inPx * baseQty, outPx * baseQty, 2) : 0);
+      const hasRawGross = (raw.gross !== undefined && raw.gross !== null && !Number.isNaN(Number(raw.gross)))
+        || (raw.gross_pnl !== undefined && raw.gross_pnl !== null && !Number.isNaN(Number(raw.gross_pnl)));
+      const baseGross = hasRawGross
+        ? Number(raw.gross ?? raw.gross_pnl)
+        : _round2(baseNet + baseCharges);
+
+      let newGross = _round2(baseGross * scale);
+      let newCharges = baseCharges;
+      let newNet = baseNet;
+      if (Math.abs(scale - 1) < 1e-9 && hasRawGross && hasRawCharges && raw.net !== undefined) {
+        newGross = _round2(baseGross);
+        newCharges = _round2(baseCharges);
+        newNet = _round2(baseNet);
+      } else {
+        newCharges = (inPx > 0 && newQty > 0)
+          ? calculateTransactionCharges(inPx * newQty, outPx * newQty, 2)
+          : _round2(baseCharges * scale);
+        newNet = _round2(newGross - newCharges);
+      }
+
+      out.push(Object.assign({}, raw, {
+        lots: targetLots,
+        qty: newQty,
+        quantity: newQty,
+        gross: newGross,
+        charges: newCharges,
+        net: newNet,
+        net_pnl: newNet,
+        pnl: newNet
+      }));
+    });
+    return out;
+  }
+
+  function computeRequiredCapital(scaledTrades, lotMap) {
+    const lots = _normalizeLotMap(lotMap);
+    const trades = Array.isArray(scaledTrades) ? scaledTrades : [];
+    const byDate = {};
+    const idxMargins = { NIFTY: [], BANKNIFTY: [], SENSEX: [] };
+    const idxCounts = { NIFTY: 0, BANKNIFTY: 0, SENSEX: 0 };
+
+    let cum = 0;
+    let peakEq = 0;
+    let maxDd = 0;
+    trades.forEach((t) => {
+      const p = Number(t.net ?? t.net_pnl ?? t.pnl ?? 0);
+      cum += p;
+      if (cum > peakEq) peakEq = cum;
+      const dd = peakEq - cum;
+      if (dd > maxDd) maxDd = dd;
+
+      const idx = String(t.idx || t.index_name || 'OTHER').trim().toUpperCase();
+      const qty = Math.max(0, Number(t.qty ?? t.quantity ?? 0));
+      const inPx = Math.max(0, Number(t.in_px ?? t.entry_price ?? 0));
+      const margin = inPx * qty;
+      if (idxMargins[idx]) {
+        idxMargins[idx].push(margin);
+        idxCounts[idx] += 1;
+      }
+      const d = String(t.date || '');
+      if (d) {
+        if (!byDate[d]) byDate[d] = [];
+        byDate[d].push({ idx, margin, in_t: t.in_t || t.entry_time, out_t: t.out_t || t.exit_time });
+      }
+    });
+
+    const dailyPeaks = [];
+    let peakMargin = 0;
+    let peakMarginDate = '';
+    let peakMarginIndices = [];
+
+    Object.keys(byDate).sort().forEach((dStr) => {
+      const list = byDate[dStr];
+      const events = [];
+      list.forEach((tr) => {
+        const sM = _parseTimeMins(tr.in_t);
+        const eM0 = _parseTimeMins(tr.out_t);
+        if (sM === null || eM0 === null) return;
+        const eM = eM0 > sM ? eM0 : sM + 1;
+        events.push({ t: sM, delta: 1, margin: tr.margin, idx: tr.idx });
+        events.push({ t: eM, delta: -1, margin: tr.margin, idx: tr.idx });
+      });
+      let dayPeak = 0;
+      let dayPeakIdxs = [];
+      if (events.length) {
+        events.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.delta - b.delta));
+        let curM = 0;
+        const activeIdxs = {};
+        events.forEach((ev) => {
+          curM += ev.delta * ev.margin;
+          activeIdxs[ev.idx] = (activeIdxs[ev.idx] || 0) + ev.delta;
+          if (curM > dayPeak) {
+            dayPeak = curM;
+            dayPeakIdxs = Object.keys(activeIdxs).filter((k) => activeIdxs[k] > 0);
+          }
+        });
+      } else {
+        dayPeak = list.reduce((s, tr) => s + tr.margin, 0);
+        dayPeakIdxs = list.map((tr) => tr.idx);
+      }
+      dailyPeaks.push(dayPeak);
+      if (dayPeak > peakMargin) {
+        peakMargin = dayPeak;
+        peakMarginDate = dStr;
+        peakMarginIndices = dayPeakIdxs;
+      }
+    });
+
+    const sortedPeaks = dailyPeaks.slice().sort((a, b) => a - b);
+    const p95Idx = sortedPeaks.length ? Math.min(sortedPeaks.length - 1, Math.floor(0.95 * (sortedPeaks.length - 1))) : 0;
+    const p95Margin = sortedPeaks.length ? sortedPeaks[p95Idx] : 0;
+    const avgDayMargin = dailyPeaks.length ? dailyPeaks.reduce((a, b) => a + b, 0) / dailyPeaks.length : 0;
+
+    const perIndexPeak = {};
+    const perIndexAvg = {};
+    ['NIFTY', 'BANKNIFTY', 'SENSEX'].forEach((k) => {
+      const arr = idxMargins[k] || [];
+      perIndexPeak[k] = arr.length ? Math.max(...arr) : 0;
+      perIndexAvg[k] = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+    });
+
+    const minCapital = _ceilTo5k(p95Margin + maxDd);
+    const recommendedCapital = _ceilTo5k(peakMargin + 1.5 * maxDd);
+    const netPnl = _round2(cum);
+    const maxDdRound = _round2(maxDd);
+    const returnToDd = maxDdRound > 0 ? netPnl / maxDdRound : (netPnl > 0 ? 99.9 : 0);
+
+    return {
+      lots,
+      peakMargin: Math.round(peakMargin),
+      peakMarginDate,
+      peakMarginIndices,
+      p95Margin: Math.round(p95Margin),
+      avgDayMargin: Math.round(avgDayMargin),
+      perIndexPeak: {
+        NIFTY: Math.round(perIndexPeak.NIFTY),
+        BANKNIFTY: Math.round(perIndexPeak.BANKNIFTY),
+        SENSEX: Math.round(perIndexPeak.SENSEX)
+      },
+      perIndexAvg: {
+        NIFTY: Math.round(perIndexAvg.NIFTY),
+        BANKNIFTY: Math.round(perIndexAvg.BANKNIFTY),
+        SENSEX: Math.round(perIndexAvg.SENSEX)
+      },
+      idxCounts,
+      maxDd: Math.round(maxDdRound),
+      netPnl,
+      returnToDd,
+      minCapital,
+      recommendedCapital,
+      roiMinPct: minCapital > 0 ? (netPnl / minCapital) * 100 : 0,
+      roiRecPct: recommendedCapital > 0 ? (netPnl / recommendedCapital) * 100 : 0,
+      dailyLossCapInfo: {
+        NIFTY: lots.NIFTY * 5000,
+        BANKNIFTY: 0,
+        SENSEX: lots.SENSEX * 5000
+      }
+    };
+  }
+
+  function getLotCapitalState(containerOrId) {
+    const id = typeof containerOrId === 'string'
+      ? containerOrId
+      : ((containerOrId && containerOrId.id) || 'lotcap-default');
+    return _normalizeLotMap(_lotCapState[id]);
+  }
+
+  function setLotCapitalState(containerOrId, nextLots) {
+    const id = typeof containerOrId === 'string'
+      ? containerOrId
+      : ((containerOrId && containerOrId.id) || 'lotcap-default');
+    _lotCapState[id] = _normalizeLotMap(nextLots);
+    return Object.assign({}, _lotCapState[id]);
+  }
+
+  function _updateLotCapitalView(el, id) {
+    const payload = _lotCapPayload[id] || { trades: [], compact: false };
+    const compact = Boolean(payload.compact);
+    const lotMap = getLotCapitalState(id);
+    const scaled = scaleTradesByIndexLots(payload.trades, lotMap);
+    const cap = computeRequiredCapital(scaled, lotMap);
+
+    const cardHtml = ['NIFTY', 'BANKNIFTY', 'SENSEX'].map((idx) => {
+      const lots = lotMap[idx];
+      const unitLot = INDEX_LOT_SIZES[idx];
+      const qty = lots * unitLot;
+      const capRule = idx === 'BANKNIFTY'
+        ? (lots > 0 ? 'UNCAPPED (10% Floor)' : 'PAUSED (0L)')
+        : (lots > 0 ? `₹${(lots * 5000).toLocaleString('en-IN')} Cap` : 'PAUSED (0L)');
+      const pk = cap.perIndexPeak[idx] || 0;
+      const trCnt = cap.idxCounts[idx] || 0;
+      const activeCls = lots > 0
+        ? 'bg-surface-container border-outline-variant/35'
+        : 'bg-surface-container-lowest/60 border-outline-variant/20 opacity-65';
+      return `<div class="rounded-lg border ${activeCls} ${compact ? 'p-2' : 'p-2.5'} flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-headline-md ${compact ? 'text-[12px]' : 'text-[13px]'} font-bold text-on-surface">${idx}</span>
+          <span class="font-label-caps text-[9px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant">${INDEX_SCHED_SHORT[idx]}</span>
+        </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <button type="button" data-lc-idx="${idx}" data-lc-delta="-1" class="w-7 h-7 rounded-lg bg-surface-container-high hover:bg-surface-bright font-bold text-on-surface cursor-pointer disabled:opacity-35" ${lots <= 0 ? 'disabled' : ''}>&minus;</button>
+          <div class="text-center min-w-0 flex-1">
+            <span class="font-data-mono-md ${compact ? 'text-[14px]' : 'text-[15px]'} font-bold text-primary block leading-tight">${lots} Lot${lots === 1 ? '' : 's'}</span>
+            <span class="font-data-mono-sm text-[10px] text-on-surface-variant block">${qty} qty (${unitLot}/L)</span>
+          </div>
+          <button type="button" data-lc-idx="${idx}" data-lc-delta="1" class="w-7 h-7 rounded-lg bg-surface-container-high hover:bg-surface-bright font-bold text-on-surface cursor-pointer disabled:opacity-35" ${lots >= 10 ? 'disabled' : ''}>+</button>
+        </div>
+        <div class="flex items-center justify-between gap-1 pt-1 border-t border-outline-variant/20 font-data-mono-sm text-[10px]">
+          <span class="${idx === 'BANKNIFTY' ? 'text-amber-tactical' : 'text-on-surface-variant'} truncate">${capRule}</span>
+          <span class="text-on-surface font-semibold shrink-0">${trCnt}tr &bull; Peak ${fmtINR(pk, 0)}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    const cardsEl = el.querySelector('[data-lc-cards]');
+    if (cardsEl) cardsEl.innerHTML = cardHtml;
+
+    const kpiEl = el.querySelector('[data-lc-kpis]');
+    if (kpiEl) {
+      const kpiCls = compact ? 'p-2 rounded-lg bg-surface-container' : 'p-2.5 rounded-lg bg-surface-container';
+      const valCls = compact ? 'font-data-mono-md text-[13px] font-bold block mt-0.5' : 'font-data-mono-lg text-[15px] font-bold block mt-0.5';
+      const peakSub = cap.peakMarginDate ? `${cap.peakMarginDate} (${cap.peakMarginIndices.join('+') || '--'})` : '--';
+      kpiEl.innerHTML = `
+        <div class="${kpiCls} border border-primary-container/40">
+          <span class="font-label-caps text-[9.5px] text-profit block">RECOMMENDED CAPITAL</span>
+          <b class="${valCls} text-profit">${fmtINR(cap.recommendedCapital, 0)}</b>
+          <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant block">Peak Margin + 1.5&times;DD (Zero-Rej)</span>
+        </div>
+        <div class="${kpiCls}">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">MIN SAFE CAPITAL</span>
+          <b class="${valCls} text-primary">${fmtINR(cap.minCapital, 0)}</b>
+          <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant block">P95 (${fmtINR(cap.p95Margin, 0)}) + 1&times;DD</span>
+        </div>
+        <div class="${kpiCls}">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">PEAK INTRADAY MARGIN</span>
+          <b class="${valCls} text-on-surface">${fmtINR(cap.peakMargin, 0)}</b>
+          <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant block truncate" title="${escapeHtml(peakSub)}">${escapeHtml(peakSub)}</span>
+        </div>
+        <div class="${kpiCls}">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">SCALED MAX DD</span>
+          <b class="${valCls} text-loss">-${fmtINR(cap.maxDd, 0)}</b>
+          <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant block">R/DD ${cap.returnToDd.toFixed(1)}x &bull; ${scaled.length} tr</span>
+        </div>
+        <div class="${kpiCls}">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">NET P&amp;L / EST ROI</span>
+          <b class="${valCls} ${cap.netPnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(cap.netPnl, 0)}</b>
+          <span class="font-data-mono-sm text-[9.5px] text-profit block">${cap.roiRecPct.toFixed(0)}% on Rec Cap</span>
+        </div>`;
+    }
+    return cap;
+  }
+
+  function renderLotCapitalPanel(containerOrId, rawTrades, opts = {}) {
+    const el = typeof containerOrId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(containerOrId) : null)
+      : containerOrId;
+    if (!el) return computeRequiredCapital(rawTrades || [], _defaultLotMap());
+
+    const id = el.id || 'lotcap-default';
+    if (!_lotCapState[id]) {
+      _lotCapState[id] = _defaultLotMap();
+    }
+    const compact = Boolean(opts.compact);
+    _lotCapPayload[id] = {
+      trades: Array.isArray(rawTrades) ? rawTrades : [],
+      compact,
+      onChange: typeof opts.onChange === 'function' ? opts.onChange : null
+    };
+
+    if (!el.querySelector('[data-lc-shell]')) {
+      const pad = compact ? 'p-2.5' : 'p-3.5';
+      el.innerHTML = `<section data-lc-shell="1" class="bg-surface-container-low glass-panel rounded-xl ${pad} space-y-2.5 border border-outline-variant/25 tabular-nums">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-headline-md ${compact ? 'text-[13px]' : 'text-[14px]'} font-bold text-on-surface">Lot Size Filter &amp; Required Capital</span>
+            <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-[9.5px] font-bold">INSTANT CLIENT-SIDE &bull; NO RERUN</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1 font-label-caps text-[9.5px]">
+            <button type="button" data-lc-preset="1,1,1" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-profit font-bold cursor-pointer">1L ALL</button>
+            <button type="button" data-lc-preset="2,1,2" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-on-surface font-bold cursor-pointer">2NF+1BNF+2SX</button>
+            <button type="button" data-lc-preset="2,2,2" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-on-surface font-bold cursor-pointer">2L ALL</button>
+          </div>
+        </div>
+        <div data-lc-cards class="grid grid-cols-1 ${compact ? 'sm:grid-cols-3' : 'md:grid-cols-3'} gap-2"></div>
+        <div data-lc-kpis class="grid grid-cols-2 ${compact ? 'sm:grid-cols-3' : 'lg:grid-cols-5'} gap-2"></div>
+      </section>`;
+
+      const shell = el.querySelector('[data-lc-shell]');
+      shell.addEventListener('click', (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('[data-lc-idx], [data-lc-preset]') : null;
+        if (!btn) return;
+        const cur = getLotCapitalState(id);
+        const presetAttr = btn.getAttribute('data-lc-preset');
+        if (presetAttr) {
+          const parts = presetAttr.split(',').map((x) => Number(x));
+          if (parts.length === 3) {
+            setLotCapitalState(id, { NIFTY: parts[0], BANKNIFTY: parts[1], SENSEX: parts[2] });
+          }
+        } else {
+          const idx = btn.getAttribute('data-lc-idx');
+          const delta = Number(btn.getAttribute('data-lc-delta') || 0);
+          if (idx && Object.prototype.hasOwnProperty.call(cur, idx)) {
+            cur[idx] = Math.max(0, Math.min(10, cur[idx] + delta));
+            setLotCapitalState(id, cur);
+          }
+        }
+        _updateLotCapitalView(el, id);
+        const latestPayload = _lotCapPayload[id];
+        if (latestPayload && typeof latestPayload.onChange === 'function') {
+          latestPayload.onChange(getLotCapitalState(id));
+        }
+      });
+    }
+
+    return _updateLotCapitalView(el, id);
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -1969,6 +2366,13 @@
     renderBacktestInsights,
     buildDayWiseSummary,
     renderDayWiseTable,
+    INDEX_LOT_SIZES,
+    calculateTransactionCharges,
+    scaleTradesByIndexLots,
+    computeRequiredCapital,
+    getLotCapitalState,
+    setLotCapitalState,
+    renderLotCapitalPanel,
     showToast,
     normalizeLogEntry,
     classifyLogLine,
@@ -2002,7 +2406,19 @@
       modifyPositionSl: (index_name, sl_trigger_price) => postJson('/api/positions/modify-sl', { index_name, sl_trigger_price }),
       resetTrades: () => postJson('/api/trades/reset'),
       setMaxDailyLoss: (amount) => postJson('/api/settings/max-daily-loss', { amount }),
-      setEnabledIndices: (nifty, banknifty) => postJson('/api/settings/enabled-indices', { nifty, banknifty }),
+      setEnabledIndices: (nifty, banknifty, sensex) => {
+        const body = {};
+        if (nifty !== undefined) body.nifty = Boolean(nifty);
+        if (banknifty !== undefined) body.banknifty = Boolean(banknifty);
+        if (sensex !== undefined) body.sensex = Boolean(sensex);
+        return postJson('/api/settings/enabled-indices', body);
+      },
+      setWeekdaySchedule: (enabled, index_weekdays) => {
+        const body = {};
+        if (enabled !== undefined) body.enabled = Boolean(enabled);
+        if (index_weekdays !== undefined) body.index_weekdays = index_weekdays;
+        return postJson('/api/settings/weekday-schedule', body);
+      },
       resetRiskHalt: (reset_type = 'all') => postJson('/api/risk/reset-halt', { reset_type }),
       controlMilestone: (milestone = 'all', action = 'restart') => postJson('/api/schedule/milestone', { milestone, action }),
       // Multi-user Auth & Config v1

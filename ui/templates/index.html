@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=16"></script>
+  <script src="/static/api_client.js?v=17"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -267,6 +267,10 @@
             <span class="h-ticker__sym">BANKNIFTY</span>
             <span id="hdr-bnf-ticker" class="font-bold text-profit tabular-nums">--</span>
           </span>
+          <span class="h-ticker__item hidden lg:inline-flex">
+            <span class="h-ticker__sym">SENSEX</span>
+            <span id="hdr-sx-ticker" class="font-bold text-profit tabular-nums">--</span>
+          </span>
           <span class="h-ticker__item hidden xl:inline-flex">
             <span class="h-ticker__sym">INDIA VIX</span>
             <span id="hdr-vix-ticker" class="font-bold text-primary tabular-nums">--</span>
@@ -350,7 +354,7 @@
             <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums">(R: ₹0.00 | UR: ₹0.00)</span>
           </div>
           <div class="flex items-center justify-between text-[11px] font-data-mono-sm text-on-surface-variant pt-1 border-t border-outline-variant/25">
-            <span id="rad-order-lock-mode">Concurrent NF + BNF: <b class="text-profit">ON</b></span>
+            <span id="rad-order-lock-mode">Concurrent NF + BNF + SX: <b class="text-profit">ON</b></span>
             <span>Allocated: <b id="rad-capital" class="text-on-surface tabular-nums">₹1,00,000</b></span>
           </div>
         </div>
@@ -360,14 +364,14 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="db-sum__tag">DEPLOYED</span>
-              <span class="font-label-caps text-on-surface-variant uppercase font-bold">OPTION 2 DUAL ENGINE &bull; 10:00–13:15 IST</span>
+              <span class="font-label-caps text-on-surface-variant uppercase font-bold">NF + BNF + SENSEX &bull; PLAN B (WED OFF)</span>
             </div>
             <span id="rad-quota-state" class="db-status db-status--ok">READY</span>
           </div>
           <div class="grid grid-cols-3 gap-2 my-0.5 font-data-mono-sm tabular-nums">
             <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
               <span class="font-label-caps text-on-surface-variant block">ACTIVE INDICES</span>
-              <b id="tt-active-strats-cnt" class="text-[15px] text-on-surface">2 / 2</b>
+              <b id="tt-active-strats-cnt" class="text-[15px] text-on-surface">3 / 3</b>
             </div>
             <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
               <span class="font-label-caps text-on-surface-variant block">OPEN LEGS</span>
@@ -415,14 +419,14 @@
         <div class="db-panel__head">
           <div class="flex items-center gap-3 flex-wrap">
             <div class="db-scope" role="tablist">
-              <button type="button" onclick="setTtScope('ALL')" data-ttscope="ALL" class="tt-scope-btn db-scope__tab is-active">All (<span id="tt-cnt-all">2</span>)</button>
-              <button type="button" onclick="setTtScope('ACTIVE')" data-ttscope="ACTIVE" class="tt-scope-btn db-scope__tab">Active (<span id="tt-cnt-active">2</span>)</button>
+              <button type="button" onclick="setTtScope('ALL')" data-ttscope="ALL" class="tt-scope-btn db-scope__tab is-active">All (<span id="tt-cnt-all">3</span>)</button>
+              <button type="button" onclick="setTtScope('ACTIVE')" data-ttscope="ACTIVE" class="tt-scope-btn db-scope__tab">Active (<span id="tt-cnt-active">3</span>)</button>
               <button type="button" onclick="setTtScope('OPEN')" data-ttscope="OPEN" class="tt-scope-btn db-scope__tab">Entered / Open (<span id="tt-cnt-open">0</span>)</button>
               <button type="button" onclick="setTtScope('PAUSED')" data-ttscope="PAUSED" class="tt-scope-btn db-scope__tab">Paused (<span id="tt-cnt-paused">0</span>)</button>
             </div>
 
             <!-- Inline Index Enable Switches -->
-            <div class="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 font-data-mono-sm">
+            <div class="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 font-data-mono-sm flex-wrap">
               <span class="font-label-caps text-on-surface-variant">DEPLOYED INDICES:</span>
               <label class="inline-flex items-center gap-1 cursor-pointer select-none">
                 <input id="tt-chk-nifty" type="checkbox" checked onchange="toggleSingleIndex('NIFTY', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
@@ -431,6 +435,10 @@
               <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-1">
                 <input id="tt-chk-bnf" type="checkbox" checked onchange="toggleSingleIndex('BANKNIFTY', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
                 <span class="font-bold text-on-surface">BANKNIFTY</span>
+              </label>
+              <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-1">
+                <input id="tt-chk-sensex" type="checkbox" checked onchange="toggleSingleIndex('SENSEX', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
+                <span class="font-bold text-on-surface">SENSEX</span>
               </label>
             </div>
           </div>
@@ -446,6 +454,9 @@
             </button>
           </div>
         </div>
+
+        <!-- Per-Index Weekday Schedule Bar (Plan B - Wed OFF) -->
+        <div id="desk-weekday-sched-bar" class="px-4 py-2 bg-surface-container-low/70 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-data-mono-sm"></div>
 
         <!-- ATM Option Protection & Strategy View Panel -->
         <div id="desk-atm-panel" class="px-4 py-2.5 bg-surface-container/60 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-body-sm"></div>
@@ -682,7 +693,7 @@
               <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
               <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">1Y BACKTEST</span>
             </div>
-            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; NF+SX 2L &#8377;10k Cap + BNF 2L Uncapped &bull; 12:00 BE (+&#8377;5k &rarr; +&#8377;300)</span>
+            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; Plan B (Wed OFF) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00 BE</span>
           </div>
         </div>
 
@@ -716,6 +727,9 @@
           </div>
         </div>
       </div>
+
+      <!-- Client-Side Per-Index Lot Size Filter & Required Capital Strip -->
+      <div id="desk-bt-lot-capital-root" class="w-full"></div>
 
       <!-- Full Backtest Insights Suite (7 KPIs, Run Summary Equity Curve, Year/Heatmap, Transactions Analytics) -->
       <div id="bt-insights-root" class="w-full"></div>
@@ -780,6 +794,10 @@
                   <input id="bt-run-use-gates" type="checkbox" checked class="w-3.5 h-3.5 accent-indigo-500 rounded"/>
                   <span>Live Gates</span>
                 </label>
+                <label class="inline-flex items-center gap-1 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
+                  <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+                  <span>Plan B (Wed OFF)</span>
+                </label>
                 <button id="btn-run-backtest" onclick="runDesktopBacktest(true)" type="button" class="h-7 px-3 rounded bg-primary-container text-on-primary-fixed font-label-caps text-[10.5px] font-bold cursor-pointer">RUN LIVE BACKTEST</button>
             </div>
 
@@ -835,9 +853,9 @@
                   <span class="font-body-sm text-on-surface-variant">Active Trading Mode</span>
                   <button id="btn-ana-toggle-mode" type="button" class="px-3 py-1 rounded bg-surface-container-high font-label-caps text-label-caps font-bold text-profit cursor-pointer">PAPER</button>
                 </div>
-                <div class="flex items-center justify-between text-body-sm py-1 border-y border-outline-variant/20">
+                <div class="flex items-center justify-between text-body-sm py-1 border-y border-outline-variant/20 flex-wrap gap-2">
                   <span class="text-on-surface-variant">Strategy Indices</span>
-                  <div class="flex items-center gap-3 font-data-mono-sm font-bold">
+                  <div class="flex items-center gap-3 font-data-mono-sm font-bold flex-wrap">
                     <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
                       <input id="chk-strat-nifty" type="checkbox" onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
                       <span class="text-on-surface">NIFTY</span>
@@ -846,8 +864,13 @@
                       <input id="chk-strat-bnf" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
                       <span class="text-on-surface">BANKNIFTY</span>
                     </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input id="chk-strat-sensex" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
+                      <span class="text-on-surface">SENSEX</span>
+                    </label>
                   </div>
                 </div>
+                <div id="ana-weekday-sched-box" class="py-1.5 border-b border-outline-variant/20 space-y-1.5 font-data-mono-sm text-[11px]"></div>
                 <div class="flex items-center justify-between text-body-sm">
                   <span class="text-on-surface-variant">Daily Max Loss Guardrail</span>
                   <span id="ana-max-loss" class="font-data-mono-sm text-loss font-bold">--</span>
@@ -1020,7 +1043,9 @@
             <label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">Exchange</label>
             <select id="mo-exch" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 text-on-surface">
               <option value="NFO">NFO</option>
+              <option value="BFO">BFO</option>
               <option value="NSE">NSE</option>
+              <option value="BSE">BSE</option>
               <option value="MCX">MCX</option>
             </select>
           </div>
@@ -1346,8 +1371,14 @@
       let deskPollStartedAt = 0;
       let ttScope = 'ALL';
       let ttAllDrawersOpen = true;
-      const ttDrawerState = { NIFTY: true, BANKNIFTY: true };
-      const spotHistory = { NIFTY: [], BANKNIFTY: [] };
+      const ttDrawerState = { NIFTY: true, BANKNIFTY: true, SENSEX: true };
+      const spotHistory = { NIFTY: [], BANKNIFTY: [], SENSEX: [] };
+      const WD_CODES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+      const PLAN_B_WEEKDAYS = {
+        NIFTY: ['Mon', 'Tue', 'Fri'],
+        BANKNIFTY: ['Tue', 'Fri'],
+        SENSEX: ['Tue', 'Thu', 'Fri']
+      };
 
       window.setTtScope = (scope) => {
         ttScope = scope;
@@ -1366,22 +1397,113 @@
         ttAllDrawersOpen = !ttAllDrawersOpen;
         ttDrawerState.NIFTY = ttAllDrawersOpen;
         ttDrawerState.BANKNIFTY = ttAllDrawersOpen;
+        ttDrawerState.SENSEX = ttAllDrawersOpen;
         const lbl = document.getElementById('tt-expand-lbl');
         if (lbl) lbl.textContent = ttAllDrawersOpen ? 'Collapse Radar & Legs' : 'Expand Radar & Legs';
         renderRadarCards();
       };
 
       window.toggleSingleIndex = async (idx, checked) => {
-        const en = snap.enabled_indices || { NIFTY: true, BANKNIFTY: true };
+        const en = snap.enabled_indices || { NIFTY: true, BANKNIFTY: true, SENSEX: true };
         const nf = idx === 'NIFTY' ? Boolean(checked) : (en.NIFTY !== false);
         const bnf = idx === 'BANKNIFTY' ? Boolean(checked) : (en.BANKNIFTY !== false);
+        const sx = idx === 'SENSEX' ? Boolean(checked) : (en.SENSEX !== false);
         try {
-          const r = await A.api.setEnabledIndices(nf, bnf);
+          const r = await A.api.setEnabledIndices(nf, bnf, sx);
           snap = r.snapshot || snap;
           renderAll();
           A.showToast(r.message || `${idx} deployment ${checked ? 'activated' : 'paused'}`, r.ok ? 'info' : 'warn');
         } catch (e) { A.showToast(e.message, 'error'); }
       };
+
+      function getCurrentWeekdaySchedule() {
+        const ws = snap.weekday_schedule || {};
+        const rawMap = ws.index_weekdays || {};
+        return {
+          enabled: ws.enabled !== false,
+          today: ws.today || '',
+          index_weekdays: {
+            NIFTY: Array.isArray(rawMap.NIFTY) ? rawMap.NIFTY.slice() : PLAN_B_WEEKDAYS.NIFTY.slice(),
+            BANKNIFTY: Array.isArray(rawMap.BANKNIFTY) ? rawMap.BANKNIFTY.slice() : PLAN_B_WEEKDAYS.BANKNIFTY.slice(),
+            SENSEX: Array.isArray(rawMap.SENSEX) ? rawMap.SENSEX.slice() : PLAN_B_WEEKDAYS.SENSEX.slice()
+          }
+        };
+      }
+
+      window.toggleWeekdaySchedEnabled = async (enabled) => {
+        try {
+          const r = await A.api.setWeekdaySchedule(Boolean(enabled));
+          snap = r.snapshot || snap;
+          renderAll();
+          A.showToast(r.message || 'Weekday schedule updated');
+        } catch (e) { A.showToast(e.message, 'error'); }
+      };
+
+      window.toggleIndexWeekdayDay = async (idx, day) => {
+        const ws = getCurrentWeekdaySchedule();
+        const cur = new Set(ws.index_weekdays[idx] || []);
+        if (cur.has(day)) cur.delete(day); else cur.add(day);
+        ws.index_weekdays[idx] = WD_CODES.filter(d => cur.has(d));
+        try {
+          const r = await A.api.setWeekdaySchedule(ws.enabled, ws.index_weekdays);
+          snap = r.snapshot || snap;
+          renderAll();
+          A.showToast(r.message || `${idx} schedule updated`);
+        } catch (e) { A.showToast(e.message, 'error'); }
+      };
+
+      window.resetWeekdaySchedulePlanB = async () => {
+        try {
+          const r = await A.api.setWeekdaySchedule(true, PLAN_B_WEEKDAYS);
+          snap = r.snapshot || snap;
+          renderAll();
+          A.showToast('Plan B Weekday Schedule applied (Wed OFF)');
+        } catch (e) { A.showToast(e.message, 'error'); }
+      };
+
+      function renderDesktopWeekdaySchedules() {
+        const ws = getCurrentWeekdaySchedule();
+        const rowsHtml = ['NIFTY', 'BANKNIFTY', 'SENSEX'].map((idx) => {
+          const shortIdx = idx === 'BANKNIFTY' ? 'BNF' : (idx === 'SENSEX' ? 'SX' : 'NF');
+          const days = new Set(ws.index_weekdays[idx] || []);
+          const pills = WD_CODES.map((d) => {
+            const on = days.has(d);
+            const isWed = d === 'Wed';
+            const cls = on
+              ? 'bg-primary-container text-on-primary-fixed font-bold'
+              : (isWed ? 'bg-error-container/25 text-loss opacity-75' : 'bg-surface-container text-on-surface-variant opacity-70');
+            return `<button type="button" onclick="toggleIndexWeekdayDay('${idx}','${d}')" class="px-1.5 py-0.5 rounded text-[10px] font-label-caps cursor-pointer ${cls}" title="Toggle ${d} for ${idx}">${d}</button>`;
+          }).join('');
+          return `<div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container border border-outline-variant/25">
+            <span class="font-bold text-on-surface">${shortIdx}:</span>
+            <div class="inline-flex items-center gap-0.5">${pills}</div>
+          </div>`;
+        }).join('');
+
+        const barEl = document.getElementById('desk-weekday-sched-bar');
+        if (barEl) {
+          barEl.innerHTML = `<div class="flex items-center gap-2 flex-wrap">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="toggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
+              <span class="font-label-caps font-bold ${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">DAY SCHEDULE (${ws.enabled ? (ws.today ? `TODAY: ${esc(ws.today)}` : 'ACTIVE') : 'ALL WEEKDAYS'})</span>
+            </label>
+            ${rowsHtml}
+          </div>
+          <button type="button" onclick="resetWeekdaySchedulePlanB()" class="px-2.5 py-1 rounded bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">PLAN B (WED OFF)</button>`;
+        }
+
+        const anaBox = document.getElementById('ana-weekday-sched-box');
+        if (anaBox) {
+          anaBox.innerHTML = `<div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="toggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
+              <span class="text-on-surface-variant font-label-caps">Weekday Filter: <b class="${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">${ws.enabled ? 'ON (Plan B Wed OFF)' : 'OFF (All Days)'}</b></span>
+            </label>
+            <button type="button" onclick="resetWeekdaySchedulePlanB()" class="px-2 py-0.5 rounded bg-surface-container-high text-profit font-label-caps text-[9.5px] font-bold cursor-pointer">RESET PLAN B</button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${rowsHtml}</div>`;
+        }
+      }
 
       function startDesktopPolling() {
         if (deskPollTimer) clearInterval(deskPollTimer);
@@ -1498,9 +1620,12 @@
 
         const nif = snap.indices.NIFTY || {};
         const bnf = snap.indices.BANKNIFTY || {};
+        const sx = snap.indices.SENSEX || {};
         document.getElementById('hdr-index-range').textContent = `${A.fmtNum(nif.spot_ltp, 2)} [H:${A.fmtNum(nif.orh, 0)} L:${A.fmtNum(nif.orl, 0)}]`;
         const bnfTick = document.getElementById('hdr-bnf-ticker');
         if (bnfTick) bnfTick.textContent = `${A.fmtNum(bnf.spot_ltp, 2)} [H:${A.fmtNum(bnf.orh, 0)} L:${A.fmtNum(bnf.orl, 0)}]`;
+        const sxTick = document.getElementById('hdr-sx-ticker');
+        if (sxTick) sxTick.textContent = `${A.fmtNum(sx.spot_ltp, 2)} [H:${A.fmtNum(sx.orh, 0)} L:${A.fmtNum(sx.orl, 0)}]`;
         const vixTick = document.getElementById('hdr-vix-ticker');
         if (vixTick) vixTick.textContent = snap.india_vix ? Number(snap.india_vix).toFixed(2) : '--';
 
@@ -1529,7 +1654,7 @@
         if (lockEl) {
           const isConc = snap.allow_concurrent_indices !== false && (!(snap.strategy_config) || snap.strategy_config.allow_concurrent_indices !== false);
           lockEl.innerHTML = isConc
-            ? 'Concurrent NF + BNF: <b class="text-profit">ON (1/Index)</b>'
+            ? 'Concurrent NF + BNF + SX: <b class="text-profit">ON (1/Index)</b>'
             : 'Single-Order Lock: <b class="text-amber-tactical">1 Active Total</b>';
         }
         document.getElementById('rad-vix').textContent = snap.india_vix ? Number(snap.india_vix).toFixed(2) : '--';
@@ -1548,19 +1673,22 @@
         document.getElementById('rad-orb-window').textContent = `ORB: ${snap.orb_start_time || '09:15'} - ${snap.orb_end_time || '09:30'} (${snap.orb_window_minutes || 15}m)`;
         document.getElementById('rad-cutoff').textContent = `WINDOW ${snap.entry_start_time || '10:00'} - ${snap.entry_cutoff_time || '13:15'} IST`;
 
-        const enIdx = snap.enabled_indices || { NIFTY: true, BANKNIFTY: true };
+        const enIdx = snap.enabled_indices || { NIFTY: true, BANKNIFTY: true, SENSEX: true };
         const ttChkNf = document.getElementById('tt-chk-nifty');
         const ttChkBnf = document.getElementById('tt-chk-bnf');
+        const ttChkSx = document.getElementById('tt-chk-sensex');
         if (ttChkNf && typeof enIdx.NIFTY === 'boolean') ttChkNf.checked = enIdx.NIFTY;
         if (ttChkBnf && typeof enIdx.BANKNIFTY === 'boolean') ttChkBnf.checked = enIdx.BANKNIFTY;
-        const activeStratsCnt = (enIdx.NIFTY !== false ? 1 : 0) + (enIdx.BANKNIFTY !== false ? 1 : 0);
+        if (ttChkSx && typeof enIdx.SENSEX === 'boolean') ttChkSx.checked = enIdx.SENSEX;
+        const activeStratsCnt = (enIdx.NIFTY !== false ? 1 : 0) + (enIdx.BANKNIFTY !== false ? 1 : 0) + (enIdx.SENSEX !== false ? 1 : 0);
         const actEl = document.getElementById('tt-active-strats-cnt');
-        if (actEl) actEl.textContent = `${activeStratsCnt} / 2`;
+        if (actEl) actEl.textContent = `${activeStratsCnt} / 3`;
         const legsEl = document.getElementById('tt-open-legs-cnt');
         if (legsEl) legsEl.textContent = `${posCount} ACTIVE`;
         const maxLossSum = document.getElementById('tt-sum-maxloss');
         if (maxLossSum) maxLossSum.textContent = `-${A.fmtINR(snap.max_daily_loss || 10000, 0)}`;
 
+        renderDesktopWeekdaySchedules();
         renderRadarCards();
         renderRadarEvents();
         renderPositionsTab();
@@ -1697,8 +1825,11 @@
                 [stLbl, stOk || Boolean(r.ce_price_ok || r.pe_price_ok)]
               ];
           const lots = Number(r.lots || 1);
-          const lotSize = Number(r.lot_size || (idx === 'NIFTY' ? 65 : 30));
+          const lotSize = Number(r.lot_size || (A.INDEX_LOT_SIZES && A.INDEX_LOT_SIZES[idx]) || 30);
           const totalQty = Number(r.total_qty || (lots * lotSize));
+          const isSchedToday = r.is_scheduled_today !== false;
+          const schedDays = Array.isArray(r.scheduled_weekdays) ? r.scheduled_weekdays.join('·') : '';
+          const lossCap = Number(r.daily_loss_cap ?? (idx === 'BANKNIFTY' ? 0 : lots * 5000));
           const prd = r.product_type || 'M';
           const distStr = r.dist_to_orh !== null && r.dist_to_orh !== undefined
             ? `${is04011 ? 'UP' : isGann ? 'VAH' : isHybrid ? 'RED' : 'ORH'} ${r.dist_to_orh > 0 ? '+' : ''}${r.dist_to_orh}`
@@ -1721,6 +1852,9 @@
           } else if (!isEnabled) {
             statusCls = 'db-status--paused';
             statusTxt = 'PAUSED';
+          } else if (!isSchedToday) {
+            statusCls = 'db-status--paused';
+            statusTxt = `OFF TODAY (${esc(r.today_weekday || '')})`;
           } else if (idxPositions.length > 0) {
             statusCls = 'db-status--ok';
             statusTxt = 'LIVE ENTERED';
@@ -1757,7 +1891,8 @@
                   <span>${esc(stBadgeTxt)}</span>
                   <span>&bull;</span>
                   <span>Est. Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b></span>
-                  ${(is04011 && idx === 'BANKNIFTY') ? `<span>&bull;</span><span class="text-profit font-bold">Uncapped</span>` : ''}
+                  ${schedDays ? `<span>&bull;</span><span class="${isSchedToday ? 'text-profit' : 'text-amber-tactical'} font-semibold">${esc(schedDays)}</span>` : ''}
+                  ${is04011 ? `<span>&bull;</span><span class="${(idx === 'BANKNIFTY' || lossCap === 0) ? 'text-profit font-bold' : 'text-on-surface-variant'}">${(idx === 'BANKNIFTY' || lossCap === 0) ? 'Uncapped' : `Cap ${A.fmtINR(lossCap, 0)}`}</span>` : ''}
                   ${(is04011 && Number(r.effective_be_trigger_mtm) > 0) ? `<span>&bull;</span><span>BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b> (${lots}L)</span>` : ''}
                 </div>
               </div>
@@ -1770,7 +1905,7 @@
                     <span class="font-bold ${isEnabled ? 'text-profit' : 'text-on-surface-variant'}">${isEnabled ? 'DEPLOYED' : 'PAUSED'}</span>
                   </label>
                 </div>
-                <span class="font-label-caps text-on-surface-variant">NFO ATM CE/PE</span>
+                <span class="font-label-caps text-on-surface-variant">${idx === 'SENSEX' ? 'BFO' : 'NFO'} ATM CE/PE</span>
               </div>
 
               <!-- Col 3: Broker & Product Switcher -->
@@ -2182,6 +2317,7 @@
             entry_cutoff_time: (document.getElementById('bt-run-end') && document.getElementById('bt-run-end').value) || (strat === 'NIFTY_04011_ST' ? '14:00' : '15:00'),
             orb_window_minutes: Number((document.getElementById('bt-run-orb') && document.getElementById('bt-run-orb').value) || 5),
             use_live_gates: document.getElementById('bt-run-use-gates') ? document.getElementById('bt-run-use-gates').checked : true,
+            use_weekday_schedule: document.getElementById('bt-run-weekday-sched') ? document.getElementById('bt-run-weekday-sched').checked : true,
             save: false,
           });
           backtestTrades = res.trades || [];
@@ -2197,16 +2333,26 @@
       };
 
       function renderBacktest() {
-        let trades = backtestTrades.slice();
+        let filtered = backtestTrades.slice();
         if (btIndex !== 'ALL') {
-          trades = trades.filter(t => String(t.idx || t.index_name || '').toUpperCase() === btIndex);
+          filtered = filtered.filter(t => String(t.idx || t.index_name || '').toUpperCase() === btIndex);
         }
-        if (btHorizon !== 'ALL' && trades.length) {
+        if (btHorizon !== 'ALL' && filtered.length) {
           const days = Number(btHorizon);
-          const dates = Array.from(new Set(trades.map(t => t.date))).sort();
+          const dates = Array.from(new Set(filtered.map(t => t.date))).sort();
           const cutoffDate = dates[Math.max(0, dates.length - days)];
-          trades = trades.filter(t => t.date >= cutoffDate);
+          filtered = filtered.filter(t => t.date >= cutoffDate);
         }
+        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('desk-bt-lot-capital-root') : { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+        const capInfo = A.renderLotCapitalPanel
+          ? A.renderLotCapitalPanel('desk-bt-lot-capital-root', filtered, {
+              compact: false,
+              onChange: () => renderBacktest()
+            })
+          : null;
+        const trades = A.scaleTradesByIndexLots
+          ? A.scaleTradesByIndexLots(filtered, lotMap)
+          : filtered;
         const pnls = trades.map(t => Number(t.net ?? t.pnl ?? 0));
         const total = pnls.reduce((a, b) => a + b, 0);
         const wins = pnls.filter(p => p > 0);
@@ -2321,8 +2467,11 @@
           }
         }
         if (A.renderBacktestInsights) {
+          const effCap = (capInfo && capInfo.recommendedCapital > 0)
+            ? capInfo.recommendedCapital
+            : Number((backtestMeta && backtestMeta.capital) || (snap && snap.capital) || 100000);
           A.renderBacktestInsights('bt-insights-root', trades, {
-            capital: Number((backtestMeta && backtestMeta.capital) || (snap && snap.capital) || 100000)
+            capital: effCap
           });
         }
         if (A.renderDayWiseTable) {
@@ -2355,8 +2504,10 @@
         const enIdx = snap.enabled_indices || {};
         const chkNf = document.getElementById('chk-strat-nifty');
         const chkBnf = document.getElementById('chk-strat-bnf');
+        const chkSx = document.getElementById('chk-strat-sensex');
         if (chkNf && typeof enIdx.NIFTY === 'boolean') chkNf.checked = enIdx.NIFTY;
         if (chkBnf && typeof enIdx.BANKNIFTY === 'boolean') chkBnf.checked = enIdx.BANKNIFTY;
+        if (chkSx && typeof enIdx.SENSEX === 'boolean') chkSx.checked = enIdx.SENSEX;
         const maxLossTag = snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO';
         document.getElementById('ana-max-loss').textContent = `${A.fmtINR(snap.max_daily_loss || 10000, 0)} (${maxLossTag})`;
         const wg = snap.weekly_guard || {};
@@ -2399,7 +2550,7 @@
         document.getElementById('ana-ip').textContent = snap.public_ip || '--';
         const bipEl = document.getElementById('ana-backup-ip-status');
         if (bipEl) bipEl.textContent = snap.backup_ip_status || 'MONITORING';
-        document.getElementById('ana-contracts').textContent = `${snap.cached_contracts || 0} NFO`;
+        document.getElementById('ana-contracts').textContent = `${snap.cached_contracts || 0} NFO/BFO`;
         const used = Number(broker.margin_used || 0);
         const totalCash = Math.max(used, Number(broker.cash || snap.capital || 1));
         const pct = Math.min(100, Math.round((used / Math.max(1, totalCash)) * 100));
@@ -2511,8 +2662,9 @@
       window.handleToggleStrategyIndices = async () => {
         const nf = Boolean(document.getElementById('chk-strat-nifty')?.checked);
         const bnf = Boolean(document.getElementById('chk-strat-bnf')?.checked);
+        const sx = Boolean(document.getElementById('chk-strat-sensex')?.checked);
         try {
-          const r = await A.api.setEnabledIndices(nf, bnf);
+          const r = await A.api.setEnabledIndices(nf, bnf, sx);
           snap = r.snapshot || snap;
           renderAll();
           A.showToast(r.message || 'Strategy indices updated', r.ok ? 'info' : 'warn');

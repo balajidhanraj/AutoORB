@@ -67,7 +67,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=13" in html
-            assert "/static/api_client.js?v=16" in html
+            assert "/static/api_client.js?v=17" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
             assert "handleSyncBackupIp" in html
@@ -92,7 +92,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=13" in mhtml
-                assert "/static/api_client.js?v=16" in mhtml
+                assert "/static/api_client.js?v=17" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml
                 assert "mSyncBackupIp" in mhtml
@@ -347,7 +347,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=13" in content
-    assert "./static/api_client.js?v=16" in content
+    assert "./static/api_client.js?v=17" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -523,7 +523,7 @@ def test_max_daily_loss_guardrail_and_halt_resets(tmp_path: Path) -> None:
             assert d_set["snapshot"]["max_daily_loss"] == 7500.0
 
             # 2. Simulate daily order max, weekly loss circuit breaker, daily MTM loss, and system halt
-            now_ist = datetime.now(IST)
+            now_ist = datetime(2026, 12, 4, 10, 30, 0, tzinfo=IST)  # Fixed Friday (scheduled day for NIFTY)
             cal_week = (now_ist.year, now_ist.isocalendar()[1])
             orch.risk_manager.trades_taken_today = 2
             orch.risk_manager.weekly_losses[cal_week] = 2

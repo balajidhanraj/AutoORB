@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=16"></script>
+  <script src="/static/api_client.js?v=17"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -112,6 +112,10 @@
             <option value="CACHE">Local Cache</option>
             <option value="YAHOO">Yahoo Live (≤60D)</option>
           </select>
+          <label class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface-container text-profit font-label-caps text-[10px] font-bold cursor-pointer">
+            <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+            <span>Plan B (Wed OFF)</span>
+          </label>
           <button id="bt-run-live-btn" type="button" class="h-8 px-3.5 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN LIVE BACKTEST</button>
         </div>
         <span id="bt-source-badge" class="px-2.5 py-1 rounded-lg bg-surface-container text-profit font-data-mono-sm text-[11px] font-bold">SOURCE: AUTO</span>
@@ -135,6 +139,9 @@
         </div>
       </div>
     </section>
+
+    <!-- Client-Side Per-Index Lot Size Filter & Intraday Required Capital Panel -->
+    <section id="bt-lot-capital-root"></section>
 
     <!-- Full Backtest Insights Suite (7 KPIs, Run Summary Equity Curve, Year/Heatmap, Transactions Analytics) -->
     <section id="bt-insights-root"></section>
@@ -200,18 +207,30 @@
 
       function normalizeTrade(t, fallbackMode = 'BACKTEST') {
         const net = Number(t.net ?? t.net_pnl ?? t.pnl ?? 0);
+        const idx = String(t.idx || t.index_name || 'OTHER').toUpperCase();
+        const qty = Number(t.qty ?? t.quantity ?? 0);
+        const unitLot = (A.INDEX_LOT_SIZES && A.INDEX_LOT_SIZES[idx]) || 1;
+        const lots = Number(t.lots) || (qty > 0 ? Math.max(1, Math.round(qty / unitLot)) : 1);
+        const charges = Number(t.charges ?? t.charges_est ?? 0);
+        const gross = (t.gross !== undefined && t.gross !== null)
+          ? Number(t.gross)
+          : ((t.gross_pnl !== undefined && t.gross_pnl !== null) ? Number(t.gross_pnl) : (net + charges));
         return {
           id: String(t.id || t.trade_id || ''),
           date: String(t.date || ''),
-          idx: String(t.idx || t.index_name || 'OTHER').toUpperCase(),
+          idx,
           tsym: String(t.tradingsymbol || `${t.idx || t.index_name || ''} ${t.strike || ''} ${t.side || t.signal_type || ''}`).trim(),
           side: String(t.side || t.signal_type || ''),
-          qty: Number(t.qty ?? t.quantity ?? 0),
+          lots,
+          qty,
           in_t: String(t.in_t || t.entry_time || ''),
           in_px: Number(t.in_px ?? t.entry_price ?? 0),
           out_t: String(t.out_t || t.exit_time || ''),
           out_px: Number(t.out_px ?? t.exit_price ?? 0),
+          gross,
+          charges,
           reason: String(t.reason || t.exit_reason || fallbackMode),
+          weekday: String(t.weekday || ''),
           net
         };
       }
@@ -220,7 +239,9 @@
         const el = document.getElementById('bt-source-badge');
         if (!el) return;
         const prof = btMeta.strategy_profile || 'NIFTY_04011_ST';
-        const profLbl = prof === 'NIFTY_04011_ST' ? 'Option 1 (0.4011% + ST + BE)' : prof;
+        const profLbl = prof === 'NIFTY_04011_ST'
+          ? (btMeta.use_weekday_schedule === false ? 'Option 1 (All Days)' : 'Plan B Option 1 (Wed OFF)')
+          : prof;
         const cov = (btMeta.start_date || (btMeta.data_meta && btMeta.data_meta.coverage_start))
           ? ` • ${btMeta.start_date || btMeta.data_meta.coverage_start} → ${btMeta.end_date || btMeta.data_meta.coverage_end}`
           : '';
@@ -235,12 +256,14 @@
           const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
           const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
           const indices = btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [btIndex];
+          const useWd = document.getElementById('bt-run-weekday-sched') ? document.getElementById('bt-run-weekday-sched').checked : true;
           const res = await A.api.runBacktest({
             strategy_profile: strat,
             lookback_days: lookback,
             data_source: source,
             force_refresh: forceRefresh,
             indices,
+            use_weekday_schedule: useWd,
             use_live_gates: true,
             save: false,
           });
@@ -333,26 +356,37 @@
       }
 
       function renderBacktest() {
-        let trades = allTrades.slice();
+        let filtered = allTrades.slice();
         if (btIndex !== 'ALL') {
-          trades = trades.filter(t => t.idx === btIndex);
+          filtered = filtered.filter(t => t.idx === btIndex);
         }
-        if (btHorizon !== 'ALL' && trades.length) {
+        if (btHorizon !== 'ALL' && filtered.length) {
           const days = Number(btHorizon);
-          const dates = Array.from(new Set(trades.map(t => t.date))).sort();
+          const dates = Array.from(new Set(filtered.map(t => t.date))).sort();
           const cutoffDate = dates[Math.max(0, dates.length - days)];
-          trades = trades.filter(t => t.date >= cutoffDate);
+          filtered = filtered.filter(t => t.date >= cutoffDate);
         }
 
         const q = (document.getElementById('bt-search').value || '').trim().toLowerCase();
         if (q) {
-          trades = trades.filter(t =>
+          filtered = filtered.filter(t =>
             t.date.toLowerCase().includes(q) ||
             t.idx.toLowerCase().includes(q) ||
             t.tsym.toLowerCase().includes(q) ||
             t.reason.toLowerCase().includes(q)
           );
         }
+
+        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('bt-lot-capital-root') : { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+        const capInfo = A.renderLotCapitalPanel
+          ? A.renderLotCapitalPanel('bt-lot-capital-root', filtered, {
+              compact: false,
+              onChange: () => renderBacktest()
+            })
+          : null;
+        const trades = A.scaleTradesByIndexLots
+          ? A.scaleTradesByIndexLots(filtered, lotMap)
+          : filtered;
 
         const pnls = trades.map(t => t.net);
         const total = pnls.reduce((a, b) => a + b, 0);
@@ -407,8 +441,11 @@
 
         renderMonthlyChart(trades);
         if (A.renderBacktestInsights) {
+          const effCap = (capInfo && capInfo.recommendedCapital > 0)
+            ? capInfo.recommendedCapital
+            : Number((btMeta && btMeta.capital) || (liveSnap && liveSnap.capital) || 100000);
           A.renderBacktestInsights('bt-insights-root', trades, {
-            capital: Number((btMeta && btMeta.capital) || (liveSnap && liveSnap.capital) || 100000)
+            capital: effCap
           });
         }
         if (A.renderDayWiseTable) {

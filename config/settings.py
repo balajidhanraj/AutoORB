@@ -6,13 +6,58 @@ import os
 from dataclasses import dataclass
 from datetime import date, time
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict, List
 
 import pytz
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator
 
 IST = pytz.timezone("Asia/Kolkata")
+
+WEEKDAY_CODES: tuple[str, ...] = ("Mon", "Tue", "Wed", "Thu", "Fri")
+_WEEKDAY_ALIASES: Dict[str, str] = {
+    "0": "Mon",
+    "MON": "Mon",
+    "MONDAY": "Mon",
+    "1": "Tue",
+    "TUE": "Tue",
+    "TUESDAY": "Tue",
+    "2": "Wed",
+    "WED": "Wed",
+    "WEDNESDAY": "Wed",
+    "3": "Thu",
+    "THU": "Thu",
+    "THURSDAY": "Thu",
+    "4": "Fri",
+    "FRI": "Fri",
+    "FRIDAY": "Fri",
+}
+DEFAULT_INDEX_WEEKDAYS: Dict[str, tuple[str, ...]] = {
+    "NIFTY": ("Mon", "Tue", "Fri"),
+    "BANKNIFTY": ("Tue", "Fri"),
+    "SENSEX": ("Tue", "Thu", "Fri"),
+}
+
+
+def normalize_weekdays(values: Any) -> List[str]:
+    """Normalize weekday names or numbers into ordered short codes (Mon..Fri)."""
+    if values is None:
+        return []
+    if isinstance(values, str):
+        raw_items = [part.strip() for part in values.split(",") if part.strip()]
+    elif isinstance(values, (list, tuple, set)):
+        raw_items = list(values)
+    else:
+        raw_items = [values]
+    picked = set()
+    for item in raw_items:
+        key = str(item).strip().upper()
+        norm = _WEEKDAY_ALIASES.get(key)
+        if not norm and len(key) >= 3:
+            norm = _WEEKDAY_ALIASES.get(key[:3])
+        if norm:
+            picked.add(norm)
+    return [d for d in WEEKDAY_CODES if d in picked]
 
 # Official 2026 NSE Equity/Derivatives Trading Holidays
 NSE_HOLIDAYS_2026 = frozenset(
@@ -115,11 +160,6 @@ INDEX_SPECS: Dict[str, IndexSpec] = {
         target_premium=600.0,
         product_type="M",
     ),
-}
-
-# Backtest-only index specs (keeps INDEX_SPECS limited to NIFTY & BANKNIFTY for live trading)
-BACKTEST_INDEX_SPECS: Dict[str, IndexSpec] = {
-    **INDEX_SPECS,
     "SENSEX": IndexSpec(
         name="SENSEX",
         spot_exchange="BSE",
@@ -134,10 +174,13 @@ BACKTEST_INDEX_SPECS: Dict[str, IndexSpec] = {
         breakeven_trigger_pts=45.0,
         target1_pts=80.0,
         trail_step_pts=30.0,
-        target_premium=500.0,
+        target_premium=0.0,
         product_type="M",
     ),
 }
+
+# Backward-compatible alias for backtest modules referencing BACKTEST_INDEX_SPECS
+BACKTEST_INDEX_SPECS: Dict[str, IndexSpec] = INDEX_SPECS
 
 INDIA_VIX_EXCHANGE = "NSE"
 INDIA_VIX_TOKEN = "26017"
@@ -166,7 +209,12 @@ class AppSettings(BaseModel):
     max_daily_loss: float = Field(default=10000.0)
     max_trades_per_day: int = Field(default=4)
     enable_nifty_trading: bool = Field(default=True)
-    enable_banknifty_trading: bool = Field(default=False)
+    enable_banknifty_trading: bool = Field(default=True)
+    enable_sensex_trading: bool = Field(default=True)
+    use_weekday_schedule: bool = Field(default=True)
+    index_weekdays: Dict[str, List[str]] = Field(
+        default_factory=lambda: {k: list(v) for k, v in DEFAULT_INDEX_WEEKDAYS.items()}
+    )
 
     min_india_vix: float = Field(default=12.0)
     min_orb_range_pct: float = Field(default=0.20)
@@ -206,6 +254,7 @@ class AppSettings(BaseModel):
     allow_concurrent_indices: bool = Field(default=True)
     nifty_target_premium: float = Field(default=0.0)
     banknifty_target_premium: float = Field(default=600.0)
+    sensex_target_premium: float = Field(default=0.0)
     tuesday_expiry_boost: bool = Field(default=False)
     max_weekly_losses: int = Field(default=0)
     entry_slippage_buffer: float = Field(default=2.5)
@@ -256,6 +305,8 @@ class AppSettings(BaseModel):
             return max(0.0, float(self.nifty_target_premium))
         if key == "BANKNIFTY":
             return max(0.0, float(self.banknifty_target_premium))
+        if key == "SENSEX":
+            return max(0.0, float(self.sensex_target_premium))
         spec = INDEX_SPECS.get(key)
         return max(0.0, float(spec.target_premium)) if spec else 0.0
 
@@ -305,7 +356,17 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         max_daily_loss=float(os.getenv("MAX_DAILY_LOSS", "10000") or 10000),
         max_trades_per_day=int(os.getenv("MAX_TRADES_PER_DAY", "4") or 4),
         enable_nifty_trading=_parse_bool(os.getenv("ENABLE_NIFTY_TRADING"), default=True),
-        enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=False),
+        enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=True),
+        enable_sensex_trading=_parse_bool(os.getenv("ENABLE_SENSEX_TRADING"), default=True),
+        use_weekday_schedule=_parse_bool(os.getenv("USE_WEEKDAY_SCHEDULE"), default=True),
+        index_weekdays={
+            idx: (
+                normalize_weekdays(os.getenv(f"{idx}_WEEKDAYS"))
+                if os.getenv(f"{idx}_WEEKDAYS") is not None
+                else list(DEFAULT_INDEX_WEEKDAYS[idx])
+            )
+            for idx in ("NIFTY", "BANKNIFTY", "SENSEX")
+        },
         min_india_vix=float(os.getenv("MIN_INDIA_VIX", "12.0") or 12.0),
         min_orb_range_pct=float(os.getenv("MIN_ORB_RANGE_PCT", "0.20") or 0.20),
         max_orb_range_pct=float(os.getenv("MAX_ORB_RANGE_PCT", "0.85") or 0.85),
@@ -346,6 +407,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         allow_concurrent_indices=_parse_bool(os.getenv("ALLOW_CONCURRENT_INDICES"), default=True),
         nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "600.0") or 600.0),
+        sensex_target_premium=float(os.getenv("SENSEX_TARGET_PREMIUM", "0.0") or 0.0),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
         signal_check_interval_sec=float(os.getenv("SIGNAL_CHECK_INTERVAL_SEC", "60.0") or 60.0),
