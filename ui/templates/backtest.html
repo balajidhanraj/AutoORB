@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=14"></script>
+  <script src="/static/api_client.js?v=15"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -144,6 +144,9 @@
       <span id="bt-peak-label"></span><div id="bt-equity-svg"></div><div id="bt-histogram"></div><div id="bt-index-breakdown"></div>
       <span id="bt-monthly-summary"></span><div id="bt-monthly-chart"></div>
     </div>
+
+    <!-- Day-Wise Combined NF + BNF Table -->
+    <div id="bt-daywise-root"></div>
 
     <!-- Full Trade Ledger Table -->
     <section class="bg-surface-container-low glass-panel rounded-xl p-4 space-y-3">
@@ -406,6 +409,9 @@
           A.renderBacktestInsights('bt-insights-root', trades, {
             capital: Number((btMeta && btMeta.capital) || (liveSnap && liveSnap.capital) || 100000)
           });
+        }
+        if (A.renderDayWiseTable) {
+          A.renderDayWiseTable('bt-daywise-root', trades, { compact: false });
         }
 
         const rows = trades.slice().reverse().slice(0, 200);

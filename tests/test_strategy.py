@@ -3357,11 +3357,24 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
     www_html = (root / "mobile" / "www" / "index.html").read_text(encoding="utf-8")
     bt_html = (root / "ui" / "templates" / "backtest.html").read_text(encoding="utf-8")
+    api_js = (root / "ui" / "static" / "api_client.js").read_text(encoding="utf-8")
+    mob_api_js = (root / "mobile" / "www" / "static" / "api_client.js").read_text(encoding="utf-8")
+
+    for js_txt in (api_js, mob_api_js):
+        assert "function buildDayWiseSummary(" in js_txt
+        assert "function renderDayWiseTable(" in js_txt
+        assert "buildDayWiseSummary," in js_txt
+        assert "renderDayWiseTable," in js_txt
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
+        assert "api_client.js?v=15" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF OPTION 1" in desk_html and "desk-bt-idx" in desk_html
+    assert "desk-bt-daywise-root" in desk_html and "renderDayWiseTable" in desk_html
+    assert "bt-daywise-root" in bt_html and "renderDayWiseTable" in bt_html
+    assert "m-bt-daywise-root" in mob_html and "renderDayWiseTable" in mob_html
+    assert "m-bt-daywise-root" in www_html and "renderDayWiseTable" in www_html
     assert "effective_be_trigger_mtm" in desk_html
     assert "effective_be_trigger_mtm" in mob_html
     assert "effective_be_trigger_mtm" in www_html

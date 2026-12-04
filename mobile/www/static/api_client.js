@@ -1470,6 +1470,432 @@
     return ins;
   }
 
+  const _dayWiseState = {};
+  const _dayWisePayload = {};
+
+  function _shortExitReason(reason) {
+    const r = String(reason || '').trim().toUpperCase();
+    if (!r) return '';
+    if (r === 'BE_PROFIT_LOCK') return 'BE';
+    if (r === 'DAILY_LOSS_CAP') return 'CAP';
+    if (r === 'SUPERTREND_SL' || r === 'SUPERTREND_TRAIL') return 'ST';
+    if (r === 'EOD_SQUAREOFF') return 'EOD';
+    return r.slice(0, 10);
+  }
+
+  function _normalizeDayWiseTrade(t) {
+    return {
+      date: String(t.date || '').trim(),
+      idx: String(t.idx || t.index_name || 'OTHER').toUpperCase(),
+      side: String(t.side || t.signal_type || '').toUpperCase(),
+      in_t: String(t.in_t || t.entry_time || ''),
+      out_t: String(t.out_t || t.exit_time || ''),
+      in_px: Number(t.in_px ?? t.entry_price ?? 0),
+      out_px: Number(t.out_px ?? t.exit_price ?? 0),
+      qty: Number(t.qty ?? t.quantity ?? 0),
+      tsym: String(t.tradingsymbol || t.tsym || ''),
+      reason: String(t.reason || t.exit_reason || ''),
+      net: Number(t.net ?? t.net_pnl ?? t.pnl ?? 0),
+      weekday: String(t.weekday || '').trim()
+    };
+  }
+
+  function buildDayWiseSummary(trades) {
+    const dayMap = {};
+    const wdShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    (trades || []).forEach((raw) => {
+      if (!raw) return;
+      const tr = _normalizeDayWiseTrade(raw);
+      if (!tr.date) return;
+      if (!dayMap[tr.date]) dayMap[tr.date] = [];
+      dayMap[tr.date].push(tr);
+    });
+
+    const sortedDates = Object.keys(dayMap).sort();
+    let cum = 0;
+    let nfTotal = 0;
+    let bnfTotal = 0;
+    let greenDays = 0;
+    let redDays = 0;
+    let bothDays = 0;
+    let bothGreen = 0;
+    let bothRed = 0;
+    let bestDay = -Infinity;
+    let worstDay = Infinity;
+    let bestDate = '';
+    let worstDate = '';
+
+    const days = sortedDates.map((dStr) => {
+      const list = dayMap[dStr].slice().sort((a, b) => a.in_t.localeCompare(b.in_t));
+      const nfTrades = [];
+      const bnfTrades = [];
+      const otherTrades = [];
+      let wd = '';
+      list.forEach((tr) => {
+        if (!wd && tr.weekday) wd = tr.weekday;
+        if (tr.idx === 'NIFTY') nfTrades.push(tr);
+        else if (tr.idx === 'BANKNIFTY') bnfTrades.push(tr);
+        else otherTrades.push(tr);
+      });
+      if (!wd) {
+        const dt = new Date(`${dStr}T12:00:00Z`);
+        wd = Number.isNaN(dt.getTime()) ? '' : wdShort[dt.getUTCDay()];
+      }
+      const nfPnl = nfTrades.length ? nfTrades.reduce((s, x) => s + x.net, 0) : null;
+      const bnfPnl = bnfTrades.length ? bnfTrades.reduce((s, x) => s + x.net, 0) : null;
+      const otherPnl = otherTrades.length ? otherTrades.reduce((s, x) => s + x.net, 0) : null;
+      const dayPnl = (nfPnl || 0) + (bnfPnl || 0) + (otherPnl || 0);
+      cum += dayPnl;
+      if (nfPnl !== null) nfTotal += nfPnl;
+      if (bnfPnl !== null) bnfTotal += bnfPnl;
+      if (dayPnl > 0) greenDays += 1;
+      else if (dayPnl < 0) redDays += 1;
+      const bothTraded = nfTrades.length > 0 && bnfTrades.length > 0;
+      if (bothTraded) {
+        bothDays += 1;
+        if (nfPnl > 0 && bnfPnl > 0) bothGreen += 1;
+        else if (nfPnl < 0 && bnfPnl < 0) bothRed += 1;
+      }
+      if (dayPnl > bestDay) { bestDay = dayPnl; bestDate = dStr; }
+      if (dayPnl < worstDay) { worstDay = dayPnl; worstDate = dStr; }
+
+      const month = dStr.slice(0, 7);
+      const searchText = [dStr, wd, month].concat(
+        list.map((x) => `${x.idx} ${x.tsym} ${x.side} ${x.reason} ${_shortExitReason(x.reason)} ${x.in_t} ${x.out_t}`)
+      ).join(' ').toLowerCase();
+
+      return {
+        date: dStr,
+        month,
+        weekday: wd,
+        nf_trades: nfTrades,
+        bnf_trades: bnfTrades,
+        other_trades: otherTrades,
+        nf_pnl: nfPnl,
+        bnf_pnl: bnfPnl,
+        other_pnl: otherPnl,
+        day_pnl: dayPnl,
+        cum_pnl: cum,
+        both_traded: bothTraded,
+        search_text: searchText
+      };
+    });
+
+    const months = Array.from(new Set(days.map((d) => d.month).filter(Boolean))).sort().reverse();
+    return {
+      days,
+      months,
+      stats: {
+        total_days: days.length,
+        green_days: greenDays,
+        red_days: redDays,
+        both_days: bothDays,
+        both_green: bothGreen,
+        both_red: bothRed,
+        nf_total: nfTotal,
+        bnf_total: bnfTotal,
+        combined_total: cum,
+        best_day: days.length ? bestDay : 0,
+        worst_day: days.length ? worstDay : 0,
+        best_date: bestDate,
+        worst_date: worstDate
+      }
+    };
+  }
+
+  function _formatTradePillsHtml(trList, compact) {
+    if (!trList || !trList.length) {
+      return '<span class="text-on-surface-variant/60">&mdash;</span>';
+    }
+    return trList.map((tr) => {
+      const sideCls = tr.side === 'CE'
+        ? 'bg-primary-container/20 text-profit'
+        : (tr.side === 'PE' ? 'bg-secondary-container/20 text-loss' : 'bg-surface-container-high text-on-surface');
+      const shortRsn = _shortExitReason(tr.reason);
+      const tip = `${tr.tsym || tr.idx} | ₹${tr.in_px.toFixed(2)}→₹${tr.out_px.toFixed(2)} | Qty ${tr.qty} | ${tr.reason} | ${fmtSignedINR(tr.net, 0)}`;
+      if (compact) {
+        return `<div class="text-[9.5px] leading-tight text-on-surface-variant" title="${escapeHtml(tip)}"><span class="px-1 py-0.2 rounded font-bold ${sideCls}">${escapeHtml(tr.side || '--')}</span> ${escapeHtml(tr.in_t)}${shortRsn ? ` · ${escapeHtml(shortRsn)}` : ''}</div>`;
+      }
+      return `<div class="inline-flex items-center gap-1 mr-1.5" title="${escapeHtml(tip)}"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${sideCls}">${escapeHtml(tr.side || '--')}</span><span class="text-on-surface-variant">${escapeHtml(tr.in_t)}&rarr;${escapeHtml(tr.out_t)}</span>${shortRsn ? `<span class="px-1 py-0.5 rounded bg-surface-container text-[9.5px] text-on-surface-variant font-bold">${escapeHtml(shortRsn)}</span>` : ''}</div>`;
+    }).join(compact ? '' : ' ');
+  }
+
+  function _getFilteredDayWiseRows(summary, st) {
+    const q = String(st.search || '').trim().toLowerCase();
+    const rows = summary.days.filter((d) => {
+      if (st.month !== 'ALL' && d.month !== st.month) return false;
+      if (st.filter === 'GREEN' && !(d.day_pnl > 0)) return false;
+      if (st.filter === 'RED' && !(d.day_pnl < 0)) return false;
+      if (st.filter === 'BOTH' && !d.both_traded) return false;
+      if (q && !d.search_text.includes(q)) return false;
+      return true;
+    });
+    return st.sort === 'desc' ? rows.slice().reverse() : rows;
+  }
+
+  function _updateDayWiseView(el, id) {
+    const payload = _dayWisePayload[id];
+    const st = _dayWiseState[id];
+    if (!payload || !st) return;
+
+    const compact = Boolean(payload.compact);
+    const summary = buildDayWiseSummary(payload.trades);
+
+    const monthSel = el.querySelector('[data-dw-month]');
+    if (monthSel) {
+      if (st.month !== 'ALL' && !summary.months.includes(st.month)) {
+        st.month = 'ALL';
+      }
+      const mOpts = ['<option value="ALL">All Months</option>'].concat(
+        summary.months.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
+      ).join('');
+      monthSel.innerHTML = mOpts;
+      monthSel.value = st.month;
+    }
+
+    el.querySelectorAll('[data-dw-filter]').forEach((btn) => {
+      const act = btn.getAttribute('data-dw-filter') === st.filter;
+      btn.className = act
+        ? 'px-2 py-1 rounded bg-surface-container-high text-primary font-label-caps text-[10px] font-bold cursor-pointer'
+        : 'px-2 py-1 rounded text-on-surface-variant font-label-caps text-[10px] cursor-pointer';
+    });
+
+    const sortBtn = el.querySelector('[data-dw-sort]');
+    if (sortBtn) {
+      sortBtn.textContent = st.sort === 'desc' ? 'Newest ↓' : 'Oldest ↑';
+    }
+
+    const searchInput = el.querySelector('[data-dw-search]');
+    if (searchInput && searchInput.value !== st.search) {
+      searchInput.value = st.search;
+    }
+
+    const rows = _getFilteredDayWiseRows(summary, st);
+    const filtNf = rows.reduce((s, d) => s + (d.nf_pnl || 0), 0);
+    const filtBnf = rows.reduce((s, d) => s + (d.bnf_pnl || 0), 0);
+    const filtComb = rows.reduce((s, d) => s + d.day_pnl, 0);
+    const filtGreen = rows.filter((d) => d.day_pnl > 0).length;
+    const filtRed = rows.filter((d) => d.day_pnl < 0).length;
+    const filtBoth = rows.filter((d) => d.both_traded).length;
+
+    const statsEl = el.querySelector('[data-dw-stats]');
+    if (statsEl) {
+      const s = summary.stats;
+      const wrDays = rows.length ? ((filtGreen / rows.length) * 100).toFixed(0) : '0';
+      statsEl.innerHTML = `<span class="text-on-surface font-bold">${rows.length}</span> trading days (<span class="text-profit font-bold">${filtGreen}G</span> / <span class="text-loss font-bold">${filtRed}R</span> &bull; ${wrDays}%) &bull; Both NF+BNF: <span class="text-on-surface font-bold">${filtBoth}d</span>${s.total_days ? ` &bull; Best: <span class="text-profit font-bold">${fmtSignedINR(s.best_day, 0)}</span> (${escapeHtml(s.best_date)}) &bull; Worst: <span class="text-loss font-bold">${fmtSignedINR(s.worst_day, 0)}</span> (${escapeHtml(s.worst_date)})` : ''}`;
+    }
+
+    const headEl = el.querySelector('[data-dw-head]');
+    if (headEl) {
+      if (compact) {
+        headEl.innerHTML = `<tr class="border-b border-outline-variant/40">
+          <th class="py-2 px-2">Date</th>
+          <th class="py-2 px-2 text-right">NF P&amp;L</th>
+          <th class="py-2 px-2 text-right">BNF P&amp;L</th>
+          <th class="py-2 px-2 text-right">Day Total</th>
+          <th class="py-2 px-2 text-right">Cum P&amp;L</th>
+        </tr>`;
+      } else {
+        headEl.innerHTML = `<tr class="border-b border-outline-variant/40">
+          <th class="py-2 px-3">Date</th>
+          <th class="py-2 px-3">NIFTY Trade</th>
+          <th class="py-2 px-3 text-right">NF Net P&amp;L</th>
+          <th class="py-2 px-3">BANKNIFTY Trade</th>
+          <th class="py-2 px-3 text-right">BNF Net P&amp;L</th>
+          <th class="py-2 px-3 text-right">Combined Day P&amp;L</th>
+          <th class="py-2 px-3 text-right">Cumulative P&amp;L</th>
+        </tr>`;
+      }
+    }
+
+    const bodyEl = el.querySelector('[data-dw-body]');
+    if (bodyEl) {
+      if (!rows.length) {
+        bodyEl.innerHTML = `<tr><td colspan="${compact ? 5 : 7}" class="py-6 text-center text-on-surface-variant">No day-wise trades match the current filter.</td></tr>`;
+      } else if (compact) {
+        bodyEl.innerHTML = rows.map((d) => {
+          const nfCell = d.nf_pnl === null
+            ? '<span class="text-on-surface-variant/60">&mdash;</span>'
+            : `<div class="font-bold ${d.nf_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.nf_pnl, 0)}</div>${_formatTradePillsHtml(d.nf_trades, true)}`;
+          const bnfCell = d.bnf_pnl === null
+            ? '<span class="text-on-surface-variant/60">&mdash;</span>'
+            : `<div class="font-bold ${d.bnf_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.bnf_pnl, 0)}</div>${_formatTradePillsHtml(d.bnf_trades, true)}`;
+          const rowTint = d.day_pnl > 0 ? 'hover:bg-primary-container/10' : (d.day_pnl < 0 ? 'hover:bg-secondary-container/10' : 'hover:bg-surface-container/60');
+          return `<tr class="border-b border-outline-variant/20 ${rowTint}">
+            <td class="py-1.5 px-2 align-top"><span class="font-bold text-on-surface">${escapeHtml(d.date.slice(2))}</span> <span class="text-[10px] text-on-surface-variant">${escapeHtml(d.weekday)}</span></td>
+            <td class="py-1.5 px-2 text-right align-top">${nfCell}</td>
+            <td class="py-1.5 px-2 text-right align-top">${bnfCell}</td>
+            <td class="py-1.5 px-2 text-right align-top font-bold ${d.day_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.day_pnl, 0)}</td>
+            <td class="py-1.5 px-2 text-right align-top ${d.cum_pnl >= 0 ? 'text-on-surface' : 'text-loss'}">${fmtSignedINR(d.cum_pnl, 0)}</td>
+          </tr>`;
+        }).join('');
+      } else {
+        bodyEl.innerHTML = rows.map((d) => {
+          const nfValHtml = d.nf_pnl === null
+            ? '<span class="text-on-surface-variant/60">&mdash;</span>'
+            : `<span class="font-bold ${d.nf_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.nf_pnl, 0)}</span>`;
+          const bnfValHtml = d.bnf_pnl === null
+            ? '<span class="text-on-surface-variant/60">&mdash;</span>'
+            : `<span class="font-bold ${d.bnf_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.bnf_pnl, 0)}</span>`;
+          const rowTint = d.day_pnl > 0 ? 'hover:bg-primary-container/10' : (d.day_pnl < 0 ? 'hover:bg-secondary-container/10' : 'hover:bg-surface-container/60');
+          return `<tr class="border-b border-outline-variant/20 ${rowTint}">
+            <td class="py-2 px-3 text-on-surface"><span class="font-bold">${escapeHtml(d.date)}</span> <span class="text-[10.5px] text-on-surface-variant">${escapeHtml(d.weekday)}</span></td>
+            <td class="py-2 px-3">${_formatTradePillsHtml(d.nf_trades, false)}</td>
+            <td class="py-2 px-3 text-right">${nfValHtml}</td>
+            <td class="py-2 px-3">${_formatTradePillsHtml(d.bnf_trades, false)}</td>
+            <td class="py-2 px-3 text-right">${bnfValHtml}</td>
+            <td class="py-2 px-3 text-right font-bold ${d.day_pnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(d.day_pnl, 0)}</td>
+            <td class="py-2 px-3 text-right font-semibold ${d.cum_pnl >= 0 ? 'text-on-surface' : 'text-loss'}">${fmtSignedINR(d.cum_pnl, 0)}</td>
+          </tr>`;
+        }).join('');
+      }
+    }
+
+    const footEl = el.querySelector('[data-dw-foot]');
+    if (footEl) {
+      if (!rows.length) {
+        footEl.innerHTML = '';
+      } else if (compact) {
+        footEl.innerHTML = `<tr>
+          <td class="py-2 px-2 text-on-surface">TOTAL (${rows.length}d)</td>
+          <td class="py-2 px-2 text-right ${filtNf >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtNf, 0)}</td>
+          <td class="py-2 px-2 text-right ${filtBnf >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtBnf, 0)}</td>
+          <td class="py-2 px-2 text-right ${filtComb >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtComb, 0)}</td>
+          <td class="py-2 px-2 text-right text-on-surface-variant">${fmtSignedINR(summary.stats.combined_total, 0)}</td>
+        </tr>`;
+      } else {
+        const nfCnt = rows.reduce((s, d) => s + d.nf_trades.length, 0);
+        const bnfCnt = rows.reduce((s, d) => s + d.bnf_trades.length, 0);
+        footEl.innerHTML = `<tr>
+          <td class="py-2 px-3 text-on-surface">FILTERED TOTAL (${rows.length}d)</td>
+          <td class="py-2 px-3 text-on-surface-variant font-normal">${nfCnt} NF trades</td>
+          <td class="py-2 px-3 text-right ${filtNf >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtNf, 0)}</td>
+          <td class="py-2 px-3 text-on-surface-variant font-normal">${bnfCnt} BNF trades</td>
+          <td class="py-2 px-3 text-right ${filtBnf >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtBnf, 0)}</td>
+          <td class="py-2 px-3 text-right ${filtComb >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(filtComb, 0)}</td>
+          <td class="py-2 px-3 text-right text-on-surface-variant">${fmtSignedINR(summary.stats.combined_total, 0)}</td>
+        </tr>`;
+      }
+    }
+  }
+
+  function renderDayWiseTable(containerOrId, trades, opts = {}) {
+    const el = typeof containerOrId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(containerOrId) : null)
+      : containerOrId;
+    if (!el) return null;
+
+    const id = el.id || 'dw-default';
+    const compact = Boolean(opts.compact);
+    if (!_dayWiseState[id]) {
+      _dayWiseState[id] = { month: 'ALL', filter: 'ALL', sort: 'desc', search: '' };
+    }
+    _dayWisePayload[id] = { trades: Array.isArray(trades) ? trades : [], compact };
+
+    if (!el.querySelector('[data-dw-shell]')) {
+      const cardPad = compact ? 'p-3' : 'p-4';
+      const titleCls = compact ? 'font-headline-md text-[14px] font-bold text-on-surface' : 'font-headline-md text-on-surface';
+      const scrollCls = compact ? 'max-h-[360px]' : 'max-h-[480px]';
+      el.innerHTML = `<section data-dw-shell="1" class="bg-surface-container-low glass-panel rounded-xl ${cardPad} space-y-2.5 border border-outline-variant/25 tabular-nums">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="${titleCls}">Day-Wise Combined Trades (NF + BNF)</h2>
+            <div data-dw-stats class="font-data-mono-sm text-[11px] text-on-surface-variant mt-0.5">--</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select data-dw-month class="h-7 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface cursor-pointer">
+              <option value="ALL">All Months</option>
+            </select>
+            <div class="inline-flex rounded-lg bg-surface-container p-0.5 gap-0.5">
+              <button data-dw-filter="ALL" type="button" class="px-2 py-1 rounded bg-surface-container-high text-primary font-label-caps text-[10px] font-bold cursor-pointer">ALL</button>
+              <button data-dw-filter="GREEN" type="button" class="px-2 py-1 rounded text-on-surface-variant font-label-caps text-[10px] cursor-pointer">GREEN</button>
+              <button data-dw-filter="RED" type="button" class="px-2 py-1 rounded text-on-surface-variant font-label-caps text-[10px] cursor-pointer">RED</button>
+              <button data-dw-filter="BOTH" type="button" class="px-2 py-1 rounded text-on-surface-variant font-label-caps text-[10px] cursor-pointer">BOTH</button>
+            </div>
+            <button data-dw-sort type="button" class="h-7 px-2.5 rounded-lg bg-surface-container text-on-surface font-label-caps text-[10px] font-bold cursor-pointer">Newest ↓</button>
+            <button data-dw-csv type="button" class="h-7 px-2.5 rounded-lg bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer" title="Download filtered day-wise combined NF + BNF CSV">CSV</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <input data-dw-search type="search" placeholder="Filter by date (2026-12), symbol, CE/PE, BE, CAP, ST..." class="w-full ${compact ? 'h-8' : 'sm:w-80 h-8'} px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-[11px] text-on-surface"/>
+        </div>
+        <div class="${scrollCls} overflow-x-auto overflow-y-auto rounded-lg border border-outline-variant/25 bg-surface-container-lowest/40">
+          <table class="w-full text-left border-collapse font-data-mono-sm ${compact ? 'text-[10.5px]' : 'text-[11.5px]'} tabular-nums whitespace-nowrap">
+            <thead data-dw-head class="sticky top-0 z-10 bg-surface-container-high text-on-surface-variant font-label-caps text-[10px]"></thead>
+            <tbody data-dw-body></tbody>
+            <tfoot data-dw-foot class="sticky bottom-0 z-10 bg-surface-container-high/95 border-t border-outline-variant/40 font-bold"></tfoot>
+          </table>
+        </div>
+      </section>`;
+
+      const monthSel = el.querySelector('[data-dw-month]');
+      if (monthSel) {
+        monthSel.addEventListener('change', () => {
+          _dayWiseState[id].month = monthSel.value || 'ALL';
+          _updateDayWiseView(el, id);
+        });
+      }
+      el.querySelectorAll('[data-dw-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          _dayWiseState[id].filter = btn.getAttribute('data-dw-filter') || 'ALL';
+          _updateDayWiseView(el, id);
+        });
+      });
+      const sortBtn = el.querySelector('[data-dw-sort]');
+      if (sortBtn) {
+        sortBtn.addEventListener('click', () => {
+          _dayWiseState[id].sort = _dayWiseState[id].sort === 'desc' ? 'asc' : 'desc';
+          _updateDayWiseView(el, id);
+        });
+      }
+      const searchInput = el.querySelector('[data-dw-search]');
+      if (searchInput) {
+        searchInput.addEventListener('input', () => {
+          _dayWiseState[id].search = searchInput.value || '';
+          _updateDayWiseView(el, id);
+        });
+      }
+      const csvBtn = el.querySelector('[data-dw-csv]');
+      if (csvBtn) {
+        csvBtn.addEventListener('click', () => {
+          const curPayload = _dayWisePayload[id] || { trades: [] };
+          const curSummary = buildDayWiseSummary(curPayload.trades);
+          const rows = _getFilteredDayWiseRows(curSummary, _dayWiseState[id]);
+          const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const header = ['Date', 'Weekday', 'NIFTY_Trades', 'NIFTY_Net', 'BANKNIFTY_Trades', 'BANKNIFTY_Net', 'Combined_Day_Net', 'Cumulative_Net'];
+          const lines = [header.join(',')].concat(rows.map((d) => {
+            const nfDesc = d.nf_trades.map((x) => `${x.side} ${x.in_t}-${x.out_t} ${_shortExitReason(x.reason)}`).join(' | ');
+            const bnfDesc = d.bnf_trades.map((x) => `${x.side} ${x.in_t}-${x.out_t} ${_shortExitReason(x.reason)}`).join(' | ');
+            return [
+              csvEsc(d.date),
+              csvEsc(d.weekday),
+              csvEsc(nfDesc),
+              d.nf_pnl === null ? '' : d.nf_pnl.toFixed(2),
+              csvEsc(bnfDesc),
+              d.bnf_pnl === null ? '' : d.bnf_pnl.toFixed(2),
+              d.day_pnl.toFixed(2),
+              d.cum_pnl.toFixed(2)
+            ].join(',');
+          }));
+          if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof document !== 'undefined') {
+            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `daywise_nf_bnf_${_dayWiseState[id].month || 'ALL'}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
+        });
+      }
+    }
+
+    _updateDayWiseView(el, id);
+    return buildDayWiseSummary(_dayWisePayload[id].trades);
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -1506,6 +1932,8 @@
     buildEquityCurveSvg,
     computeBacktestInsights,
     renderBacktestInsights,
+    buildDayWiseSummary,
+    renderDayWiseTable,
     showToast,
     normalizeLogEntry,
     classifyLogLine,

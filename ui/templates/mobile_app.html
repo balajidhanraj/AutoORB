@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=14"></script>
+  <script src="/static/api_client.js?v=15"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -1014,6 +1014,9 @@
       <!-- Full Strategy Insights (KPIs, Run Summary Curve, Year/Heatmap, Transactions Analytics) -->
       <div id="m-bt-insights-root" class="space-y-3"></div>
 
+      <!-- Day-Wise Combined NF + BNF Table -->
+      <div id="m-bt-daywise-root" class="space-y-2"></div>
+
       <!-- Ledger -->
       <div class="space-y-1.5 pb-2">
         <input id="m-bt-search" type="search" placeholder="Filter trades by NIFTY, BANKNIFTY, reason..." class="w-full h-9 px-2.5 rounded-lg bg-surface-container border border-outline-variant/40 font-data-mono-sm"/>
@@ -1846,6 +1849,9 @@
             capital: Number((mBtMeta && mBtMeta.capital) || (snap && snap.capital) || 100000),
             compact: true
           });
+        }
+        if (A.renderDayWiseTable) {
+          A.renderDayWiseTable('m-bt-daywise-root', trades, { compact: true });
         }
 
         const q = (document.getElementById('m-bt-search').value || '').trim().toLowerCase();
