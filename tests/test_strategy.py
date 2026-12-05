@@ -3651,6 +3651,95 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
     assert "SENSEX" in INDEX_SPECS
 
 
+def test_oauth_single_flight_lock_and_low_ram_chromium_flags(tmp_path: Path, monkeypatch) -> None:
+    """Verify concurrent OAuth logins serialize to a single browser and use low-RAM Chromium flags."""
+    import threading
+    import time as _t
+    import broker.auth as auth_mod
+    from broker.auth import ShoonyaAuthenticator, _quit_driver_safely
+
+    s = AppSettings(
+        mode="LIVE",
+        shoonya_user_id="FA_TEST",
+        shoonya_account_id="FA_TEST",
+        shoonya_password="pwd",
+        shoonya_totp_secret="JBSWY3DPEHPK3PXP",
+        shoonya_api_key="FA_TEST_U",
+        shoonya_secret_key="sec",
+        token_file_path=str(tmp_path / "tok.json"),
+        data_dir=str(tmp_path / "d"),
+        log_dir=str(tmp_path / "l"),
+    )
+
+    class _DummyApi:
+        def injectOAuthHeader(self, *args, **kwargs):
+            return None
+
+        def get_limits(self, *args, **kwargs):
+            return {"stat": "Ok"}
+
+    auth = ShoonyaAuthenticator(s, _DummyApi(), sleep_fn=lambda _: None)
+
+    calls = {"login": 0}
+    in_flight = {"active": 0, "max_active": 0}
+
+    def _fake_login() -> str:
+        in_flight["active"] += 1
+        in_flight["max_active"] = max(in_flight["max_active"], in_flight["active"])
+        calls["login"] += 1
+        _t.sleep(0.15)
+        auth.save_token("FRESH_TOK_123", use_bearer=True)
+        in_flight["active"] -= 1
+        return "FRESH_TOK_123"
+
+    monkeypatch.setattr(auth, "login_via_selenium", _fake_login)
+
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(auth.ensure_authenticated())) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+
+    # All 3 concurrent callers get the token, max 1 login in-flight, and only 1 browser run
+    assert results == ["FRESH_TOK_123", "FRESH_TOK_123", "FRESH_TOK_123"]
+    assert in_flight["max_active"] == 1
+    assert calls["login"] == 1
+
+    # Verify _quit_driver_safely terminates lingering chromedriver service process
+    proc_state = {"quit": False, "terminated": False}
+
+    class _FakeProc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            proc_state["terminated"] = True
+
+        def wait(self, timeout=3):
+            return 0
+
+    class _FakeDriver:
+        service = type("Svc", (), {"process": _FakeProc()})()
+
+        def quit(self):
+            proc_state["quit"] = True
+
+    _quit_driver_safely(_FakeDriver())
+    assert proc_state["quit"] is True and proc_state["terminated"] is True
+
+    # Verify low-RAM Chromium flags are present in broker/auth.py
+    src = Path(auth_mod.__file__).read_text(encoding="utf-8")
+    for flag in (
+        "--window-size=800,600",
+        "--renderer-process-limit=1",
+        "--js-flags=--max-old-space-size=128",
+        "--blink-settings=imagesEnabled=false",
+    ):
+        assert flag in src
+
+
+
 
 
 

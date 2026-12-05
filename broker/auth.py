@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
 import time
@@ -18,6 +19,33 @@ from utils.logger import get_logger
 from utils.notifier import TelegramNotifier
 
 logger = get_logger("broker.auth")
+
+# Process-wide locks so at most one OAuth flow and one Headless Chromium browser
+# can ever run at a time (prevents 512 MB OOM kills on Render Free tier).
+_AUTH_FLOW_LOCK = threading.RLock()
+_BROWSER_AUTH_LOCK = threading.Lock()
+
+
+def _quit_driver_safely(driver: Any) -> None:
+    """Force-close Selenium WebDriver + chromedriver child process and trigger GC."""
+    if driver is None:
+        return
+    try:
+        driver.quit()
+    except Exception:
+        pass
+    try:
+        svc = getattr(driver, "service", None)
+        proc = getattr(svc, "process", None) if svc is not None else None
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except Exception:
+                proc.kill()
+    except Exception:
+        pass
+    gc.collect()
 
 
 def parse_oauth_code_from_url(url: str) -> Optional[str]:
@@ -316,7 +344,19 @@ class ShoonyaAuthenticator:
         options.add_argument("--no-sandbox")
         options.add_argument("--disable-dev-shm-usage")
         options.add_argument("--disable-gpu")
-        options.add_argument("--window-size=1920,1080")
+        options.add_argument("--disable-software-rasterizer")
+        options.add_argument("--window-size=800,600")
+        options.add_argument("--disable-extensions")
+        options.add_argument("--disable-background-networking")
+        options.add_argument("--disable-default-apps")
+        options.add_argument("--disable-sync")
+        options.add_argument("--disable-translate")
+        options.add_argument("--no-first-run")
+        options.add_argument("--mute-audio")
+        options.add_argument("--metrics-recording-only")
+        options.add_argument("--renderer-process-limit=1")
+        options.add_argument("--js-flags=--max-old-space-size=128")
+        options.add_argument("--blink-settings=imagesEnabled=false")
         options.page_load_strategy = "eager"
 
         # Prefer system chromedriver if installed (e.g., Docker / Linux VPS), else webdriver-manager
@@ -375,87 +415,84 @@ class ShoonyaAuthenticator:
         from selenium.webdriver.support.ui import WebDriverWait
 
         oauth_url = self.api.getOAuthURL()
-        callback_server = _OAuthCallbackServer(self.settings.shoonya_redirect_uri)
-        callback_server.start()
-        driver = None
+        with _BROWSER_AUTH_LOCK:
+            callback_server = _OAuthCallbackServer(self.settings.shoonya_redirect_uri)
+            callback_server.start()
+            driver = None
 
-        try:
-            driver = self._create_webdriver()
-            wait = WebDriverWait(driver, 20)
-            driver.get(oauth_url)
+            try:
+                driver = self._create_webdriver()
+                wait = WebDriverWait(driver, 20)
+                driver.get(oauth_url)
 
-            # Step 1: User ID & Password
-            user_input = wait.until(
-                EC.visibility_of_element_located(
-                    (By.CSS_SELECTOR, "input[name*='user' i], input[id*='user' i], input[type='text']")
-                )
-            )
-            pwd_input = wait.until(
-                EC.visibility_of_element_located((By.CSS_SELECTOR, "input[type='password']"))
-            )
-            user_input.clear()
-            user_input.send_keys(self.settings.shoonya_user_id)
-            pwd_input.clear()
-            pwd_input.send_keys(self.settings.shoonya_password)
-
-            # Shoonya OAuth page places #lgnotp on the same card; handle both single-step & 2-step forms
-            inline_otp = [
-                el
-                for el in driver.find_elements(By.CSS_SELECTOR, "input#lgnotp, input[autocomplete='one-time-code']")
-                if el.is_displayed()
-            ]
-            if inline_otp:
-                otp_code = self.generate_totp()
-                inline_otp[0].clear()
-                inline_otp[0].send_keys(otp_code)
-
-            submit_buttons = driver.find_elements(By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']")
-            if submit_buttons:
-                submit_buttons[0].click()
-            else:
-                pwd_input.send_keys(Keys.RETURN)
-
-            if not inline_otp:
-                wait.until(
-                    EC.presence_of_element_located(
-                        (
-                            By.CSS_SELECTOR,
-                            "input#lgnotp, input[maxlength='1'], input[name*='otp' i], input[id*='otp' i], input[type='tel']",
-                        )
+                # Step 1: User ID & Password
+                user_input = wait.until(
+                    EC.visibility_of_element_located(
+                        (By.CSS_SELECTOR, "input[name*='user' i], input[id*='user' i], input[type='text']")
                     )
                 )
-                otp_code = self.generate_totp()
-                self._fill_otp_inputs(driver, otp_code)
+                pwd_input = wait.until(
+                    EC.visibility_of_element_located((By.CSS_SELECTOR, "input[type='password']"))
+                )
+                user_input.clear()
+                user_input.send_keys(self.settings.shoonya_user_id)
+                pwd_input.clear()
+                pwd_input.send_keys(self.settings.shoonya_password)
 
-                otp_buttons = driver.find_elements(By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']")
-                if otp_buttons:
-                    otp_buttons[0].click()
+                # Shoonya OAuth page places #lgnotp on the same card; handle both single-step & 2-step forms
+                inline_otp = [
+                    el
+                    for el in driver.find_elements(By.CSS_SELECTOR, "input#lgnotp, input[autocomplete='one-time-code']")
+                    if el.is_displayed()
+                ]
+                if inline_otp:
+                    otp_code = self.generate_totp()
+                    inline_otp[0].clear()
+                    inline_otp[0].send_keys(otp_code)
 
-            # Step 3: Capture redirect code
-            redirect_prefix = self.settings.shoonya_redirect_uri.split("?")[0]
-            deadline = time.monotonic() + 25.0
-            auth_code: Optional[str] = None
-            while time.monotonic() < deadline:
-                if callback_server.captured_code:
-                    auth_code = callback_server.captured_code
-                    break
-                current_url = driver.current_url or ""
-                if current_url.startswith(redirect_prefix):
-                    auth_code = parse_oauth_code_from_url(current_url)
-                    if auth_code:
+                submit_buttons = driver.find_elements(By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']")
+                if submit_buttons:
+                    submit_buttons[0].click()
+                else:
+                    pwd_input.send_keys(Keys.RETURN)
+
+                if not inline_otp:
+                    wait.until(
+                        EC.presence_of_element_located(
+                            (
+                                By.CSS_SELECTOR,
+                                "input#lgnotp, input[maxlength='1'], input[name*='otp' i], input[id*='otp' i], input[type='tel']",
+                            )
+                        )
+                    )
+                    otp_code = self.generate_totp()
+                    self._fill_otp_inputs(driver, otp_code)
+
+                    otp_buttons = driver.find_elements(By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']")
+                    if otp_buttons:
+                        otp_buttons[0].click()
+
+                # Step 3: Capture redirect code
+                redirect_prefix = self.settings.shoonya_redirect_uri.split("?")[0]
+                deadline = time.monotonic() + 25.0
+                auth_code: Optional[str] = None
+                while time.monotonic() < deadline:
+                    if callback_server.captured_code:
+                        auth_code = callback_server.captured_code
                         break
-                self._sleep(0.25)
+                    current_url = driver.current_url or ""
+                    if current_url.startswith(redirect_prefix):
+                        auth_code = parse_oauth_code_from_url(current_url)
+                        if auth_code:
+                            break
+                    self._sleep(0.25)
 
-            if not auth_code:
-                raise RuntimeError("Timed out waiting for Shoonya OAuth redirect code")
-            return auth_code
-        finally:
-            callback_server.stop()
-            if driver is not None:
-                try:
-                    driver.quit()
-                except Exception:
-                    pass
+                if not auth_code:
+                    raise RuntimeError("Timed out waiting for Shoonya OAuth redirect code")
+                return auth_code
+            finally:
+                callback_server.stop()
+                _quit_driver_safely(driver)
 
     def login_via_selenium(self) -> str:
         """Run one OAuth 2.0 + TOTP login flow (fast API handshake with Selenium fallback) and return access_token."""
@@ -557,23 +594,24 @@ class ShoonyaAuthenticator:
         return access_token
 
     def authenticate_once(self) -> Tuple[bool, str]:
-        """Run one immediate OAuth login attempt for interactive UI account connection."""
-        try:
-            self.login_via_selenium()
-            self.last_login_status = "AUTHENTICATED"
-            logger.info("Shoonya OAuth Login Successful (%s)", self.settings.shoonya_user_id)
-            if self.notifier:
-                self.notifier.send_async(
-                    f"Shoonya OAuth Login Successful ({self.settings.shoonya_user_id})"
-                )
-            return True, f"Authenticated Shoonya account {self.settings.shoonya_user_id}."
-        except Exception as exc:
-            self.last_login_status = f"LOGIN_FAILED: {exc}"
-            logger.error("Interactive OAuth login failed (%s): %s", self.settings.shoonya_user_id, exc)
-            return False, str(exc)
+        """Run one immediate OAuth login attempt for interactive UI account connection (serialized)."""
+        with _AUTH_FLOW_LOCK:
+            try:
+                self.login_via_selenium()
+                self.last_login_status = "AUTHENTICATED"
+                logger.info("Shoonya OAuth Login Successful (%s)", self.settings.shoonya_user_id)
+                if self.notifier:
+                    self.notifier.send_async(
+                        f"Shoonya OAuth Login Successful ({self.settings.shoonya_user_id})"
+                    )
+                return True, f"Authenticated Shoonya account {self.settings.shoonya_user_id}."
+            except Exception as exc:
+                self.last_login_status = f"LOGIN_FAILED: {exc}"
+                logger.error("Interactive OAuth login failed (%s): %s", self.settings.shoonya_user_id, exc)
+                return False, str(exc)
 
     def ensure_authenticated(self, force_refresh: bool = False) -> Optional[str]:
-        """Ensure a valid OAuth session exists, using cache or 3-attempt Selenium retry."""
+        """Ensure a valid OAuth session exists, using cache or single-flight 3-attempt Selenium retry."""
         if not force_refresh:
             cached = self.load_cached_token()
             if cached:
@@ -584,31 +622,40 @@ class ShoonyaAuthenticator:
             logger.info("PAPER mode without Shoonya credentials; skipping browser OAuth login")
             return None
 
-        last_error: Optional[Exception] = None
-        for attempt in range(1, 4):
-            try:
-                logger.info("Starting Shoonya OAuth 2.0 login attempt %d/3", attempt)
-                token = self.login_via_selenium()
-                logger.info("Shoonya OAuth Login Successful")
-                if self.notifier:
-                    self.notifier.send_async("Shoonya OAuth Login Successful")
-                return token
-            except Exception as exc:
-                last_error = exc
-                logger.error("OAuth login attempt %d/3 failed: %s", attempt, exc)
-                if "INVALID_IP" in str(exc):
-                    break
-                if attempt < 3:
-                    backoff = self.RETRY_BACKOFFS_SEC[attempt - 1]
-                    logger.info("Retrying OAuth login in %ds...", backoff)
-                    self._sleep(backoff)
+        with _AUTH_FLOW_LOCK:
+            # Double-check cache after acquiring single-flight lock so concurrent callers
+            # immediately reuse a token refreshed by the thread that ran first.
+            if not force_refresh:
+                cached = self.load_cached_token()
+                if cached:
+                    logger.info("Reusing fresh Shoonya OAuth token obtained by concurrent login")
+                    return cached
 
-        self.last_login_status = f"LOGIN_FAILED: {last_error}"
-        alert_msg = f"CRITICAL: Morning Login Failed after 3 attempts: {last_error}"
-        logger.critical(alert_msg)
-        if self.notifier:
-            self.notifier.send_async(alert_msg)
-        return None
+            last_error: Optional[Exception] = None
+            for attempt in range(1, 4):
+                try:
+                    logger.info("Starting Shoonya OAuth 2.0 login attempt %d/3", attempt)
+                    token = self.login_via_selenium()
+                    logger.info("Shoonya OAuth Login Successful")
+                    if self.notifier:
+                        self.notifier.send_async("Shoonya OAuth Login Successful")
+                    return token
+                except Exception as exc:
+                    last_error = exc
+                    logger.error("OAuth login attempt %d/3 failed: %s", attempt, exc)
+                    if "INVALID_IP" in str(exc):
+                        break
+                    if attempt < 3:
+                        backoff = self.RETRY_BACKOFFS_SEC[attempt - 1]
+                        logger.info("Retrying OAuth login in %ds...", backoff)
+                        self._sleep(backoff)
+
+            self.last_login_status = f"LOGIN_FAILED: {last_error}"
+            alert_msg = f"CRITICAL: Morning Login Failed after 3 attempts: {last_error}"
+            logger.critical(alert_msg)
+            if self.notifier:
+                self.notifier.send_async(alert_msg)
+            return None
 
     def sync_backup_ip_in_shoonya(self, new_ip: str) -> Tuple[bool, str]:
         """Automatically update Shoonya Backup IP via headless Selenium + TOTP and refresh session."""
@@ -631,101 +678,98 @@ class ShoonyaAuthenticator:
         portal_updated = False
         portal_detail = ""
         driver = None
-        try:
-            from selenium.webdriver.common.by import By
-            from selenium.webdriver.common.keys import Keys
-            from selenium.webdriver.support import expected_conditions as EC
-            from selenium.webdriver.support.ui import WebDriverWait
+        with _BROWSER_AUTH_LOCK:
+            try:
+                from selenium.webdriver.common.by import By
+                from selenium.webdriver.common.keys import Keys
+                from selenium.webdriver.support import expected_conditions as EC
+                from selenium.webdriver.support.ui import WebDriverWait
 
-            driver = self._create_webdriver()
-            wait = WebDriverWait(driver, 18)
-            driver.get("https://trade.shoonya.com/")
+                driver = self._create_webdriver()
+                wait = WebDriverWait(driver, 18)
+                driver.get("https://trade.shoonya.com/")
 
-            user_input = wait.until(
-                EC.visibility_of_element_located(
-                    (By.CSS_SELECTOR, "input[name*='user' i], input[id*='user' i], input[type='text']")
+                user_input = wait.until(
+                    EC.visibility_of_element_located(
+                        (By.CSS_SELECTOR, "input[name*='user' i], input[id*='user' i], input[type='text']")
+                    )
                 )
-            )
-            pwd_input = wait.until(
-                EC.visibility_of_element_located((By.CSS_SELECTOR, "input[type='password']"))
-            )
-            user_input.clear()
-            user_input.send_keys(self.settings.shoonya_user_id)
-            pwd_input.clear()
-            pwd_input.send_keys(self.settings.shoonya_password)
+                pwd_input = wait.until(
+                    EC.visibility_of_element_located((By.CSS_SELECTOR, "input[type='password']"))
+                )
+                user_input.clear()
+                user_input.send_keys(self.settings.shoonya_user_id)
+                pwd_input.clear()
+                pwd_input.send_keys(self.settings.shoonya_password)
 
-            inline_otp = [
-                el
-                for el in driver.find_elements(By.CSS_SELECTOR, "input#lgnotp, input[autocomplete='one-time-code']")
-                if el.is_displayed()
-            ]
-            if inline_otp:
-                inline_otp[0].clear()
-                inline_otp[0].send_keys(self.generate_totp())
+                inline_otp = [
+                    el
+                    for el in driver.find_elements(By.CSS_SELECTOR, "input#lgnotp, input[autocomplete='one-time-code']")
+                    if el.is_displayed()
+                ]
+                if inline_otp:
+                    inline_otp[0].clear()
+                    inline_otp[0].send_keys(self.generate_totp())
 
-            submit_btns = driver.find_elements(
-                By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']"
-            )
-            if submit_btns:
-                submit_btns[0].click()
-            else:
-                pwd_input.send_keys(Keys.RETURN)
+                submit_btns = driver.find_elements(
+                    By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']"
+                )
+                if submit_btns:
+                    submit_btns[0].click()
+                else:
+                    pwd_input.send_keys(Keys.RETURN)
 
-            if not inline_otp:
-                try:
-                    wait.until(
-                        EC.presence_of_element_located(
-                            (
-                                By.CSS_SELECTOR,
-                                "input#lgnotp, input[maxlength='1'], input[name*='otp' i], input[id*='otp' i]",
+                if not inline_otp:
+                    try:
+                        wait.until(
+                            EC.presence_of_element_located(
+                                (
+                                    By.CSS_SELECTOR,
+                                    "input#lgnotp, input[maxlength='1'], input[name*='otp' i], input[id*='otp' i]",
+                                )
                             )
                         )
-                    )
-                    self._fill_otp_inputs(driver, self.generate_totp())
-                    otp_btns = driver.find_elements(
-                        By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']"
-                    )
-                    if otp_btns:
-                        otp_btns[0].click()
-                except Exception:
-                    pass
+                        self._fill_otp_inputs(driver, self.generate_totp())
+                        otp_btns = driver.find_elements(
+                            By.CSS_SELECTOR, "button[type='submit'], button.lgnBtnClss, input[type='submit']"
+                        )
+                        if otp_btns:
+                            otp_btns[0].click()
+                    except Exception:
+                        pass
 
-            self._sleep(2.5)
-            # Locate API Key / Backup IP input if visible in Profile -> API Key
-            backup_selectors = (
-                "input[name*='backup' i]",
-                "input[id*='backup' i]",
-                "input[placeholder*='backup' i]",
-                "input[name*='secondary' i]",
-                "input[id*='secondary' i]",
-                "input[name*='ip2' i]",
-                "input[id*='ip2' i]",
-            )
-            for sel in backup_selectors:
-                fields = [el for el in driver.find_elements(By.CSS_SELECTOR, sel) if el.is_displayed()]
-                if fields:
-                    fields[0].clear()
-                    fields[0].send_keys(ip_clean)
-                    save_btns = [
-                        b
-                        for b in driver.find_elements(By.CSS_SELECTOR, "button, input[type='submit']")
-                        if b.is_displayed()
-                        and any(k in (b.text or "").lower() for k in ("save", "update", "submit", "apply"))
-                    ]
-                    if save_btns:
-                        save_btns[0].click()
-                    portal_updated = True
-                    portal_detail = "Updated Backup IP in Shoonya web portal"
-                    break
-        except Exception as exc:
-            portal_detail = f"Portal headless sync note: {exc}"
-            logger.debug("Shoonya portal Backup IP automation note: %s", exc)
-        finally:
-            if driver is not None:
-                try:
-                    driver.quit()
-                except Exception:
-                    pass
+                self._sleep(2.5)
+                # Locate API Key / Backup IP input if visible in Profile -> API Key
+                backup_selectors = (
+                    "input[name*='backup' i]",
+                    "input[id*='backup' i]",
+                    "input[placeholder*='backup' i]",
+                    "input[name*='secondary' i]",
+                    "input[id*='secondary' i]",
+                    "input[name*='ip2' i]",
+                    "input[id*='ip2' i]",
+                )
+                for sel in backup_selectors:
+                    fields = [el for el in driver.find_elements(By.CSS_SELECTOR, sel) if el.is_displayed()]
+                    if fields:
+                        fields[0].clear()
+                        fields[0].send_keys(ip_clean)
+                        save_btns = [
+                            b
+                            for b in driver.find_elements(By.CSS_SELECTOR, "button, input[type='submit']")
+                            if b.is_displayed()
+                            and any(k in (b.text or "").lower() for k in ("save", "update", "submit", "apply"))
+                        ]
+                        if save_btns:
+                            save_btns[0].click()
+                        portal_updated = True
+                        portal_detail = "Updated Backup IP in Shoonya web portal"
+                        break
+            except Exception as exc:
+                portal_detail = f"Portal headless sync note: {exc}"
+                logger.debug("Shoonya portal Backup IP automation note: %s", exc)
+            finally:
+                _quit_driver_safely(driver)
 
         # Re-authenticate session on the new IP (using QuickAuth + GenAcsTok / susertoken fallback)
         session_ok = False
