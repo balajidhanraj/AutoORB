@@ -3438,7 +3438,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=18" in html
+        assert "api_client.js?v=19" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html

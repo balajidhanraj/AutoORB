@@ -2328,6 +2328,53 @@
     return _updateLotCapitalView(el, id);
   }
 
+  function formatMaxDailyLossSummary(snap) {
+    const s = snap || {};
+    const prof = String(s.strategy_profile || (s.strategy_config && s.strategy_config.strategy_profile) || 'NIFTY_04011_ST').toUpperCase();
+    const isCustom = Boolean(s.is_custom_max_daily_loss);
+    const maxLoss = Number(s.max_daily_loss || 5000);
+    const amt = fmtINR(maxLoss, 0);
+    if (isCustom) {
+      return {
+        headline: `-${amt} TOTAL`,
+        subline: 'CUSTOM • ALL 3 COMBINED',
+        compact: `-${amt} TOTAL (CUSTOM)`
+      };
+    }
+    if (prof === 'NIFTY_04011_ST') {
+      return {
+        headline: `-${amt} / IDX`,
+        subline: 'NF & SX CAP • BNF OPEN',
+        compact: `-${amt}/IDX (NF/SX) • BNF OPEN`
+      };
+    }
+    return {
+      headline: `-${amt} TOTAL`,
+      subline: 'AUTO • PORTFOLIO CAP',
+      compact: `-${amt} (AUTO)`
+    };
+  }
+
+  function formatTrailingEngineLabel(snap) {
+    const s = snap || {};
+    const cfg = s.strategy_config || {};
+    const prof = String(s.strategy_profile || cfg.strategy_profile || 'NIFTY_04011_ST').toUpperCase();
+    const period = Number(cfg.supertrend_period || 10);
+    const mult = Number(cfg.supertrend_multiplier || (prof === 'NIFTY_04011_ST' ? 4 : 3));
+    const beTime = String(cfg.nifty_04011_be_after_time || '12:00');
+    const sqTime = String(cfg.auto_squareoff_time || '15:15');
+    if (prof === 'NIFTY_04011_ST') {
+      return {
+        headline: `ST (${period}, ${mult}) TRAIL`,
+        subline: `${beTime} BE • ${sqTime} EOD`
+      };
+    }
+    return {
+      headline: `ST (${period}, ${mult}) LINE`,
+      subline: prof.replace(/_/g, ' ')
+    };
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -2373,6 +2420,8 @@
     getLotCapitalState,
     setLotCapitalState,
     renderLotCapitalPanel,
+    formatMaxDailyLossSummary,
+    formatTrailingEngineLabel,
     showToast,
     normalizeLogEntry,
     classifyLogLine,

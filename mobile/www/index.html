@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=18"></script>
+  <script src="./static/api_client.js?v=19"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -1516,11 +1516,11 @@
           <span class="px-2 py-0.5 rounded bg-surface-container text-profit font-label-caps shrink-0">${esc(o.status)}</span>
         </div>`).join('') || '<div class="text-center text-on-surface-variant py-4">No Shoonya orders in book.</div>';
 
-        const maxLoss = Number(snap.max_daily_loss || 10000);
-        const maxLossTag = snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO';
+        const maxLoss = Number(snap.max_daily_loss || 5000);
+        const maxLossInfoM = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `-${A.fmtINR(maxLoss, 0)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
         const mtm = Number(snap.mtm_pnl || 0);
         const dd = mtm < 0 ? Math.min(100, (Math.abs(mtm) / Math.max(1, maxLoss)) * 100) : 0;
-        document.getElementById('m-risk-cap-txt').textContent = `-${A.fmtINR(maxLoss, 0)} (${maxLossTag})`;
+        document.getElementById('m-risk-cap-txt').textContent = maxLossInfoM.compact;
         document.getElementById('m-risk-bar').style.width = `${Math.max(5, 100 - dd)}%`;
         document.getElementById('m-risk-dd').textContent = `${dd.toFixed(1)}% used`;
         document.getElementById('m-risk-buf').textContent = `Buffer ${A.fmtINR(Math.max(0, maxLoss + mtm), 0)}`;
@@ -1557,7 +1557,8 @@
         if (mcChkSx && typeof mcEnIdx.SENSEX === 'boolean') mcChkSx.checked = mcEnIdx.SENSEX;
         renderMobileWeekdayScheduleBox();
         const mcLossDisp = document.getElementById('mc-max-loss-disp');
-        if (mcLossDisp) mcLossDisp.textContent = `-${A.fmtINR(snap.max_daily_loss || 10000, 0)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})`;
+        const mcLossInfo = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `-${A.fmtINR(snap.max_daily_loss || 5000, 0)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
+        if (mcLossDisp) mcLossDisp.textContent = mcLossInfo.compact;
         const wgC = snap.weekly_guard || {};
         const mcWg = document.getElementById('mc-weekly-guard');
         if (mcWg) {

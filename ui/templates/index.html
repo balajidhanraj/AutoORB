@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=18"></script>
+  <script src="/static/api_client.js?v=19"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -403,11 +403,13 @@
             </div>
             <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
               <span class="font-label-caps text-on-surface-variant block">MAX DAILY LOSS</span>
-              <b id="tt-sum-maxloss" class="text-[14px] text-loss">-₹10,000</b>
+              <b id="tt-sum-maxloss" class="text-[13px] text-loss block leading-tight">-₹5,000 / IDX</b>
+              <span id="tt-sum-maxloss-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">NF &amp; SX CAP &bull; BNF OPEN</span>
             </div>
             <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
               <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
-              <b class="text-[12px] text-profit">ST (10, 3) LINE</b>
+              <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight">ST (10, 4) TRAIL</b>
+              <span id="tt-sum-trail-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:15 EOD</span>
             </div>
           </div>
         </div>
@@ -1702,8 +1704,16 @@
         if (actEl) actEl.textContent = `${activeStratsCnt} / 3`;
         const legsEl = document.getElementById('tt-open-legs-cnt');
         if (legsEl) legsEl.textContent = `${posCount} ACTIVE`;
+        const maxLossInfo = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { headline: `-${A.fmtINR(snap.max_daily_loss || 5000, 0)}`, subline: '' };
         const maxLossSum = document.getElementById('tt-sum-maxloss');
-        if (maxLossSum) maxLossSum.textContent = `-${A.fmtINR(snap.max_daily_loss || 10000, 0)}`;
+        if (maxLossSum) maxLossSum.textContent = maxLossInfo.headline;
+        const maxLossSub = document.getElementById('tt-sum-maxloss-sub');
+        if (maxLossSub) maxLossSub.textContent = maxLossInfo.subline;
+        const trailInfo = A.formatTrailingEngineLabel ? A.formatTrailingEngineLabel(snap) : { headline: 'ST (10, 4) TRAIL', subline: '12:00 BE • 15:15 EOD' };
+        const trailEl = document.getElementById('tt-sum-trail-eng');
+        if (trailEl) trailEl.textContent = trailInfo.headline;
+        const trailSub = document.getElementById('tt-sum-trail-sub');
+        if (trailSub) trailSub.textContent = trailInfo.subline;
 
         renderDesktopWeekdaySchedules();
         renderRadarCards();
@@ -2094,8 +2104,8 @@
         document.getElementById('pos-realized-pnl').textContent = A.fmtSignedINR(realized);
         document.getElementById('pos-unrealized-pnl').textContent = A.fmtSignedINR(unrealized);
 
-        const maxLossTag = snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO';
-        document.getElementById('pos-max-loss').textContent = `-${A.fmtINR(maxLoss)} (${maxLossTag})`;
+        const maxLossInfoPos = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `-${A.fmtINR(maxLoss)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
+        document.getElementById('pos-max-loss').textContent = maxLossInfoPos.compact;
         const posLossInp = document.getElementById('pos-max-loss-input');
         if (posLossInp && document.activeElement !== posLossInp && !posLossInp.value) posLossInp.placeholder = `₹${Math.round(maxLoss)}`;
         document.getElementById('pos-risk-bar').style.width = `${Math.max(5, 100 - ddUsed)}%`;
@@ -2525,8 +2535,8 @@
         if (chkNf && typeof enIdx.NIFTY === 'boolean') chkNf.checked = enIdx.NIFTY;
         if (chkBnf && typeof enIdx.BANKNIFTY === 'boolean') chkBnf.checked = enIdx.BANKNIFTY;
         if (chkSx && typeof enIdx.SENSEX === 'boolean') chkSx.checked = enIdx.SENSEX;
-        const maxLossTag = snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO';
-        document.getElementById('ana-max-loss').textContent = `${A.fmtINR(snap.max_daily_loss || 10000, 0)} (${maxLossTag})`;
+        const maxLossInfoAna = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `${A.fmtINR(snap.max_daily_loss || 5000, 0)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
+        document.getElementById('ana-max-loss').textContent = maxLossInfoAna.compact;
         const wg = snap.weekly_guard || {};
         const wgEl = document.getElementById('ana-weekly-guard');
         const wLosses = wg.losses ?? wg.losses_this_week ?? 0;
