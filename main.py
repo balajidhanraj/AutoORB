@@ -363,6 +363,10 @@ class TradingSystemOrchestrator:
 
             self.settings.max_daily_loss = self.risk_manager.get_dynamic_max_daily_loss(now_ist)
 
+            risk_raw_sticky = state.get("risk_session")
+            if isinstance(risk_raw_sticky, dict) and state.get("session_date") != today_str:
+                self.risk_manager.merge_slippage_ledger(risk_raw_sticky.get("slippage_ledger"))
+
             if state.get("session_date") == today_str:
                 dr = state.get("daily_risk") or {}
                 if isinstance(dr, dict):
@@ -2917,6 +2921,7 @@ class TradingSystemOrchestrator:
             "schedule": self._build_schedule_status(now_ist),
             "positions": positions_data,
             "completed_trades": [t.__dict__ for t in self.risk_manager.completed_trades],
+            "slippage_audit": self.risk_manager.get_slippage_audit_summary(days=28),
             "broker": self.client.get_live_broker_snapshot(force=False),
             "logs": get_recent_logs(100),
         }

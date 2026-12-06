@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time as dt_time
+from datetime import date, datetime, time as dt_time, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -34,6 +34,13 @@ from utils.logger import get_logger
 from utils.notifier import TelegramNotifier
 
 logger = get_logger("engine.risk_manager")
+
+
+SLIPPAGE_BENCHMARKS: Dict[str, Dict[str, float]] = {
+    "NIFTY": {"normal_pts": 3.0, "volatile_pts": 4.0},
+    "BANKNIFTY": {"normal_pts": 6.0, "volatile_pts": 10.0},
+    "SENSEX": {"normal_pts": 6.0, "volatile_pts": 10.0},
+}
 
 
 class PositionState(str, Enum):
@@ -85,6 +92,7 @@ class ActivePosition:
     st_aligned: bool = True
     highest_mtm: float = 0.0
     be_profit_locked: bool = False
+    signal_entry_ltp: float = 0.0
 
 
 @dataclass
@@ -106,6 +114,12 @@ class TradeRecord:
     net_pnl: float
     exit_reason: str
     mode: str
+    signal_entry_ltp: float = 0.0
+    signal_exit_ltp: float = 0.0
+    entry_slippage_pts: float = 0.0
+    exit_slippage_pts: float = 0.0
+    total_slippage_pts: float = 0.0
+    total_slippage_rs: float = 0.0
 
 
 class RiskManager:
@@ -126,6 +140,8 @@ class RiskManager:
 
         self.positions: Dict[str, ActivePosition] = {}
         self.completed_trades: List[TradeRecord] = []
+        self.slippage_ledger: List[Dict[str, Any]] = []
+        self._slippage_ledger_path: Path = Path(self.settings.data_dir) / "live_slippage_ledger.json"
         self.trades_taken_today: int = 0
         self.trades_taken_by_index: Dict[str, int] = {}
         self.sl_hit_today_by_index: Dict[str, bool] = {}
@@ -139,6 +155,7 @@ class RiskManager:
         self._default_max_daily_loss: float = float(settings.max_daily_loss or 10000.0)
         self.weekly_losses: Dict[Tuple[int, int], int] = {}
         self._state_change_callback: Optional[Callable[[], None]] = None
+        self._load_slippage_ledger_from_disk()
 
     def register_state_change_callback(self, callback: Callable[[], None]) -> None:
         """Register callback invoked whenever open positions or daily risk state changes."""
@@ -837,6 +854,7 @@ class RiskManager:
                 opt_sl_cap_pts=getattr(signal, "opt_sl_cap_pts", None),
                 pure_supertrend_trail=bool(getattr(signal, "pure_supertrend_trail", False)),
                 st_aligned=st_aligned_init,
+                signal_entry_ltp=round(float(ltp), 2),
             )
             self.positions[pos.position_key] = pos
             logger.info(
@@ -871,9 +889,14 @@ class RiskManager:
             self.trades_taken_today += 1
             self.trades_taken_by_index[pos.index_name] = self.trades_taken_by_index.get(pos.index_name, 0) + 1
             self._place_initial_sl_locked(pos)
+            sig_in = float(getattr(pos, "signal_entry_ltp", 0.0) or pos.entry_avg_price)
+            entry_slip_pts = round(float(pos.entry_avg_price) - sig_in, 2)
+            entry_slip_rs = round(entry_slip_pts * int(pos.initial_qty), 2)
             msg = (
                 f"[{self.settings.mode}] ENTRY FILLED {pos.contract.tradingsymbol} "
-                f"qty={pos.initial_qty} @ ₹{pos.entry_avg_price:.2f} | SL=₹{pos.sl_trigger_price:.2f}"
+                f"qty={pos.initial_qty} @ ₹{pos.entry_avg_price:.2f} | SL=₹{pos.sl_trigger_price:.2f} "
+                f"| Sig: ₹{sig_in:.2f} | Fill: ₹{pos.entry_avg_price:.2f} "
+                f"| Slip: {entry_slip_pts:+.2f}pt (₹{entry_slip_rs:+.2f})"
             )
             logger.info(msg)
             if self.notifier:
@@ -1045,7 +1068,14 @@ class RiskManager:
                     reason = "BE_PROFIT_LOCK" if getattr(pos, "be_profit_locked", False) else "BREAKEVEN_SL"
                 else:
                     reason = "INITIAL_SL"
-                self._close_position_record_locked(pos, exit_px, reason)
+                self._close_position_record_locked(
+                    pos,
+                    exit_px,
+                    reason,
+                    signal_exit_ltp=float(pos.sl_trigger_price)
+                    if float(pos.sl_trigger_price or 0.0) > 0
+                    else float(ltp),
+                )
                 return True
 
         if pos.state not in {
@@ -1217,7 +1247,7 @@ class RiskManager:
                 status_info = self.client.get_order_status(pos.target1_order_id)
                 if status_info and float(status_info.get("avgprc") or 0) > 0:
                     fill_px = float(status_info["avgprc"])
-            self._close_position_record_locked(pos, fill_px, "TARGET_1")
+            self._close_position_record_locked(pos, fill_px, "TARGET_1", signal_exit_ltp=float(ltp))
             return
 
         # Step A: Reduce resting SL-LMT quantity FIRST (and lift SL at least to breakeven) to avoid margin lock
@@ -1309,7 +1339,11 @@ class RiskManager:
                 )
 
     def _close_position_record_locked(
-        self, pos: ActivePosition, exit_price: float, exit_reason: str
+        self,
+        pos: ActivePosition,
+        exit_price: float,
+        exit_reason: str,
+        signal_exit_ltp: Optional[float] = None,
     ) -> TradeRecord:
         if exit_reason == "SUPERTREND_AUTO":
             exit_reason = "SUPERTREND_TRAIL" if exit_price > pos.entry_avg_price else "SUPERTREND_SL"
@@ -1327,6 +1361,17 @@ class RiskManager:
             pos.entry_avg_price + (gross_pnl / pos.initial_qty) if pos.initial_qty > 0 else exit_price,
             2,
         )
+        sig_in = round(float(getattr(pos, "signal_entry_ltp", 0.0) or pos.entry_avg_price), 2)
+        raw_sig_out = (
+            float(signal_exit_ltp)
+            if (signal_exit_ltp is not None and float(signal_exit_ltp) > 0)
+            else (float(pos.last_ltp) if float(pos.last_ltp or 0.0) > 0 else float(weighted_exit))
+        )
+        sig_out = round(raw_sig_out, 2)
+        entry_slip_pts = round(float(pos.entry_avg_price) - sig_in, 2)
+        exit_slip_pts = round(sig_out - float(weighted_exit), 2)
+        total_slip_pts = round(entry_slip_pts + exit_slip_pts, 2)
+        total_slip_rs = round(total_slip_pts * int(pos.initial_qty), 2)
         record = TradeRecord(
             trade_id=pos.trade_id,
             date=now_ist.strftime("%Y-%m-%d"),
@@ -1343,8 +1388,15 @@ class RiskManager:
             net_pnl=net_pnl,
             exit_reason=exit_reason,
             mode=self.settings.mode,
+            signal_entry_ltp=sig_in,
+            signal_exit_ltp=sig_out,
+            entry_slippage_pts=entry_slip_pts,
+            exit_slippage_pts=exit_slip_pts,
+            total_slippage_pts=total_slip_pts,
+            total_slippage_rs=total_slip_rs,
         )
         self.completed_trades.append(record)
+        self._append_slippage_ledger_locked(record)
         self.positions.pop(pos.position_key or pos.index_name, None)
         if exit_reason in {"INITIAL_SL", "STOP_LOSS"}:
             self.sl_hit_today_by_index[pos.index_name] = True
@@ -1363,7 +1415,8 @@ class RiskManager:
 
         msg = (
             f"[{self.settings.mode}] CLOSED {pos.contract.tradingsymbol} ({exit_reason}) "
-            f"| Gross: ₹{gross_pnl:+.2f} | Net: ₹{net_pnl:+.2f}"
+            f"| Gross: ₹{gross_pnl:+.2f} | Net: ₹{net_pnl:+.2f} "
+            f"| Slip RT: {total_slip_pts:+.2f}pt (In {entry_slip_pts:+.2f} / Out {exit_slip_pts:+.2f}, ₹{total_slip_rs:+.2f})"
         )
         logger.info(msg)
         if self.notifier:
@@ -1503,7 +1556,7 @@ class RiskManager:
             status_info = self.client.get_order_status(oid)
             if status_info and float(status_info.get("avgprc") or 0) > 0:
                 exit_px = float(status_info["avgprc"])
-        self._close_position_record_locked(pos, exit_px, reason)
+        self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
 
     _exit_position_market = _exit_position_locked
 
@@ -1752,15 +1805,244 @@ class RiskManager:
             "net_pnl",
             "exit_reason",
             "mode",
+            "signal_entry_ltp",
+            "signal_exit_ltp",
+            "entry_slippage_pts",
+            "exit_slippage_pts",
+            "total_slippage_pts",
+            "total_slippage_rs",
         ]
         with csv_path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.DictWriter(fh, fieldnames=fieldnames)
+            writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
             for r in records:
                 writer.writerow(r.__dict__)
 
         logger.info("Exported %d trades to %s", len(records), csv_path)
         return csv_path
+
+    def _load_slippage_ledger_from_disk(self) -> None:
+        """Load persisted 4-week non-backtest slippage ledger if present."""
+        path = getattr(self, "_slippage_ledger_path", None)
+        if not path or not path.exists():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                with self._lock:
+                    self.slippage_ledger = [dict(r) for r in raw if isinstance(r, dict)][-500:]
+        except Exception as exc:
+            logger.warning("Failed to load live slippage ledger from %s: %s", path, exc)
+
+    def _save_slippage_ledger_locked(self) -> None:
+        """Persist rolling 4-week slippage ledger to data_dir JSON."""
+        path = getattr(self, "_slippage_ledger_path", None)
+        if not path:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(self.slippage_ledger[-500:], indent=2), encoding="utf-8")
+        except Exception as exc:
+            logger.warning("Failed to save live slippage ledger to %s: %s", path, exc)
+
+    def _append_slippage_ledger_locked(self, record: TradeRecord) -> None:
+        """Record a non-backtest closed trade into the persistent slippage audit ledger."""
+        if str(record.mode or "").upper() == "BACKTEST":
+            return
+        row = dict(record.__dict__)
+        tid = str(row.get("trade_id") or "")
+        if tid:
+            self.slippage_ledger = [r for r in self.slippage_ledger if str(r.get("trade_id") or "") != tid]
+        self.slippage_ledger.append(row)
+        if len(self.slippage_ledger) > 500:
+            self.slippage_ledger = self.slippage_ledger[-500:]
+        self._save_slippage_ledger_locked()
+
+    def merge_slippage_ledger(self, rows: Any) -> int:
+        """Merge externally restored ledger rows (e.g., from Neon state store), deduplicated by trade_id."""
+        if not isinstance(rows, list):
+            return 0
+        added = 0
+        with self._lock:
+            by_id: Dict[str, Dict[str, Any]] = {}
+            no_id: List[Dict[str, Any]] = []
+            for item in self.slippage_ledger:
+                if not isinstance(item, dict):
+                    continue
+                tid = str(item.get("trade_id") or "")
+                if tid:
+                    by_id[tid] = dict(item)
+                else:
+                    no_id.append(dict(item))
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                if str(item.get("mode") or "").upper() == "BACKTEST":
+                    continue
+                tid = str(item.get("trade_id") or "")
+                if tid:
+                    if tid not in by_id:
+                        added += 1
+                    by_id[tid] = dict(item)
+                else:
+                    no_id.append(dict(item))
+                    added += 1
+            merged = list(by_id.values()) + no_id
+            merged.sort(key=lambda r: (str(r.get("date") or ""), str(r.get("entry_time") or "")))
+            self.slippage_ledger = merged[-500:]
+            self._save_slippage_ledger_locked()
+        return added
+
+    def _filter_slippage_ledger(
+        self, days: int = 28, mode_filter: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        win_days = max(1, int(days or 28))
+        cutoff = (datetime.now(IST) - timedelta(days=win_days - 1)).strftime("%Y-%m-%d")
+        mode_norm = str(mode_filter or "").strip().upper()
+        with self._lock:
+            snapshot = [dict(r) for r in self.slippage_ledger]
+        filtered: List[Dict[str, Any]] = []
+        for row in snapshot:
+            tr_mode = str(row.get("mode") or "").strip().upper()
+            if tr_mode == "BACKTEST":
+                continue
+            if mode_norm and mode_norm != "ALL" and tr_mode != mode_norm:
+                continue
+            tr_date = str(row.get("date") or "")[:10]
+            if tr_date and tr_date < cutoff:
+                continue
+            filtered.append(row)
+        filtered.sort(key=lambda r: (str(r.get("date") or ""), str(r.get("exit_time") or r.get("entry_time") or "")))
+        return filtered
+
+    def get_slippage_audit_summary(
+        self, days: int = 28, mode_filter: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Compute rolling 4-week live/paper slippage audit metrics vs stress-test benchmarks."""
+        rows = self._filter_slippage_ledger(days=days, mode_filter=mode_filter)
+        total_trades = len(rows)
+        unique_dates = {str(r.get("date") or "")[:10] for r in rows if str(r.get("date") or "").strip()}
+        live_trades = sum(1 for r in rows if str(r.get("mode") or "").upper() == "LIVE")
+        paper_trades = sum(1 for r in rows if str(r.get("mode") or "").upper() == "PAPER")
+
+        def _f(row: Dict[str, Any], key: str) -> float:
+            try:
+                return float(row.get(key) or 0.0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        if total_trades > 0:
+            avg_in = round(sum(_f(r, "entry_slippage_pts") for r in rows) / total_trades, 2)
+            avg_out = round(sum(_f(r, "exit_slippage_pts") for r in rows) / total_trades, 2)
+            avg_rt = round(sum(_f(r, "total_slippage_pts") for r in rows) / total_trades, 2)
+            worst_rt = round(max(_f(r, "total_slippage_pts") for r in rows), 2)
+            total_slip_rs = round(sum(_f(r, "total_slippage_rs") for r in rows), 2)
+            total_net = round(sum(_f(r, "net_pnl") for r in rows), 2)
+        else:
+            avg_in = avg_out = avg_rt = worst_rt = total_slip_rs = total_net = 0.0
+
+        by_index: Dict[str, Dict[str, Any]] = {}
+        statuses_with_data: List[str] = []
+        for idx_name, bench in SLIPPAGE_BENCHMARKS.items():
+            idx_rows = [r for r in rows if str(r.get("index_name") or "").upper() == idx_name]
+            cnt = len(idx_rows)
+            norm_lim = float(bench["normal_pts"])
+            vol_lim = float(bench["volatile_pts"])
+            if cnt > 0:
+                idx_in = round(sum(_f(r, "entry_slippage_pts") for r in idx_rows) / cnt, 2)
+                idx_out = round(sum(_f(r, "exit_slippage_pts") for r in idx_rows) / cnt, 2)
+                idx_rt = round(sum(_f(r, "total_slippage_pts") for r in idx_rows) / cnt, 2)
+                idx_worst = round(max(_f(r, "total_slippage_pts") for r in idx_rows), 2)
+                idx_rs = round(sum(_f(r, "total_slippage_rs") for r in idx_rows), 2)
+                idx_net = round(sum(_f(r, "net_pnl") for r in idx_rows), 2)
+                if idx_rt <= norm_lim:
+                    status = "GREEN"
+                elif idx_rt <= vol_lim:
+                    status = "AMBER"
+                else:
+                    status = "RED"
+                statuses_with_data.append(status)
+            else:
+                idx_in = idx_out = idx_rt = idx_worst = idx_rs = idx_net = 0.0
+                status = "NO_DATA"
+            by_index[idx_name] = {
+                "trades": cnt,
+                "avg_entry_pts": idx_in,
+                "avg_exit_pts": idx_out,
+                "avg_rt_pts": idx_rt,
+                "worst_rt_pts": idx_worst,
+                "total_slippage_rs": idx_rs,
+                "total_net_pnl": idx_net,
+                "normal_limit_pts": norm_lim,
+                "volatile_limit_pts": vol_lim,
+                "status": status,
+            }
+
+        if total_trades == 0:
+            verdict = "NO_DATA"
+        elif "RED" in statuses_with_data:
+            verdict = "RED"
+        elif "AMBER" in statuses_with_data:
+            verdict = "AMBER"
+        else:
+            verdict = "GREEN"
+
+        return {
+            "window_days": max(1, int(days or 28)),
+            "target_days": 28,
+            "mode_filter": str(mode_filter or "ALL").upper(),
+            "days_logged": len(unique_dates),
+            "total_trades": total_trades,
+            "live_trades": live_trades,
+            "paper_trades": paper_trades,
+            "avg_entry_slippage_pts": avg_in,
+            "avg_exit_slippage_pts": avg_out,
+            "avg_rt_slippage_pts": avg_rt,
+            "worst_rt_slippage_pts": worst_rt,
+            "total_slippage_rs": total_slip_rs,
+            "total_net_pnl": total_net,
+            "verdict": verdict,
+            "benchmarks": SLIPPAGE_BENCHMARKS,
+            "by_index": by_index,
+            "recent_trades": list(reversed(rows[-25:])),
+        }
+
+    def export_slippage_ledger_csv(
+        self, days: int = 28, mode_filter: Optional[str] = None
+    ) -> str:
+        """Render the rolling 4-week Signal-LTP vs Actual-Fill slippage ledger as CSV."""
+        import io
+
+        rows = self._filter_slippage_ledger(days=days, mode_filter=mode_filter)
+        output = io.StringIO()
+        fieldnames = [
+            "trade_id",
+            "date",
+            "mode",
+            "index_name",
+            "tradingsymbol",
+            "signal_type",
+            "quantity",
+            "entry_time",
+            "signal_entry_ltp",
+            "entry_price",
+            "entry_slippage_pts",
+            "exit_time",
+            "signal_exit_ltp",
+            "exit_price",
+            "exit_slippage_pts",
+            "total_slippage_pts",
+            "total_slippage_rs",
+            "gross_pnl",
+            "charges_est",
+            "net_pnl",
+            "exit_reason",
+        ]
+        writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for r in rows:
+            writer.writerow(r)
+        return output.getvalue()
 
     def reset_trades_counter(self) -> None:
         """Reset daily trades count and clear halt flag for live trigger testing."""
@@ -1821,6 +2103,7 @@ class RiskManager:
                     "st_aligned": bool(getattr(pos, "st_aligned", True)),
                     "highest_mtm": float(getattr(pos, "highest_mtm", 0.0) or 0.0),
                     "be_profit_locked": bool(getattr(pos, "be_profit_locked", False)),
+                    "signal_entry_ltp": float(getattr(pos, "signal_entry_ltp", 0.0) or 0.0),
                     "contract": {
                         "index_name": c.index_name,
                         "tradingsymbol": c.tradingsymbol,
@@ -1846,6 +2129,7 @@ class RiskManager:
                 "positions": positions_out,
                 "completed_trades": trades_out,
                 "weekly_losses": weekly_out,
+                "slippage_ledger": list(self.slippage_ledger[-500:]),
             }
 
     def restore_session_state(
@@ -1856,6 +2140,8 @@ class RiskManager:
         """Restore active positions, completed trades, and weekly losses after restart."""
         if not isinstance(data, dict):
             return 0
+
+        self.merge_slippage_ledger(data.get("slippage_ledger"))
 
         restored_positions = 0
         subscribe_keys: List[str] = []
@@ -1902,6 +2188,12 @@ class RiskManager:
                             net_pnl=float(row.get("net_pnl") or 0.0),
                             exit_reason=str(row.get("exit_reason") or ""),
                             mode=str(row.get("mode") or self.settings.mode),
+                            signal_entry_ltp=float(row.get("signal_entry_ltp") or 0.0),
+                            signal_exit_ltp=float(row.get("signal_exit_ltp") or 0.0),
+                            entry_slippage_pts=float(row.get("entry_slippage_pts") or 0.0),
+                            exit_slippage_pts=float(row.get("exit_slippage_pts") or 0.0),
+                            total_slippage_pts=float(row.get("total_slippage_pts") or 0.0),
+                            total_slippage_rs=float(row.get("total_slippage_rs") or 0.0),
                         )
                         self.completed_trades.append(rec)
                         existing_ids.add(tid)
@@ -1966,6 +2258,7 @@ class RiskManager:
                             st_aligned=bool(p.get("st_aligned", True)),
                             highest_mtm=float(p.get("highest_mtm") or 0.0),
                             be_profit_locked=bool(p.get("be_profit_locked", False)),
+                            signal_entry_ltp=float(p.get("signal_entry_ltp") or p.get("entry_avg_price") or 0.0),
                         )
                         self.positions[key_name] = pos
                         restored_positions += 1

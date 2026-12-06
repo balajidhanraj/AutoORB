@@ -3438,7 +3438,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=21" in html
+        assert "api_client.js?v=22" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
@@ -3737,6 +3737,174 @@ def test_oauth_single_flight_lock_and_low_ram_chromium_flags(tmp_path: Path, mon
         "--blink-settings=imagesEnabled=false",
     ):
         assert flag in src
+
+
+def test_live_slippage_audit_tracking_and_api(tmp_path: Path) -> None:
+    """Verify signal-LTP vs fill slippage math, cross-day persistence, benchmark verdicts, and CSV/JSON API."""
+    from fastapi.testclient import TestClient
+    from broker.instrument_mapper import InstrumentContract
+    from engine.risk_manager import ActivePosition, PositionState
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    d_dir = tmp_path / "data"
+    l_dir = tmp_path / "logs"
+    settings = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok.json"),
+        data_dir=str(d_dir),
+        log_dir=str(l_dir),
+    )
+    orch = TradingSystemOrchestrator(settings=settings)
+    rm = orch.risk_manager
+    contract = InstrumentContract(
+        index_name="NIFTY",
+        tradingsymbol="NIFTY10DEC26C24500",
+        token="1001",
+        exchange="NFO",
+        lot_size=65,
+        strike=24500,
+        option_type="CE",
+        expiry=date(2026, 12, 10),
+    )
+
+    # 1. Simulate active position with signal_entry_ltp=200.0, filled at 201.5 (+1.5pt entry slip)
+    #    and exit trigger/LTP=240.0, filled at 239.0 (+1.0pt exit slip) -> +2.5pt RT total (Rs 162.50)
+    pos = ActivePosition(
+        trade_id="TRD-SLIP0001",
+        index_name="NIFTY",
+        contract=contract,
+        signal_type="CE",
+        state=PositionState.OPEN_FULL,
+        initial_qty=65,
+        remaining_qty=65,
+        entry_order_id="ORD-E1",
+        entry_limit_price=203.0,
+        entry_submitted_monotonic=0.0,
+        entry_avg_price=201.5,
+        entry_time=datetime.now(IST),
+        last_ltp=240.0,
+        highest_ltp=240.0,
+        signal_entry_ltp=200.0,
+    )
+    with rm._lock:
+        rm.positions[pos.index_name] = pos
+        rec = rm._close_position_record_locked(
+            pos, exit_price=239.0, exit_reason="MANUAL_EXIT", signal_exit_ltp=240.0
+        )
+
+    assert rec.signal_entry_ltp == 200.0
+    assert rec.signal_exit_ltp == 240.0
+    assert rec.entry_slippage_pts == 1.5
+    assert rec.exit_slippage_pts == 1.0
+    assert rec.total_slippage_pts == 2.5
+    assert rec.total_slippage_rs == 162.5
+
+    # Daily CSV export includes the new slippage columns without DictWriter error
+    daily_csv = rm.export_daily_trades_csv().read_text(encoding="utf-8")
+    assert "signal_entry_ltp" in daily_csv and "total_slippage_rs" in daily_csv
+    assert "162.5" in daily_csv
+
+    # Ledger file saved on disk & summary returns GREEN for NIFTY (2.5 <= 3.0)
+    assert (d_dir / "live_slippage_ledger.json").exists()
+    summary = rm.get_slippage_audit_summary(days=28)
+    assert summary["total_trades"] == 1
+    assert summary["verdict"] == "GREEN"
+    assert summary["by_index"]["NIFTY"]["status"] == "GREEN"
+    assert summary["by_index"]["NIFTY"]["avg_rt_pts"] == 2.5
+    assert summary["by_index"]["NIFTY"]["total_slippage_rs"] == 162.5
+
+    # 2. Verify persistence across fresh restart AND across rolled session_date
+    exported_session = rm.export_session_state()
+    assert len(exported_session["slippage_ledger"]) == 1
+
+    # Fresh RiskManager with empty disk dir restores ledger even when session_date differs (new day)
+    settings_fresh = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok2.json"),
+        data_dir=str(tmp_path / "data_fresh"),
+        log_dir=str(tmp_path / "logs_fresh"),
+    )
+    orch_fresh = TradingSystemOrchestrator(settings=settings_fresh)
+    orch_fresh._restore_runtime_state(
+        {
+            "session_date": "1999-01-01",
+            "mode": "PAPER",
+            "risk_session": exported_session,
+        }
+    )
+    restored_sum = orch_fresh.risk_manager.get_slippage_audit_summary(days=28)
+    assert restored_sum["total_trades"] == 1
+    assert restored_sum["recent_trades"][0]["trade_id"] == "TRD-SLIP0001"
+
+    # 3. Verify AMBER/RED benchmark classification when adding a BANKNIFTY volatile-exceeding trade
+    bnf_contract = InstrumentContract(
+        index_name="BANKNIFTY",
+        tradingsymbol="BANKNIFTY29DEC26C52500",
+        token="1002",
+        exchange="NFO",
+        lot_size=30,
+        strike=52500,
+        option_type="CE",
+        expiry=date(2026, 12, 29),
+    )
+    pos_bnf = ActivePosition(
+        trade_id="TRD-SLIP0002",
+        index_name="BANKNIFTY",
+        contract=bnf_contract,
+        signal_type="CE",
+        state=PositionState.OPEN_FULL,
+        initial_qty=30,
+        remaining_qty=30,
+        entry_order_id="ORD-E2",
+        entry_limit_price=310.0,
+        entry_submitted_monotonic=0.0,
+        entry_avg_price=308.0,
+        entry_time=datetime.now(IST),
+        last_ltp=320.0,
+        highest_ltp=320.0,
+        signal_entry_ltp=300.0,
+    )
+    with rm._lock:
+        rm.positions[pos_bnf.index_name] = pos_bnf
+        rm._close_position_record_locked(
+            pos_bnf, exit_price=316.0, exit_reason="MANUAL_EXIT", signal_exit_ltp=320.0
+        )
+    # BANKNIFTY RT = (308 - 300) + (320 - 316) = 12.0 > 10.0 -> RED
+    sum_red = rm.get_slippage_audit_summary(days=28)
+    assert sum_red["by_index"]["BANKNIFTY"]["status"] == "RED"
+    assert sum_red["verdict"] == "RED"
+
+    # 4. FastAPI TestClient endpoints: /api/status, /api/slippage/summary, /api/slippage/csv
+    app = create_app(orch)
+    with TestClient(app) as client:
+        st_r = client.get("/api/status")
+        assert st_r.status_code == 200
+        assert st_r.json()["slippage_audit"]["total_trades"] == 2
+
+        sum_r = client.get("/api/slippage/summary?days=28")
+        assert sum_r.status_code == 200
+        sj = sum_r.json()
+        assert sj["ok"] is True
+        assert sj["total_trades"] == 2
+        assert sj["by_index"]["NIFTY"]["status"] == "GREEN"
+        assert sj["by_index"]["BANKNIFTY"]["status"] == "RED"
+
+        csv_r = client.get("/api/slippage/csv?days=28")
+        assert csv_r.status_code == 200
+        assert "text/csv" in csv_r.headers.get("content-type", "")
+        for col in (
+            "signal_entry_ltp",
+            "entry_price",
+            "signal_exit_ltp",
+            "exit_price",
+            "total_slippage_pts",
+            "total_slippage_rs",
+            "TRD-SLIP0001",
+            "TRD-SLIP0002",
+        ):
+            assert col in csv_r.text
+
 
 
 

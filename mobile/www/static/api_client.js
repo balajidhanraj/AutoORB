@@ -2643,6 +2643,147 @@
     };
   }
 
+  function renderSlippageAuditCard(containerOrId, audit, opts = {}) {
+    const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!el) return;
+    const compact = Boolean(opts.compact);
+    const data = (audit && typeof audit === 'object') ? audit : {};
+    const daysLogged = Number(data.days_logged || 0);
+    const targetDays = Number(data.target_days || 28);
+    const totalTrades = Number(data.total_trades || 0);
+    const verdict = String(data.verdict || 'NO_DATA').toUpperCase();
+    const avgIn = Number(data.avg_entry_slippage_pts || 0);
+    const avgOut = Number(data.avg_exit_slippage_pts || 0);
+    const avgRt = Number(data.avg_rt_slippage_pts || 0);
+    const totalSlipRs = Number(data.total_slippage_rs || 0);
+    const totalNet = Number(data.total_net_pnl || 0);
+    const byIndex = data.by_index || {};
+    const recent = Array.isArray(data.recent_trades) ? data.recent_trades : [];
+
+    const badgeMeta = {
+      GREEN: { cls: 'bg-primary-container/15 text-profit border-primary-container/30', label: 'WITHIN NORMAL LIMIT' },
+      AMBER: { cls: 'bg-amber-tactical/15 text-amber-tactical border-amber-tactical/30', label: 'VOLATILE ZONE' },
+      RED: { cls: 'bg-error-container/25 text-loss border-loss/30', label: 'EXCEEDS LIMIT' },
+      NO_DATA: { cls: 'bg-surface-container text-on-surface-variant border-outline-variant/40', label: 'AWAITING FILLS' }
+    };
+    const vInfo = badgeMeta[verdict] || badgeMeta.NO_DATA;
+    const fmtSlipPts = (v) => {
+      const n = Number(v || 0);
+      return `${n > 0 ? '+' : ''}${n.toFixed(2)}pt`;
+    };
+    const csvHref = `${getApiBase()}/api/slippage/csv`;
+    const pctDone = Math.min(100, Math.round((daysLogged / Math.max(1, targetDays)) * 100));
+
+    const indicesOrder = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+    const idxCardsHtml = indicesOrder.map((idx) => {
+      const row = byIndex[idx] || {};
+      const cnt = Number(row.trades || 0);
+      const st = String(row.status || 'NO_DATA').toUpperCase();
+      const sb = badgeMeta[st] || badgeMeta.NO_DATA;
+      const normLim = Number(row.normal_limit_pts || (idx === 'NIFTY' ? 3 : 6));
+      const volLim = Number(row.volatile_limit_pts || (idx === 'NIFTY' ? 4 : 10));
+      const rt = Number(row.avg_rt_pts || 0);
+      const rIn = Number(row.avg_entry_pts || 0);
+      const rOut = Number(row.avg_exit_pts || 0);
+      const rRs = Number(row.total_slippage_rs || 0);
+      const rtColor = st === 'RED' ? 'text-loss' : (st === 'AMBER' ? 'text-amber-tactical' : (cnt ? 'text-profit' : 'text-on-surface-variant'));
+      return `<div class="rounded-lg bg-surface-container-lowest/75 border border-outline-variant/30 p-space-sm space-y-1">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-headline-md text-[13px] font-bold text-on-surface">${escapeHtml(idx)}</span>
+          <span class="px-1.5 py-0.5 rounded border font-label-caps text-[9.5px] font-bold ${sb.cls}">${escapeHtml(st === 'NO_DATA' ? 'NO DATA' : st)}</span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2 font-data-mono-sm tabular-nums">
+          <span class="font-bold text-[14px] ${rtColor}">${cnt ? fmtSlipPts(rt) : '--'}</span>
+          <span class="text-on-surface-variant text-[10.5px]">Limit &le;${normLim}pt (Vol ${volLim}pt)</span>
+        </div>
+        <div class="flex items-center justify-between text-[10.5px] font-data-mono-sm text-on-surface-variant tabular-nums">
+          <span>In ${cnt ? fmtSlipPts(rIn) : '--'} / Out ${cnt ? fmtSlipPts(rOut) : '--'}</span>
+          <span>${cnt}T &bull; ${fmtINR(rRs, 0)}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    const shownTrades = recent.slice(0, compact ? 5 : 10);
+    const rowsHtml = shownTrades.length
+      ? `<div class="overflow-x-auto"><table class="w-full text-left font-data-mono-sm tabular-nums text-[11px]">
+          <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps text-[10px]">
+            <th class="py-1.5 pr-2">Date</th>
+            <th class="py-1.5 pr-2">Mode</th>
+            <th class="py-1.5 pr-2">Symbol</th>
+            <th class="py-1.5 pr-2">Sig In &rarr; Fill</th>
+            <th class="py-1.5 pr-2">Sig Out &rarr; Fill</th>
+            <th class="py-1.5 pr-2">RT Slip</th>
+            <th class="py-1.5 text-right">Net P&amp;L</th>
+          </tr></thead>
+          <tbody>${shownTrades.map((t) => {
+            const rt = Number(t.total_slippage_pts || 0);
+            const rtRs = Number(t.total_slippage_rs || 0);
+            const sigIn = Number(t.signal_entry_ltp || t.entry_price || 0);
+            const fillIn = Number(t.entry_price || 0);
+            const sigOut = Number(t.signal_exit_ltp || t.exit_price || 0);
+            const fillOut = Number(t.exit_price || 0);
+            const net = Number(t.net_pnl || 0);
+            const idxBench = (byIndex[String(t.index_name || '').toUpperCase()] || {}).normal_limit_pts || 6;
+            const slipCls = rt > idxBench ? 'text-loss' : (rt > 0 ? 'text-amber-tactical' : 'text-profit');
+            return `<tr class="border-b border-outline-variant/20">
+              <td class="py-1.5 pr-2 whitespace-nowrap">${escapeHtml(String(t.date || '').slice(5))} ${escapeHtml(String(t.exit_time || '').slice(0, 5))}</td>
+              <td class="py-1.5 pr-2"><span class="px-1 py-0.5 rounded bg-surface-container text-[9.5px] font-bold">${escapeHtml(t.mode || 'PAPER')}</span></td>
+              <td class="py-1.5 pr-2 font-bold truncate max-w-[140px]">${escapeHtml(t.tradingsymbol || t.index_name || '')}</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap">₹${sigIn.toFixed(1)} &rarr; <b>₹${fillIn.toFixed(1)}</b></td>
+              <td class="py-1.5 pr-2 whitespace-nowrap">₹${sigOut.toFixed(1)} &rarr; <b>₹${fillOut.toFixed(1)}</b></td>
+              <td class="py-1.5 pr-2 whitespace-nowrap font-bold ${slipCls}">${fmtSlipPts(rt)} (${fmtSignedINR(rtRs, 0)})</td>
+              <td class="py-1.5 text-right whitespace-nowrap font-bold ${net >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(net, 0)}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>`
+      : `<div class="rounded-lg bg-surface-container-lowest/60 border border-dashed border-outline-variant/45 p-space-sm text-center text-[11.5px] text-on-surface-variant">
+          <span class="font-semibold text-on-surface">4-Week 1-Lot Tracking Ready:</span> Every <span class="text-profit font-semibold">PAPER</span> or <span class="text-profit font-semibold">LIVE</span> trade will automatically log its <span class="text-on-surface">Signal LTP vs Actual Fill Price</span> here across NIFTY (&le;3pt), BANKNIFTY (&le;6pt), and SENSEX (&le;6pt).
+        </div>`;
+
+    el.innerHTML = `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/35 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-profit text-[18px]">fact_check</span>
+          <div class="min-w-0">
+            <h3 class="font-headline-md text-[14px] font-bold text-on-surface truncate">4-Week Live Slippage Audit (Signal LTP vs Fill)</h3>
+            <span class="font-label-caps text-[10px] text-on-surface-variant">${daysLogged} / ${targetDays} DAYS LOGGED (${pctDone}%) &bull; ${totalTrades} TRADES</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded border font-label-caps text-[10px] font-bold ${vInfo.cls}">${escapeHtml(vInfo.label)}</span>
+          <a href="${escapeHtml(csvHref)}" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-high text-on-surface font-label-caps text-[10px] font-bold flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">download</span>CSV
+          </a>
+        </div>
+      </div>
+
+      <div class="grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2 font-data-mono-sm tabular-nums">
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">AVG ENTRY SLIP</span>
+          <span class="font-bold text-[13px] ${avgIn > 3 ? 'text-amber-tactical' : 'text-on-surface'}">${totalTrades ? fmtSlipPts(avgIn) : '--'}</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">AVG EXIT SLIP</span>
+          <span class="font-bold text-[13px] ${avgOut > 3 ? 'text-amber-tactical' : 'text-on-surface'}">${totalTrades ? fmtSlipPts(avgOut) : '--'}</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">AVG ROUND-TRIP</span>
+          <span class="font-bold text-[13px] ${verdict === 'RED' ? 'text-loss' : (verdict === 'AMBER' ? 'text-amber-tactical' : 'text-profit')}">${totalTrades ? fmtSlipPts(avgRt) : '--'}</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">SLIP COST / NET P&amp;L</span>
+          <span class="font-bold text-[12px] text-on-surface">${fmtINR(totalSlipRs, 0)} / <span class="${totalNet >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(totalNet, 0)}</span></span>
+        </div>
+      </div>
+
+      <div class="grid ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'} gap-2">
+        ${idxCardsHtml}
+      </div>
+
+      ${rowsHtml}
+    </div>`;
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -2697,6 +2838,7 @@
     renderLotCapitalPanel,
     formatMaxDailyLossSummary,
     formatTrailingEngineLabel,
+    renderSlippageAuditCard,
     showToast,
     normalizeLogEntry,
     classifyLogLine,
@@ -2708,6 +2850,7 @@
       getLogs: (limit = 150) => request(`/api/logs?limit=${limit}`, { silent: true, timeoutMs: 15000 }),
       getBacktestTrades: () => request('/api/backtest/trades'),
       runBacktest: (payload = {}) => postJson('/api/backtest/run', payload, { timeoutMs: 60000 }),
+      getSlippageSummary: (days = 28, mode = '') => request('/api/slippage/summary?days=' + encodeURIComponent(days) + (mode ? '&mode=' + encodeURIComponent(mode) : ''), { silent: true, timeoutMs: 15000 }),
       getPublicConfig: () => request('/api/config/public'),
       health: () => request('/health'),
       toggleMode: () => postJson('/api/toggle-mode'),

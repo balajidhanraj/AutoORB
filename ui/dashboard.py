@@ -367,6 +367,24 @@ def create_app(orchestrator: Any) -> FastAPI:
             headers={"Content-Disposition": f'attachment; filename="{csv_path.name}"'},
         )
 
+    @app.get("/api/slippage/summary")
+    def api_slippage_summary(days: int = 28, mode: Optional[str] = None) -> JSONResponse:
+        summary = orchestrator.risk_manager.get_slippage_audit_summary(
+            days=days, mode_filter=mode
+        )
+        return JSONResponse(content={"ok": True, **summary})
+
+    @app.get("/api/slippage/csv")
+    def api_slippage_csv(days: int = 28, mode: Optional[str] = None) -> Response:
+        csv_text = orchestrator.risk_manager.export_slippage_ledger_csv(
+            days=days, mode_filter=mode
+        )
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="autoorb_live_slippage_audit.csv"'},
+        )
+
     @app.get("/api/backtest/trades")
     def api_backtest_trades() -> JSONResponse:
         import json

@@ -67,7 +67,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=14" in html
-            assert "/static/api_client.js?v=21" in html
+            assert "/static/api_client.js?v=22" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
             assert "handleSyncBackupIp" in html
@@ -83,6 +83,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 "view-positions",
                 "view-logs",
                 "view-analytics",
+                "desk-slippage-audit-root",
                 "modal-guide",
             ):
                 assert marker in html
@@ -92,7 +93,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=14" in mhtml
-                assert "/static/api_client.js?v=21" in mhtml
+                assert "/static/api_client.js?v=22" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml
                 assert "mSyncBackupIp" in mhtml
@@ -117,6 +118,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                     "mtab-positions",
                     "mtab-logs",
                     "mtab-controls",
+                    "m-slippage-audit-root",
                     "kill-slider-track",
                     "mGoogleAuth",
                     "mFacebookAuth",
@@ -347,7 +349,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=14" in content
-    assert "./static/api_client.js?v=21" in content
+    assert "./static/api_client.js?v=22" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
