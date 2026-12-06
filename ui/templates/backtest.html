@@ -10,16 +10,16 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=13"/>
+  <link rel="stylesheet" href="/static/theme.css?v=14"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=20"></script>
+  <script src="/static/api_client.js?v=21"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
     }
   </script>
 </head>
-<body class="bg-background font-body-md text-on-surface antialiased min-h-screen">
+<body class="v2-body bg-background font-body-md text-on-surface antialiased min-h-screen">
   <!-- Top Bar -->
   <header class="sticky top-0 z-40 glass-header">
     <div class="h-14 max-w-[1440px] mx-auto px-4 lg:px-6 flex items-center justify-between gap-3">
@@ -42,7 +42,8 @@
           <span class="material-symbols-outlined text-[15px]">download</span>
           <span>CSV</span>
         </a>
-        <button id="bt-theme-btn" type="button" class="w-8 h-8 rounded-lg bg-surface-container-low glass-panel text-on-surface-variant flex items-center justify-center cursor-pointer" title="Toggle Theme">
+        <div id="bt-v2-theme-picker" class="hidden sm:block"></div>
+        <button id="bt-theme-btn" type="button" class="sm:hidden w-8 h-8 rounded-lg bg-surface-container-low glass-panel text-on-surface-variant flex items-center justify-center cursor-pointer" title="Toggle Theme">
           <span id="bt-theme-icon" class="material-symbols-outlined text-[16px]">light_mode</span>
         </button>
         <a href="/" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary-container font-label-caps font-bold flex items-center gap-1">
@@ -416,7 +417,15 @@
         document.getElementById('bt-dd').textContent = `-${A.fmtINR(maxDd, 0)}`;
         document.getElementById('bt-wl').textContent = `${trades.length} (${wins.length}/${losses.length})`;
         document.getElementById('bt-peak-label').textContent = `PEAK CUMULATIVE: ${A.fmtSignedINR(peak, 0)}`;
-        document.getElementById('bt-equity-svg').innerHTML = A.buildEquityCurveSvg(eq);
+        if (A.renderInteractiveEquityCurve) {
+          A.renderInteractiveEquityCurve('bt-equity-svg', trades, { height: 210 });
+        } else {
+          document.getElementById('bt-equity-svg').innerHTML = A.buildEquityCurveSvg(eq);
+        }
+        if (A.renderThemePalettePicker && !document.getElementById('bt-v2-theme-picker')?.dataset.mounted) {
+          const tp = document.getElementById('bt-v2-theme-picker');
+          if (tp) { tp.dataset.mounted = '1'; A.renderThemePalettePicker(tp); }
+        }
 
         const tail = pnls.slice(-28);
         const maxAbs = Math.max(1, ...tail.map(Math.abs));

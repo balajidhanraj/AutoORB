@@ -20,9 +20,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=13"/>
+  <link rel="stylesheet" href="/static/theme.css?v=14"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=20"></script>
+  <script src="/static/api_client.js?v=21"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -36,7 +36,7 @@
     try { if (localStorage.getItem('autoorb_token')) document.documentElement.classList.add('autoorb-authed'); } catch (_e) {}
   </script>
 </head>
-<body class="bg-surface text-on-surface antialiased flex flex-col min-h-[100dvh] selection:bg-primary-container selection:text-on-primary-fixed">
+<body class="v2-body bg-surface text-on-surface antialiased flex flex-col min-h-[100dvh] selection:bg-primary-container selection:text-on-primary-fixed">
 
   <!-- PUBLIC MOBILE WELCOME & LANDING PAGE (Minimal single-screen Obsidian Velocity portal) -->
   <section id="m-landing-screen" class="min-h-[100dvh] w-full max-w-lg mx-auto flex flex-col justify-between bg-surface text-on-surface relative overflow-hidden">
@@ -272,21 +272,22 @@
 
       <!-- KPI Tactical Grid (AutoORB Mobile Deployed Summary) -->
       <div class="px-3 grid grid-cols-2 gap-2">
-        <div class="col-span-2 db-card db-card--accent relative overflow-hidden shadow-lg">
+        <div class="col-span-2 v2-glass p-3.5 relative overflow-hidden shadow-lg">
           <div class="flex items-center justify-between mb-1">
             <div class="flex items-center gap-1.5">
-              <span class="tt-brainfx"><span></span><span></span><span></span></span>
-              <span class="font-label-caps text-on-surface-variant uppercase tracking-wider font-bold">DEPLOYED P&amp;L (INR)</span>
+              <span class="material-symbols-outlined text-[16px] v2-accent-text">monitoring</span>
+              <span class="font-label-caps text-on-surface-variant uppercase tracking-wider font-bold">TODAY NET MTM (INR)</span>
             </div>
             <span id="m-roi-pill" class="db-chip up">0.00%</span>
           </div>
           <div class="flex items-baseline justify-between flex-wrap gap-1 mt-0.5">
-            <span id="m-total-mtm" class="font-headline-md text-[22px] font-bold tracking-tight text-profit tabular-nums">₹0.00</span>
+            <span id="m-total-mtm" class="font-headline-md text-[24px] font-bold tracking-tight text-profit tabular-nums">₹0.00</span>
             <span id="m-realized-txt" class="font-data-mono-sm text-on-surface-variant tabular-nums">Realized: ₹0.00</span>
           </div>
+          <div id="m-v2-mtm-chart" class="w-full min-h-[72px] my-1.5"></div>
           <div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/25">
-            <span class="font-data-mono-sm text-[11px] text-on-surface-variant">Single-Order Lock: <b class="text-profit">₹1,00,000 Safe</b></span>
-            <span class="font-data-mono-sm text-[11px] text-on-surface-variant">Trail: <b class="text-profit">ST(10,4) + 12:00 BE</b></span>
+            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant">Cap: <b class="text-profit">-₹5k/Idx (NF/SX) • BNF Open</b></span>
+            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant">EOD: <b class="v2-accent-text">15:20 IST</b></span>
           </div>
         </div>
 
@@ -569,6 +570,13 @@
           </div>
         </div>
         <div id="mc-weekday-sched-box" class="pt-2 border-t border-outline-variant/30 space-y-1.5 font-data-mono-sm text-[10.5px]"></div>
+        <div class="pt-2 border-t border-outline-variant/30 space-y-1.5">
+          <div class="flex items-center gap-1.5 font-label-caps text-[10px] text-on-surface-variant uppercase">
+            <span class="material-symbols-outlined text-[14px] v2-accent-text">palette</span>
+            <span>Theme &amp; Accent Palette</span>
+          </div>
+          <div id="m-v2-theme-picker"></div>
+        </div>
         <div class="flex items-center justify-between pt-2 border-t border-outline-variant/30">
           <span class="font-body-sm text-on-surface-variant">Daily Trade Counter: <b id="mc-trade-cnt" class="text-on-surface">0/2</b></span>
           <button id="mc-btn-reset-trades" type="button" class="px-3 py-1 rounded bg-surface-container-high font-label-caps text-profit font-bold cursor-pointer">RESET</button>
@@ -672,7 +680,7 @@
   </main>
 
   <!-- FIXED MOBILE BOTTOM NAVIGATION (4 TABS) -->
-  <nav id="m-app-nav" class="hidden fixed bottom-0 left-0 right-0 z-40 pb-safe glass-header border-t border-outline-variant/30">
+  <nav id="m-app-nav" class="hidden fixed bottom-2 left-2.5 right-2.5 z-40 pb-safe v2-mobile-dock rounded-2xl">
     <div class="h-14 max-w-lg mx-auto px-2 grid grid-cols-4 items-center">
       <button data-mtab="radar" type="button" class="m-nav-btn flex flex-col items-center justify-center gap-0.5 text-profit cursor-pointer">
         <span class="material-symbols-outlined text-[20px]">radar</span>
@@ -1273,8 +1281,20 @@
 
         const tm = document.getElementById('m-total-mtm');
         tm.textContent = A.fmtSignedINR(mtm);
-        tm.className = `font-headline-md text-[20px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
+        tm.className = `font-headline-md text-[24px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
         document.getElementById('m-realized-txt').textContent = `Realized: ${A.fmtSignedINR(real)}`;
+        if (!window._mMtmHist) window._mMtmHist = [{ time: '09:15', mtm: 0 }];
+        const mNowLbl = String(snap.ist_time || 'Now').slice(0, 5);
+        const mLastPt = window._mMtmHist[window._mMtmHist.length - 1];
+        if (!mLastPt || mLastPt.mtm !== mtm || mLastPt.time !== mNowLbl) {
+          window._mMtmHist.push({ time: mNowLbl, mtm });
+          if (window._mMtmHist.length > 50) window._mMtmHist.splice(1, 1);
+        }
+        if (A.renderIntradayMtmChart) A.renderIntradayMtmChart('m-v2-mtm-chart', window._mMtmHist, { height: 72 });
+        if (A.renderThemePalettePicker && !document.getElementById('m-v2-theme-picker')?.dataset.mounted) {
+          const mtp = document.getElementById('m-v2-theme-picker');
+          if (mtp) { mtp.dataset.mounted = '1'; A.renderThemePalettePicker(mtp); }
+        }
         document.getElementById('m-roi-pill').textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}%`;
         document.getElementById('m-cash-val').textContent = A.fmtINR(cash, 0);
         document.getElementById('m-broker-uid').textContent = broker.user_id || snap.user_id || 'Shoonya';
@@ -1947,7 +1967,11 @@
         document.getElementById('m-bt-dd').textContent = `-${A.fmtINR(dd, 0)}`;
         document.getElementById('m-bt-wl').textContent = `${trades.length} (${wins.length}W/${losses.length}L)`;
         document.getElementById('m-bt-peak').textContent = `PEAK ${A.fmtSignedINR(peak, 0)}`;
-        document.getElementById('m-bt-equity').innerHTML = A.buildEquityCurveSvg(eq);
+        if (A.renderInteractiveEquityCurve) {
+          A.renderInteractiveEquityCurve('m-bt-equity', trades, { height: 175 });
+        } else {
+          document.getElementById('m-bt-equity').innerHTML = A.buildEquityCurveSvg(eq);
+        }
 
         const byIdx = {};
         trades.forEach(t => {

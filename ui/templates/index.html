@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=13"/>
+  <link rel="stylesheet" href="/static/theme.css?v=14"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=20"></script>
+  <script src="/static/api_client.js?v=21"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -22,14 +22,14 @@
   </script>
   <style>
     html.autoorb-authed #desk-landing-screen { display: none !important; }
-    html.autoorb-authed #desk-app-header,
+    html.autoorb-authed #desk-app-header { display: flex; }
     html.autoorb-authed #desk-app-main { display: block; }
   </style>
   <script>
     try { if (localStorage.getItem('autoorb_token')) document.documentElement.classList.add('autoorb-authed'); } catch (_e) {}
   </script>
 </head>
-<body class="bg-background font-body-md text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-fixed min-h-screen">
+<body class="v2-body bg-background font-body-md text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-fixed min-h-screen">
 
   <!-- PUBLIC DESKTOP LANDING PAGE (Minimal single-screen Obsidian Velocity portal; shown when signed out) -->
   <section id="desk-landing-screen" class="min-h-[100dvh] w-full flex flex-col justify-between bg-surface text-on-surface relative overflow-hidden">
@@ -144,156 +144,114 @@
     </footer>
   </section>
 
-  <!-- FIXED 2-TIER WORKSTATION HEADER (Hidden until authenticated) -->
-  <header id="desk-app-header" class="hidden fixed top-0 left-0 right-0 z-40 glass-header shadow-[0_2px_16px_rgba(0,0,0,0.45)]">
-    <div class="w-full max-w-[1600px] mx-auto px-3 lg:px-4 xl:px-5 flex flex-col justify-between py-1">
-      <!-- Row 1: Brand + Live Status Left | P&L Capsule + Actions + Profile Right -->
-      <div class="h-11 flex items-center justify-between gap-2 min-w-0">
-        <div class="flex items-center gap-2 min-w-0 overflow-hidden">
-          <div class="flex items-center gap-2 shrink-0">
-            <img src="/static/icon-192.png" alt="AutoORB" class="w-7 h-7 rounded-lg object-cover shadow-[0_0_10px_rgba(99,102,241,0.35)]"/>
-            <span class="tt-brainfx" title="AutoORB 5-Gate Engine"><span></span><span></span><span></span></span>
-            <div class="flex flex-col">
-              <span class="font-headline-md text-[15px] font-bold tracking-tight text-on-surface leading-none">AutoORB</span>
-              <span class="font-label-caps text-on-surface-variant uppercase tracking-wider leading-none mt-0.5">Shoonya ORB Terminal</span>
-            </div>
-          </div>
+  <!-- AUTOORB v2 UNIFIED WORKSPACE SHELL (Left Sidebar + Main Canvas) -->
+  <div id="desk-v2-shell" class="v2-shell">
 
-          <span class="h-ticker__pill ml-1">
+  <!-- LEFT VERTICAL SIDEBAR (Option 2 style — Hidden until authenticated) -->
+  <header id="desk-app-header" class="hidden v2-sidebar">
+    <div class="flex flex-col gap-4">
+      <!-- Brand Header -->
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="/static/icon-192.png" alt="AutoORB" class="w-8 h-8 rounded-xl object-cover shadow-[0_0_16px_rgba(var(--v2-accent-rgb),0.45)]"/>
+          <div class="flex flex-col min-w-0">
+            <span class="font-headline-md text-[16px] font-bold tracking-tight text-on-surface leading-none">AutoORB</span>
+            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">Plan B &bull; Wed 0.75%</span>
+          </div>
+        </div>
+        <span class="tt-brainfx" title="AutoORB Live Engine"><span></span><span></span><span></span></span>
+      </div>
+
+      <!-- Live Feed + Mode Strip -->
+      <div class="p-2.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 space-y-2">
+        <div class="flex items-center justify-between gap-1.5 text-[10.5px] font-data-mono-sm">
+          <span class="inline-flex items-center gap-1.5">
             <span id="hdr-ws-dot" class="h-ticker__dot"></span>
-            <span id="hdr-ws-label">LIVE FEED</span>
-            <span id="hdr-ping" class="opacity-80 tabular-nums">--ms</span>
+            <span id="hdr-ws-label" class="font-semibold text-on-surface">LIVE FEED</span>
           </span>
-
-          <span class="h-ticker__item hidden md:inline-flex">
-            <span class="text-on-surface-variant">PHASE:</span>
-            <span id="hdr-phase" class="font-bold text-profit">STANDBY</span>
-          </span>
-
-          <span class="h-ticker__item hidden 2xl:inline-flex">
-            <span class="text-on-surface-variant">SEBI ID:</span>
-            <span id="hdr-sebi-id" class="font-bold text-primary">--</span>
-          </span>
+          <span id="hdr-ping" class="text-on-surface-variant tabular-nums">--ms</span>
         </div>
-
-        <div class="flex items-center gap-1.5 shrink-0">
-          <!-- Live Net MTM & Avail Cash Capsule -->
-          <div class="hidden lg:flex items-center gap-3 px-2.5 py-0.5 rounded-lg bg-surface-container-low glass-panel">
-            <div class="flex flex-col text-right">
-              <span class="font-label-caps text-on-surface-variant uppercase leading-none">TOTAL P&amp;L</span>
-              <span id="hdr-mtm" class="font-data-mono-md font-bold text-profit leading-tight tabular-nums">₹0.00</span>
-            </div>
-            <div class="w-px h-6 bg-surface-container-highest"></div>
-            <div class="flex flex-col text-right">
-              <span class="font-label-caps text-on-surface-variant uppercase leading-none">AVAIL CASH</span>
-              <span id="hdr-cash" class="font-data-mono-sm font-semibold text-on-surface leading-tight tabular-nums">₹0.00</span>
-            </div>
-          </div>
-
-          <!-- Header Actions -->
-          <div class="flex items-center gap-1">
-            <button id="btn-hdr-refresh" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="Refresh Dashboard Quotes &amp; Positions">
-              <span class="material-symbols-outlined text-[15px] text-profit">refresh</span>
-              <span class="hidden xl:inline font-label-caps tracking-wide">REFRESH</span>
-            </button>
-            <button id="btn-hdr-manual" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="Manual Broker Order">
-              <span class="material-symbols-outlined text-[15px] text-profit">bolt</span>
-              <span class="hidden xl:inline font-label-caps tracking-wide">ONE-CLICK</span>
-            </button>
-            <button id="btn-hdr-config" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="ORB Timings &amp; Strategy Config">
-              <span class="material-symbols-outlined text-[15px] text-on-surface-variant">tune</span>
-              <span class="hidden xl:inline font-label-caps tracking-wide">TIMINGS</span>
-            </button>
-            <button id="btn-hdr-guide" type="button" class="h-7 px-2 rounded-md bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap" title="Strategy &amp; User Guide">
-              <span class="material-symbols-outlined text-[15px] text-amber-tactical">menu_book</span>
-              <span class="hidden 2xl:inline font-label-caps tracking-wide">GUIDE</span>
-            </button>
-            <button id="btn-hdr-broker" type="button" class="h-7 px-2.5 rounded-full bg-surface-container hover:bg-surface-high border border-outline-variant/40 flex items-center gap-1.5 cursor-pointer whitespace-nowrap" title="Broker Session &amp; Multi-Account">
-              <span id="hdr-broker-dot" class="w-2 h-2 rounded-full bg-amber-tactical"></span>
-              <span id="hdr-broker-label" class="font-label-caps text-on-surface font-bold">SHOONYA</span>
-            </button>
-            <button id="btn-hdr-theme" type="button" class="w-7 h-7 rounded-md bg-surface-container hover:bg-surface-high text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer" title="Toggle Dark/Light Theme">
-              <span id="hdr-theme-icon" class="material-symbols-outlined text-[16px]">light_mode</span>
-            </button>
-            <button id="btn-hdr-kill" type="button" class="h-7 px-2.5 rounded-md bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center gap-1 shadow-[0_2px_10px_rgba(220,38,38,0.3)] transition-all font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
-              <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
-              <span class="font-label-caps tracking-wide">EXIT ALL</span>
-            </button>
-          </div>
-
-          <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-7 px-2.5 rounded-full bg-primary-container/20 text-profit font-label-caps text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Keep running in background when locked &amp; send OS notifications on trade actions">
-            <span class="material-symbols-outlined text-[14px]">notifications_active</span>
-            <span class="bg-notify-label">BG LIVE</span>
+        <div class="flex items-center justify-between gap-1.5">
+          <button id="btn-hdr-broker" type="button" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-[10px] font-label-caps font-bold cursor-pointer truncate" title="Broker Session &amp; Multi-Account">
+            <span id="hdr-broker-dot" class="w-2 h-2 rounded-full bg-amber-tactical shrink-0"></span>
+            <span id="hdr-broker-label" class="text-on-surface truncate">SHOONYA</span>
           </button>
-          <button id="btn-hdr-user" type="button" class="h-7 px-2.5 rounded-full bg-primary/15 border border-primary/30 text-primary flex items-center gap-1 hover:bg-primary/25 transition-colors cursor-pointer whitespace-nowrap" title="Account &amp; Multi-User Auth">
-            <span class="material-symbols-outlined text-[16px]">person</span>
-            <span id="hdr-user-label" class="hidden 2xl:inline font-label-caps font-bold">SIGN IN</span>
-          </button>
-          <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-7 px-2 rounded-full bg-secondary-container/25 border border-secondary/30 text-loss flex items-center gap-1 hover:bg-secondary-container/40 transition-colors cursor-pointer whitespace-nowrap" title="Sign Out to Landing Page">
-            <span class="material-symbols-outlined text-[15px]">logout</span>
-            <span class="hidden 2xl:inline font-label-caps">LOGOUT</span>
-          </button>
+          <button id="hdr-mode-pill" type="button" class="px-2.5 py-1 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold cursor-pointer hover:opacity-85">PAPER</button>
         </div>
+        <div class="flex items-center justify-between text-[10px] font-data-mono-sm text-on-surface-variant pt-1 border-t border-outline-variant/20">
+          <span>MTM: <b id="hdr-mtm" class="text-profit tabular-nums">₹0</b></span>
+          <span>Cash: <b id="hdr-cash" class="text-on-surface tabular-nums">₹0</b></span>
+        </div>
+        <span id="hdr-phase" class="hidden">STANDBY</span>
+        <span id="hdr-sebi-id" class="hidden">--</span>
       </div>
 
-      <!-- Row 2: Dedicated 4 Workspace Navigation Tabs Left | Live Market Ticker & Mode Switcher Right -->
-      <div class="h-9 flex items-center justify-between border-t border-surface-container-high gap-3 min-w-0">
-        <nav id="desktop-nav" class="flex items-center gap-1 h-full overflow-x-auto no-scrollbar shrink-0">
-          <button data-tab="radar" type="button" class="desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm bg-surface-container-high text-primary font-bold border-b-2 border-primary-container transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t">
-            <span class="material-symbols-outlined text-[15px]">dashboard</span>
-            <span>Deployed Dashboard</span>
-          </button>
-          <button data-tab="positions" type="button" class="desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t">
-            <span class="material-symbols-outlined text-[15px]">account_balance_wallet</span>
-            <span>Positions &amp; Books</span>
-            <span id="nav-pos-badge" class="hidden px-1.5 py-0.5 rounded-full bg-primary-container text-on-primary-fixed font-label-caps text-[9px] font-bold">0</span>
-          </button>
-          <button data-tab="logs" type="button" class="desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t">
-            <span class="material-symbols-outlined text-[15px]">terminal</span>
-            <span>Terminal Logs</span>
-          </button>
-          <button data-tab="analytics" type="button" class="desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t">
-            <span class="material-symbols-outlined text-[15px]">analytics</span>
-            <span>Backtest &amp; Reports</span>
-          </button>
-        </nav>
+      <!-- 4 Clean Vertical Navigation Tabs (Option 2 style with crisp icons) -->
+      <nav id="desktop-nav" class="flex flex-col gap-1">
+        <button data-tab="radar" type="button" class="desk-tab v2-nav-item is-active">
+          <span class="material-symbols-outlined text-[18px]">space_dashboard</span>
+          <span>Live Desk</span>
+        </button>
+        <button data-tab="positions" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[18px]">layers</span>
+          <span class="flex-1">Positions &amp; Books</span>
+          <span id="nav-pos-badge" class="hidden px-1.5 py-0.5 rounded-full bg-primary-container text-on-primary-fixed font-label-caps text-[9px] font-bold">0</span>
+        </button>
+        <button data-tab="analytics" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[18px]">monitoring</span>
+          <span>Backtest &amp; Settings</span>
+        </button>
+        <button data-tab="logs" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[18px]">terminal</span>
+          <span>System Logs</span>
+        </button>
+      </nav>
 
-        <div class="h-ticker no-scrollbar justify-end flex-1 min-w-0">
-          <span class="h-ticker__item hidden md:inline-flex">
-            <span class="h-ticker__sym">NIFTY 50</span>
-            <span id="hdr-index-range" class="font-bold text-profit tabular-nums">--</span>
-          </span>
-          <span class="h-ticker__item hidden lg:inline-flex">
-            <span class="h-ticker__sym">BANKNIFTY</span>
-            <span id="hdr-bnf-ticker" class="font-bold text-profit tabular-nums">--</span>
-          </span>
-          <span class="h-ticker__item hidden lg:inline-flex">
-            <span class="h-ticker__sym">SENSEX</span>
-            <span id="hdr-sx-ticker" class="font-bold text-profit tabular-nums">--</span>
-          </span>
-          <span class="h-ticker__item hidden xl:inline-flex">
-            <span class="h-ticker__sym">INDIA VIX</span>
-            <span id="hdr-vix-ticker" class="font-bold text-primary tabular-nums">--</span>
-          </span>
-          <div class="flex items-center gap-1 shrink-0">
-            <span class="font-label-caps text-on-surface-variant uppercase">EXECUTION:</span>
-            <button id="hdr-mode-pill" type="button" class="px-2 py-0.5 rounded bg-surface-container-high font-label-caps font-bold text-profit cursor-pointer hover:opacity-80">PAPER</button>
-          </div>
-          <a href="/backtest" class="hidden sm:inline-flex px-2 py-0.5 rounded bg-surface-container hover:bg-surface-high font-label-caps text-on-surface-variant hover:text-on-surface items-center gap-1 whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[13px] text-primary">query_stats</span>
-            <span>1Y BACKTEST</span>
-          </a>
-          <a href="/app" class="px-2 py-0.5 rounded bg-surface-container hover:bg-surface-high font-label-caps text-on-surface-variant hover:text-on-surface flex items-center gap-1 whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[13px]">smartphone</span>
-            <span>MOBILE UI</span>
-          </a>
-        </div>
+      <!-- Live Index Ticker Mini-List -->
+      <div class="px-2.5 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 space-y-1 font-data-mono-sm text-[11px]">
+        <div class="flex items-center justify-between"><span class="text-on-surface-variant">NIFTY</span><b id="hdr-index-range" class="text-profit tabular-nums">--</b></div>
+        <div class="flex items-center justify-between"><span class="text-on-surface-variant">BNF</span><b id="hdr-bnf-ticker" class="text-profit tabular-nums">--</b></div>
+        <div class="flex items-center justify-between"><span class="text-on-surface-variant">SENSEX</span><b id="hdr-sx-ticker" class="text-profit tabular-nums">--</b></div>
+        <div class="flex items-center justify-between pt-1 border-t border-outline-variant/20"><span class="text-on-surface-variant">INDIA VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums">--</b></div>
       </div>
+
+      <!-- Theme & Multi-Color Accent Palette Picker -->
+      <div class="p-2.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/25 space-y-1.5">
+        <div class="flex items-center gap-1.5 font-label-caps text-[9.5px] text-on-surface-variant uppercase">
+          <span class="material-symbols-outlined text-[14px] v2-accent-text">palette</span>
+          <span>Theme &amp; Accent</span>
+        </div>
+        <div id="desk-v2-theme-picker"></div>
+        <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">light_mode</span></button>
+      </div>
+    </div>
+
+    <!-- Bottom Sidebar Controls -->
+    <div class="flex flex-col gap-2 pt-3 border-t border-outline-variant/25 mt-3">
+      <div class="grid grid-cols-4 gap-1">
+        <button id="btn-hdr-refresh" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
+        <button id="btn-hdr-manual" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
+        <button id="btn-hdr-config" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Timings"><span class="material-symbols-outlined text-[16px] text-on-surface-variant">tune</span></button>
+        <button id="btn-hdr-guide" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Guide"><span class="material-symbols-outlined text-[16px] text-amber-tactical">menu_book</span></button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <a href="/backtest" class="flex-1 h-7 rounded-lg bg-surface-container hover:bg-surface-high font-label-caps text-[9.5px] text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[13px] v2-accent-text">query_stats</span>1Y BT</a>
+        <a href="/app" class="flex-1 h-7 rounded-lg bg-surface-container hover:bg-surface-high font-label-caps text-[9.5px] text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[13px]">smartphone</span>Mobile</a>
+        <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-7 px-2 rounded-lg v2-accent-pill font-label-caps text-[9px] font-bold inline-flex items-center gap-1 cursor-pointer" title="Background Alerts"><span class="material-symbols-outlined text-[13px]">notifications_active</span><span class="bg-notify-label hidden">BG</span></button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-hdr-user" type="button" class="flex-1 h-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
+        <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2.5 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
+      </div>
+      <button id="btn-hdr-kill" type="button" class="w-full h-9 rounded-xl bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_4px_18px_rgba(220,38,38,0.35)] transition-all font-label-caps text-[11px] font-bold cursor-pointer" title="Emergency Exit All &amp; Kill Switch">
+        <span class="material-symbols-outlined text-[16px]">power_settings_new</span>
+        <span>KILL SWITCH &bull; EXIT ALL</span>
+      </button>
     </div>
   </header>
 
   <!-- MAIN WORKSPACE (Hidden until authenticated) -->
-  <main id="desk-app-main" class="hidden w-full pt-[98px] pb-8 px-3 lg:px-4 xl:px-5 max-w-[1520px] mx-auto">
+  <main id="desk-app-main" class="hidden flex-1 min-w-0 py-4 pb-10 px-4 lg:px-6 max-w-[1460px] mx-auto w-full">
 
     <!-- GLOBAL SYSTEM HALT BANNER (Visible across ALL desktop tabs whenever halted) -->
     <div id="desk-halt-banner" class="hidden mb-3.5 px-4 py-3 rounded-xl bg-error-container/30 border border-loss/60 flex flex-wrap items-center justify-between gap-3 shadow-lg">
@@ -341,105 +299,121 @@
         </div>
       </div>
 
-      <!-- AutoORB 3-Column Summary Cards (.db-cards) -->
-      <div class="db-cards">
-        <!-- Card 1: Total P&L (AutoORB Accent Card) -->
-        <div class="db-card db-card--accent">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-label-caps text-on-surface-variant uppercase font-bold tracking-wider">TOTAL MTM P&amp;L (TODAY)</span>
-            <span id="rad-roi-badge" class="db-chip up">0.00% ROI</span>
-          </div>
-          <div class="flex items-baseline justify-between gap-2 my-0.5 flex-wrap">
-            <span id="rad-total-mtm" class="font-display-lg text-[26px] font-bold text-profit tracking-tight tabular-nums">₹0.00</span>
-            <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums">(R: ₹0.00 | UR: ₹0.00)</span>
-          </div>
-          <div class="flex items-center justify-between text-[11px] font-data-mono-sm text-on-surface-variant pt-1 border-t border-outline-variant/25">
-            <span id="rad-order-lock-mode">Concurrent NF + BNF + SX: <b class="text-profit">ON</b></span>
-            <span>Allocated: <b id="rad-capital" class="text-on-surface tabular-nums">₹1,00,000</b></span>
-          </div>
-        </div>
-
-        <!-- Card 2: Deployed Strategies & Quota Summary (.db-sum) -->
-        <div class="db-sum">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="db-sum__tag">DEPLOYED</span>
-              <span class="font-label-caps text-on-surface-variant uppercase font-bold">NF + BNF + SENSEX &bull; PLAN B (WED OFF)</span>
-            </div>
-            <span id="rad-quota-state" class="db-status db-status--ok">READY</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 my-0.5 font-data-mono-sm tabular-nums">
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">ACTIVE INDICES</span>
-              <b id="tt-active-strats-cnt" class="text-[15px] text-on-surface">3 / 3</b>
-            </div>
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">OPEN LEGS</span>
-              <b id="tt-open-legs-cnt" class="text-[15px] text-primary">0 ACTIVE</b>
-            </div>
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">DAILY QUOTA</span>
-              <b id="rad-quota-label" class="text-[13px] text-profit">CAP: 0/4 TRADES</b>
-            </div>
-          </div>
-        </div>
-
-        <!-- Card 3: Volatility, Next Candle Eval & Risk Guardrail (.db-card) -->
-        <div class="db-card">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-label-caps text-on-surface-variant uppercase font-bold">MARKET REGIME &amp; GUARDRAILS</span>
-            <span class="inline-flex items-center gap-1.5 font-data-mono-sm text-primary font-bold tabular-nums">
-              <span class="w-2 h-2 rounded-full bg-primary-container animate-ping"></span>
-              <span>SCAN: <span id="rad-candle-timer">--</span></span>
-            </span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 my-0.5 font-data-mono-sm tabular-nums">
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">INDIA VIX</span>
-              <div class="flex items-center gap-1.5">
-                <b id="rad-vix" class="text-[15px] text-profit">--</b>
-                <span id="rad-vix-badge" class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] font-label-caps text-primary">--</span>
+      <!-- AutoORB v2 Asymmetric Hero Row: Option 3 Hero Net MTM Intraday Chart + 2 Stacked Glass KPI Cards -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <!-- Left 7 cols: Editorial Today Net MTM + Live Intraday Area Chart (Option 3 style) -->
+        <div class="xl:col-span-7 v2-glass p-4 flex flex-col justify-between gap-2">
+          <div class="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <div class="flex items-center gap-1.5 font-label-caps text-on-surface-variant uppercase font-bold tracking-wider">
+                <span class="material-symbols-outlined text-[16px] v2-accent-text">monitoring</span>
+                <span>TODAY NET MTM P&amp;L</span>
+              </div>
+              <div class="flex items-baseline gap-3 mt-1 flex-wrap">
+                <span id="rad-total-mtm" class="font-display-lg text-[30px] font-bold text-profit tracking-tight tabular-nums">₹0.00</span>
+                <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums">(R: ₹0.00 | UR: ₹0.00)</span>
               </div>
             </div>
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">MAX DAILY LOSS</span>
-              <b id="tt-sum-maxloss" class="text-[13px] text-loss block leading-tight">-₹5,000 / IDX</b>
-              <span id="tt-sum-maxloss-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">NF &amp; SX CAP &bull; BNF OPEN</span>
+            <div class="flex flex-col items-end gap-1">
+              <span id="rad-roi-badge" class="db-chip up">0.00% ROI</span>
+              <span class="text-[11px] font-data-mono-sm text-on-surface-variant">Capital: <b id="rad-capital" class="text-on-surface tabular-nums">₹1,00,000</b></span>
             </div>
-            <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
-              <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
-              <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight">ST (10, 4) TRAIL</b>
-              <span id="tt-sum-trail-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:20 EOD</span>
+          </div>
+          <!-- Live Intraday MTM Area Curve -->
+          <div id="desk-v2-mtm-chart" class="w-full min-h-[92px]"></div>
+          <div class="flex items-center justify-between text-[11px] font-data-mono-sm text-on-surface-variant pt-1.5 border-t border-outline-variant/20">
+            <span id="rad-order-lock-mode">Concurrent NF + BNF + SX: <b class="text-profit">ON</b></span>
+            <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-[13px] v2-accent-text">schedule</span>09:15 &rarr; 15:20 IST</span>
+          </div>
+        </div>
+
+        <!-- Right 5 cols: 2 Stacked Glass KPI Cards -->
+        <div class="xl:col-span-5 flex flex-col gap-3.5">
+          <!-- Card A: Deployed Quota -->
+          <div class="v2-glass p-3.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px] v2-accent-text">account_balance_wallet</span>
+                <span class="font-label-caps text-on-surface-variant uppercase font-bold">PLAN B &bull; WED 0.75% &bull; 3 INDICES</span>
+              </div>
+              <span id="rad-quota-state" class="db-status db-status--ok">READY</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 font-data-mono-sm tabular-nums">
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">ACTIVE</span>
+                <b id="tt-active-strats-cnt" class="text-[15px] text-on-surface">3 / 3</b>
+              </div>
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">OPEN LEGS</span>
+                <b id="tt-open-legs-cnt" class="text-[15px] v2-accent-text">0 ACTIVE</b>
+              </div>
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">QUOTA</span>
+                <b id="rad-quota-label" class="text-[12.5px] text-profit">CAP: 0/4</b>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card B: Market Regime & Guardrails -->
+          <div class="v2-glass p-3.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px] v2-accent-text">verified_user</span>
+                <span class="font-label-caps text-on-surface-variant uppercase font-bold">MARKET REGIME &amp; GUARDRAILS</span>
+              </div>
+              <span class="inline-flex items-center gap-1.5 font-data-mono-sm v2-accent-text font-bold tabular-nums text-[11px]">
+                <span class="w-2 h-2 rounded-full bg-primary-container animate-ping"></span>
+                <span>SCAN: <span id="rad-candle-timer">--</span></span>
+              </span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 font-data-mono-sm tabular-nums">
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">INDIA VIX</span>
+                <div class="flex items-center gap-1.5">
+                  <b id="rad-vix" class="text-[15px] text-profit">--</b>
+                  <span id="rad-vix-badge" class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] font-label-caps v2-accent-text">--</span>
+                </div>
+              </div>
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">MAX DAILY LOSS</span>
+                <b id="tt-sum-maxloss" class="text-[12.5px] text-loss block leading-tight">-₹5,000 / IDX</b>
+                <span id="tt-sum-maxloss-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">NF &amp; SX CAP &bull; BNF OPEN</span>
+              </div>
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+                <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
+                <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight">ST (10, 4) TRAIL</b>
+                <span id="tt-sum-trail-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:20 EOD</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- AutoORB Deployed Strategies Table Panel (.db-panel) -->
-      <div class="db-panel">
-        <!-- Panel Header: Scope Tabs, Index Toggles, Filter & Drawer Toggle -->
+      <!-- AutoORB v2 Glass Index Tiles Panel -->
+      <div class="v2-glass overflow-hidden">
+        <!-- Panel Header: Scope Tabs, Index Toggles & Filter -->
         <div class="db-panel__head">
           <div class="flex items-center gap-3 flex-wrap">
             <div class="db-scope" role="tablist">
               <button type="button" onclick="setTtScope('ALL')" data-ttscope="ALL" class="tt-scope-btn db-scope__tab is-active">All (<span id="tt-cnt-all">3</span>)</button>
               <button type="button" onclick="setTtScope('ACTIVE')" data-ttscope="ACTIVE" class="tt-scope-btn db-scope__tab">Active (<span id="tt-cnt-active">3</span>)</button>
-              <button type="button" onclick="setTtScope('OPEN')" data-ttscope="OPEN" class="tt-scope-btn db-scope__tab">Entered / Open (<span id="tt-cnt-open">0</span>)</button>
+              <button type="button" onclick="setTtScope('OPEN')" data-ttscope="OPEN" class="tt-scope-btn db-scope__tab">Open (<span id="tt-cnt-open">0</span>)</button>
               <button type="button" onclick="setTtScope('PAUSED')" data-ttscope="PAUSED" class="tt-scope-btn db-scope__tab">Paused (<span id="tt-cnt-paused">0</span>)</button>
             </div>
 
             <!-- Inline Index Enable Switches -->
-            <div class="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 font-data-mono-sm flex-wrap">
-              <span class="font-label-caps text-on-surface-variant">DEPLOYED INDICES:</span>
+            <div class="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-surface-container-low border border-outline-variant/30 font-data-mono-sm flex-wrap">
+              <span class="font-label-caps text-on-surface-variant">INDICES:</span>
               <label class="inline-flex items-center gap-1 cursor-pointer select-none">
-                <input id="tt-chk-nifty" type="checkbox" checked onchange="toggleSingleIndex('NIFTY', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
+                <input id="tt-chk-nifty" type="checkbox" checked onchange="toggleSingleIndex('NIFTY', this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
                 <span class="font-bold text-on-surface">NIFTY</span>
               </label>
               <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-1">
-                <input id="tt-chk-bnf" type="checkbox" checked onchange="toggleSingleIndex('BANKNIFTY', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
+                <input id="tt-chk-bnf" type="checkbox" checked onchange="toggleSingleIndex('BANKNIFTY', this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
                 <span class="font-bold text-on-surface">BANKNIFTY</span>
               </label>
               <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-1">
-                <input id="tt-chk-sensex" type="checkbox" checked onchange="toggleSingleIndex('SENSEX', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
+                <input id="tt-chk-sensex" type="checkbox" checked onchange="toggleSingleIndex('SENSEX', this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
                 <span class="font-bold text-on-surface">SENSEX</span>
               </label>
             </div>
@@ -448,35 +422,23 @@
           <div class="flex items-center gap-2 flex-wrap">
             <div class="db-filter">
               <span class="material-symbols-outlined text-[15px] text-on-surface-variant absolute left-2.5">search</span>
-              <input id="tt-strat-search" type="text" oninput="renderRadarCards()" placeholder="Search deployed strategy, index, symbol..."/>
+              <input id="tt-strat-search" type="text" oninput="renderRadarCards()" placeholder="Filter index or symbol..."/>
             </div>
             <button type="button" onclick="toggleAllTtDrawers()" class="db-rowact h-8 px-2.5">
               <span class="material-symbols-outlined text-[15px]">unfold_more</span>
-              <span id="tt-expand-lbl">Collapse Radar &amp; Legs</span>
+              <span id="tt-expand-lbl">Toggle Details</span>
             </button>
           </div>
         </div>
 
-        <!-- Per-Index Weekday Schedule Bar (Plan B - Wed OFF) -->
-        <div id="desk-weekday-sched-bar" class="px-4 py-2 bg-surface-container-low/70 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-data-mono-sm"></div>
+        <!-- Per-Index Weekday Schedule Bar (Plan B + Wed 0.75%) -->
+        <div id="desk-weekday-sched-bar" class="px-4 py-2.5 bg-surface-container-low/60 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-data-mono-sm"></div>
 
-        <!-- ATM Option Protection & Strategy View Panel -->
-        <div id="desk-atm-panel" class="px-4 py-2.5 bg-surface-container/60 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-body-sm"></div>
+        <!-- Hidden Legacy ATM panel container (auto-hidden under Plan B NIFTY_04011_ST) -->
+        <div id="desk-atm-panel" class="hidden px-4 py-2 bg-surface-container/50 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-body-sm"></div>
 
-        <!-- AutoORB 8-Column Table Header (.db-strat-head) -->
-        <div class="db-strat-head">
-          <div>STRATEGY</div>
-          <div>EXECUTION</div>
-          <div>BROKER &amp; PRODUCT</div>
-          <div>COUNTER / 5-GATE</div>
-          <div>MULTIPLIER</div>
-          <div>STATUS</div>
-          <div class="text-right">P&amp;L (INR)</div>
-          <div class="text-right">ACTIONS</div>
-        </div>
-
-        <!-- Deployed Strategy Rows Container (#radar-cards-grid) -->
-        <div id="radar-cards-grid" class="flex flex-col divide-y divide-outline-variant/25"></div>
+        <!-- Option 1 Style 3-Column Frosted Glass Index Tiles (#radar-cards-grid) -->
+        <div id="radar-cards-grid" class="grid grid-cols-1 lg:grid-cols-3 gap-4 p-4"></div>
       </div>
 
       <!-- Lower Section: Live AutoORB Notification & Signal Log Stream -->
@@ -961,6 +923,7 @@
     </section>
 
   </main>
+  </div><!-- /#desk-v2-shell -->
 
   <!-- ==================== MODALS ==================== -->
 
@@ -1375,6 +1338,7 @@
       let ttAllDrawersOpen = true;
       const ttDrawerState = { NIFTY: true, BANKNIFTY: true, SENSEX: true };
       const spotHistory = { NIFTY: [], BANKNIFTY: [], SENSEX: [] };
+      const mtmHistory = [];
       const WD_CODES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
       const PLAN_B_WEEKDAYS = {
         NIFTY: ['Mon', 'Tue', 'Wed', 'Fri'],
@@ -1573,9 +1537,7 @@
         }
         document.querySelectorAll('.desk-tab').forEach(btn => {
           const isAct = btn.getAttribute('data-tab') === tab;
-          btn.className = isAct
-            ? 'desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm bg-surface-container-high text-primary font-bold border-b-2 border-primary-container transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t'
-            : 'desk-tab h-full px-3 flex items-center gap-1.5 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors tracking-wide cursor-pointer whitespace-nowrap shrink-0 rounded-t';
+          btn.className = isAct ? 'desk-tab v2-nav-item is-active' : 'desk-tab v2-nav-item';
         });
         if (tab === 'analytics' && backtestTrades.length === 0) loadBacktest();
         if (tab === 'logs') refreshLogs();
@@ -1663,8 +1625,29 @@
 
         const radMtm = document.getElementById('rad-total-mtm');
         radMtm.textContent = A.fmtSignedINR(mtm);
-        radMtm.className = `font-display-lg text-[26px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
+        radMtm.className = `font-display-lg text-[30px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
         document.getElementById('rad-mtm-split').textContent = `(R: ${A.fmtSignedINR(realized)} | UR: ${A.fmtSignedINR(unrealized)})`;
+        const tLbl = String(snap.ist_time || 'Now').slice(0, 5);
+        if (!mtmHistory.length) {
+          mtmHistory.push({ time: '09:15', mtm: 0 });
+          (snap.completed_trades || []).forEach((ct) => {
+            const prev = mtmHistory[mtmHistory.length - 1].mtm;
+            mtmHistory.push({ time: String(ct.exit_time || ct.out_t || tLbl).slice(0, 5), mtm: prev + Number(ct.net_pnl || ct.net || 0) });
+          });
+        }
+        const lastPt = mtmHistory[mtmHistory.length - 1];
+        if (!lastPt || lastPt.mtm !== mtm || lastPt.time !== tLbl) {
+          mtmHistory.push({ time: tLbl, mtm });
+          if (mtmHistory.length > 60) mtmHistory.splice(1, 1);
+        }
+        if (A.renderIntradayMtmChart) A.renderIntradayMtmChart('desk-v2-mtm-chart', mtmHistory, { height: 92 });
+        if (A.renderThemePalettePicker && !document.getElementById('desk-v2-theme-picker')?.dataset.mounted) {
+          const tp = document.getElementById('desk-v2-theme-picker');
+          if (tp) {
+            tp.dataset.mounted = '1';
+            A.renderThemePalettePicker(tp);
+          }
+        }
         const roiBadge = document.getElementById('rad-roi-badge');
         roiBadge.textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}% ROI`;
         roiBadge.className = `db-chip ${roi >= 0 ? 'up' : 'down'}`;
@@ -1898,180 +1881,119 @@
           if (!multOptions.includes(lots)) multOptions.push(lots);
           multOptions.sort((a, b) => a - b);
 
-          return `<div class="db-strat ${!isEnabled ? 'opacity-75' : ''}">
-            <!-- AutoORB 8-Column Deployed Strategy Row (.db-strat__row) -->
-            <div class="db-strat__row">
-              <!-- Col 1: Strategy Identity & Drawer Trigger -->
-              <div class="flex flex-col gap-1 min-w-0">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="db-serial">#${sIdx + 1}</span>
-                  <button type="button" onclick="toggleTtDrawer('${idx}')" class="db-strat__legs ${drawerOpen ? 'is-open' : ''}" title="Toggle Open Legs &amp; 5-Gate Radar">
-                    <span>${drawerOpen ? '▾' : '▸'}</span>
-                    <span>${idxPositions.length} Leg${idxPositions.length === 1 ? '' : 's'} &bull; Radar</span>
-                  </button>
-                  <span class="db-strat__name truncate">${esc(idx)} &mdash; ${is04011 ? `09:15 ±0.4011% + ${stLbl} Close Trail` : isGann ? '1st 5m Gann Box + ATM Prot' : isHybrid ? `Hybrid H1 (15m HTF Swing + ${stLbl})` : `5-Gate ORB + ${stLbl}`}</span>
-                  <span class="db-strat__chip ${isLiveMode ? 'db-strat__chip--live' : 'db-strat__chip--paper'}">${isLiveMode ? 'LIVE AUTO' : 'PAPER'}</span>
+          const effBandPct = Number(r.band_pct || 0.4011);
+          const isWedBand = effBandPct > 0.5;
+          const bandSpan = (bandHi && bandLo && bandHi > bandLo) ? (bandHi - bandLo) : 1;
+          const needlePct = (ltp && bandHi && bandLo && bandHi > bandLo)
+            ? Math.max(2, Math.min(98, ((ltp - bandLo) / bandSpan) * 100))
+            : 50;
+          const fillLeft = Math.min(50, needlePct);
+          const fillWidth = Math.max(4, Math.abs(needlePct - 50));
+
+          return `<div class="v2-tile p-4 flex flex-col justify-between gap-3 ${!isEnabled ? 'opacity-65' : ''}">
+            <!-- Tile Header: Icon, Index Name, Active Toggle & Status Pill -->
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-9 h-9 rounded-xl v2-accent-pill flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[19px]">${idx === 'SENSEX' ? 'bolt' : (idx === 'BANKNIFTY' ? 'account_balance' : 'trending_up')}</span>
                 </div>
-                <div class="flex items-center gap-2 text-[11px] font-data-mono-sm text-on-surface-variant flex-wrap">
-                  <span>Spot: <b class="${isBear ? 'text-loss' : 'text-profit'} tabular-nums">${A.fmtNum(ltp, 2)}</b></span>
-                  <span>&bull;</span>
-                  <span>${esc(stBadgeTxt)}</span>
-                  <span>&bull;</span>
-                  <span>Est. Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b></span>
-                  ${schedDays ? `<span>&bull;</span><span class="${isSchedToday ? 'text-profit' : 'text-amber-tactical'} font-semibold">${esc(schedDays)}</span>` : ''}
-                  ${is04011 ? `<span>&bull;</span><span class="${(idx === 'BANKNIFTY' || lossCap === 0) ? 'text-profit font-bold' : 'text-on-surface-variant'}">${(idx === 'BANKNIFTY' || lossCap === 0) ? 'Uncapped' : `Cap ${A.fmtINR(lossCap, 0)}`}</span>` : ''}
-                  ${(is04011 && Number(r.effective_be_trigger_mtm) > 0) ? `<span>&bull;</span><span>BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b> (${lots}L)</span>` : ''}
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-headline-md text-[15px] font-bold text-on-surface truncate">${esc(idx)}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-label-caps font-bold bg-surface-container text-on-surface-variant">${idx === 'SENSEX' ? 'BFO' : 'NFO'}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 text-[10px] font-data-mono-sm text-on-surface-variant">
+                    <span class="${isSchedToday ? 'text-profit' : 'text-amber-tactical'} font-semibold">${esc(schedDays || 'Plan B')}</span>
+                    <span>&bull;</span>
+                    <span class="${isWedBand ? 'text-amber-tactical font-bold' : ''}">&plusmn;${effBandPct}%</span>
+                  </div>
                 </div>
               </div>
-
-              <!-- Col 2: Execution Type & Active/Paused Switch -->
-              <div class="flex flex-col gap-1">
-                <div class="flex items-center gap-1.5">
-                  <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-data-mono-sm">
-                    <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleSingleIndex('${idx}', this.checked)" class="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"/>
-                    <span class="font-bold ${isEnabled ? 'text-profit' : 'text-on-surface-variant'}">${isEnabled ? 'DEPLOYED' : 'PAUSED'}</span>
-                  </label>
-                </div>
-                <span class="font-label-caps text-on-surface-variant">${idx === 'SENSEX' ? 'BFO' : 'NFO'} ATM CE/PE</span>
-              </div>
-
-              <!-- Col 3: Broker & Product Switcher -->
-              <div class="flex flex-col gap-1">
-                <div class="flex items-center gap-1.5 font-data-mono-sm">
-                  <span class="w-2 h-2 rounded-full ${broker.connected ? 'bg-primary-container' : 'bg-amber-tactical'}"></span>
-                  <span class="font-bold text-on-surface truncate">${esc(broker.user_id || snap.user_id || 'Shoonya')}</span>
-                </div>
-                <div class="inline-flex rounded bg-surface-container p-0.5 w-fit font-label-caps">
-                  <button onclick="setPrd('${idx}','M')" type="button" class="px-1.5 py-0.5 rounded ${prd === 'M' ? 'bg-primary-container text-on-primary-fixed font-bold' : 'text-on-surface-variant'} cursor-pointer">NRML</button>
-                  <button onclick="setPrd('${idx}','I')" type="button" class="px-1.5 py-0.5 rounded ${prd === 'I' ? 'bg-primary-container text-on-primary-fixed font-bold' : 'text-on-surface-variant'} cursor-pointer">MIS</button>
-                </div>
-              </div>
-
-              <!-- Col 4: Run Counter & 5-Gate Readiness Bar -->
-              <div class="flex flex-col gap-1">
-                <div class="flex items-center justify-between font-data-mono-sm">
-                  <span class="text-on-surface font-bold">Run #${runCounter}</span>
-                  <span class="text-profit font-bold">${readiness}%</span>
-                </div>
-                <div class="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
-                  <div class="h-full bg-primary-container rounded-full transition-all duration-300" style="width:${readiness}%"></div>
-                </div>
-                <span class="font-label-caps text-on-surface-variant truncate">${gates.filter(g => g[1]).length}/${gates.length} Gates Ready</span>
-              </div>
-
-              <!-- Col 5: AutoORB Multiplier Selector (1x..25x) -->
-              <div class="flex flex-col gap-1">
-                <div class="flex items-center gap-1">
-                  <button onclick="stepLots('${idx}', ${Math.max(1, lots - 1)})" type="button" class="w-6 h-6 rounded bg-surface-container-high hover:bg-surface-bright font-bold cursor-pointer text-xs">-</button>
-                  <select onchange="stepLots('${idx}', Number(this.value))" class="db-mult-select" aria-label="${idx} Multiplier">
-                    ${multOptions.map(m => `<option value="${m}" ${m === lots ? 'selected' : ''}>${m}x</option>`).join('')}
-                  </select>
-                  <button onclick="stepLots('${idx}', ${Math.min(50, lots + 1)})" type="button" class="w-6 h-6 rounded bg-surface-container-high hover:bg-surface-bright font-bold cursor-pointer text-xs">+</button>
-                </div>
-                <span class="font-data-mono-sm text-[11px] text-on-surface-variant tabular-nums">${totalQty} Qty (${lotSize}/lot)</span>
-              </div>
-
-              <!-- Col 6: AutoORB Status Pill -->
-              <div>
+              <div class="flex flex-col items-end gap-1 shrink-0">
                 <span class="db-status ${statusCls}">${statusTxt}</span>
-                <span class="font-data-mono-sm text-[10px] text-on-surface-variant block mt-0.5 truncate">${esc(info.last_signal || 'NO SIGNAL')}</span>
-              </div>
-
-              <!-- Col 7: Strategy P&L (INR) -->
-              <div class="text-left xl:text-right">
-                <div class="font-data-mono-lg text-[16px] font-bold tabular-nums ${stratPnl >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(stratPnl)}</div>
-                <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant tabular-nums">${idxPositions.length ? 'Live MTM' : (idxClosed.length ? `${idxClosed.length} Closed` : ' Standby')}</span>
-              </div>
-
-              <!-- Col 8: AutoORB Quick Action Bar -->
-              <div class="flex items-center justify-start xl:justify-end gap-1 flex-wrap">
-                <button onclick="triggerAuto('${idx}','CE_BUY')" type="button" class="db-rowact db-rowact--ce" title="Trigger ATM Call Option Buy">CE</button>
-                <button onclick="triggerAuto('${idx}','PE_BUY')" type="button" class="db-rowact db-rowact--pe" title="Trigger ATM Put Option Buy">PE</button>
-                <button onclick="triggerAuto('${idx}','AUTO')" type="button" class="db-rowact db-rowact--oneclick" title="Auto-Evaluate 5-Gate ORB Breakout">AUTO</button>
-                <button onclick="exitPos('${idx}')" type="button" class="db-rowact db-rowact--danger" title="Square Off Active ${idx} Position">Exit</button>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none text-[10px] font-label-caps text-on-surface-variant">
+                  <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleSingleIndex('${idx}', this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
+                  <span>${isEnabled ? 'ON' : 'OFF'}</span>
+                </label>
               </div>
             </div>
 
-            <!-- AutoORB Expandable Positions & 5-Gate Radar Drawer (.db-strat__positions) -->
-            <div class="db-strat__positions ${drawerOpen ? '' : 'hidden'} space-y-3">
-              <!-- Part A: Active Leg Positions Table (.db-postbl) -->
-              ${idxPositions.length > 0 ? `
-                <div class="overflow-x-auto">
-                  <table class="db-postbl">
-                    <thead>
-                      <tr>
-                        <th>Active Leg Instrument</th>
-                        <th>State</th>
-                        <th>Qty</th>
-                        <th>Entry Avg</th>
-                        <th>Live LTP</th>
-                        <th>Breakeven / T1</th>
-                        <th>Supertrend Trail SL</th>
-                        <th>Leg P&amp;L</th>
-                        <th class="text-right">Leg Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${idxPositions.map(p => {
-                        const pMtm = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
-                        return `<tr>
-                          <td class="font-bold text-on-surface">${esc(p.tradingsymbol)} <span class="text-profit text-[10px]">(${esc(p.signal_type || 'LONG')})</span></td>
-                          <td><span class="db-status db-status--ok">${esc(p.state)}</span></td>
-                          <td>${p.remaining_qty} / ${p.initial_qty}</td>
-                          <td>₹${Number(p.entry_avg_price).toFixed(2)}</td>
-                          <td class="font-bold text-profit">₹${Number(p.last_ltp).toFixed(2)}</td>
-                          <td>₹${Number(p.breakeven_target).toFixed(1)} / ₹${Number(p.target1_price).toFixed(1)}</td>
-                          <td class="font-bold text-loss">₹${Number(p.sl_trigger_price).toFixed(2)}</td>
-                          <td class="font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm)}</td>
-                          <td class="text-right space-x-1">
-                            <button onclick="openSlModal('${esc(p.index_name)}','${esc(p.tradingsymbol)}',${p.sl_trigger_price},${p.entry_avg_price},${p.last_ltp})" type="button" class="db-rowact">Modify SL</button>
-                            <button onclick="exitPos('${esc(p.index_name)}')" type="button" class="db-rowact db-rowact--danger">Exit Leg</button>
-                          </td>
-                        </tr>`;
-                      }).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              ` : `
-                <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/25 font-data-mono-sm text-on-surface-variant">
-                  <div class="flex items-center gap-2">
-                    <span class="material-symbols-outlined text-[16px] text-primary">radar</span>
-                    <span>No active open leg for <b class="text-on-surface">${esc(idx)}</b> &bull; ${Number(r.target_premium || 0) > 0 ? `Armed ~₹${Math.round(Number(r.target_premium))} Candidates:` : 'Armed ATM Candidates:'}</span>
-                  </div>
-                  <div class="flex items-center gap-3 flex-wrap">
-                    <span><b class="text-profit">CE:</b> <span class="text-on-surface">${esc(r.actual_symbol_ce || r.candidate_ce || '--')}${r.selected_ce_ltp ? ` @ ₹${A.fmtNum(r.selected_ce_ltp, 1)}` : ''}</span></span>
-                    <span><b class="text-loss">PE:</b> <span class="text-on-surface">${esc(r.actual_symbol_pe || r.candidate_pe || '--')}${r.selected_pe_ltp ? ` @ ₹${A.fmtNum(r.selected_pe_ltp, 1)}` : ''}</span></span>
-                  </div>
-                </div>
-              `}
+            <!-- Spot LTP + Mini Sparkline + ST(10,4) Pill -->
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="font-data-mono-lg text-[21px] font-bold tabular-nums ${isBear ? 'text-loss' : 'text-profit'}">${A.fmtNum(ltp, 2)}</div>
+                <span class="inline-flex items-center gap-1 text-[10px] font-data-mono-sm ${stDir === -1 ? 'text-loss' : 'text-profit'}">
+                  <span class="material-symbols-outlined text-[13px]">${stDir === -1 ? 'south_east' : 'north_east'}</span>
+                  ${esc(stBadgeTxt)}
+                </span>
+              </div>
+              <div class="w-28 h-10">${A.buildSparklineSvg(spotHistory[idx], bandHi, bandLo, !isBear)}</div>
+            </div>
 
-              <!-- Part B: Intraday Spot Sparkline + 7-Tile ORB & Supertrend(10,3) Telemetry Strip -->
-              <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-                <div class="lg:col-span-4 h-14 bg-surface-container-lowest/90 border border-outline-variant/25 rounded-lg px-2.5 py-1.5 flex flex-col justify-between">
-                  <div class="flex items-center justify-between font-label-caps text-[9.5px] text-on-surface-variant">
-                    <span>${esc(idx)} INTRADAY SPOT &amp; ${is04011 ? '09:15 ±0.4011% BANDS' : isGann ? '1st 5m GANN BOX' : isHybrid ? '15m HTF SWING BANDS' : 'ORB BANDS'}</span>
-                    <span class="${isBear ? 'text-loss' : 'text-profit'} font-bold">${A.fmtNum(ltp, 2)}</span>
-                  </div>
-                  <div class="h-8">${A.buildSparklineSvg(spotHistory[idx], bandHi, bandLo, !isBear)}</div>
-                </div>
+            <!-- Glowing 09:15 Breakout Band Track -->
+            <div class="p-2.5 rounded-xl bg-surface-container-low/75 border border-outline-variant/25 space-y-2">
+              <div class="flex items-center justify-between text-[10px] font-data-mono-sm tabular-nums">
+                <span class="text-loss">L: ${A.fmtNum(bandLo, 0)}</span>
+                <span class="text-on-surface-variant">C0: <b class="text-on-surface">${A.fmtNum(info.anchor_0915_close, 0)}</b></span>
+                <span class="text-profit">U: ${A.fmtNum(bandHi, 0)}</span>
+              </div>
+              <div class="v2-band-track">
+                <div class="v2-band-fill" style="left:${fillLeft.toFixed(1)}%;width:${fillWidth.toFixed(1)}%"></div>
+                <div class="v2-band-needle" style="left:${needlePct.toFixed(1)}%"></div>
+              </div>
+              <div class="flex items-center justify-between text-[10px] font-data-mono-sm text-on-surface-variant">
+                <span>${(idx === 'BANKNIFTY' || lossCap === 0) ? '<b class="text-profit">Uncapped (ST Trail)</b>' : `Cap: <b class="text-on-surface">${A.fmtINR(lossCap, 0)}</b>`}</span>
+                <span>${Number(r.effective_be_trigger_mtm) > 0 ? `BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : `Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b>`}</span>
+              </div>
+            </div>
 
-                <div class="lg:col-span-8 grid grid-cols-3 sm:grid-cols-7 gap-1.5 font-data-mono-sm tabular-nums">
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? 'UPPER' : isGann ? '5m VAH' : isHybrid ? '15m RED' : 'ORH'}</span><b class="text-profit">${A.fmtNum(bandHi, 2)}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? 'LOWER' : isGann ? '5m VAL' : isHybrid ? '15m GRN' : 'ORL'}</span><b class="text-loss">${A.fmtNum(bandLo, 2)}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${is04011 ? '09:15 C0' : isGann ? '5m MID' : isHybrid ? '15m ATR' : 'RANGE %'}</span><b class="text-amber-tactical">${is04011 ? A.fmtNum(info.anchor_0915_close, 1) : isGann ? A.fmtNum(info.gann_mid, 1) : isHybrid ? (info.htf_atr ? A.fmtNum(info.htf_atr, 1) : '--') : (info.range_pct !== null && info.range_pct !== undefined ? info.range_pct.toFixed(2) + '%' : '--')}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? 'HTF VIEW' : 'VWAP'}</span><b class="${isGann ? (r.htf_view === 1 ? 'text-profit' : r.htf_view === -1 ? 'text-loss' : 'text-on-surface') : 'text-on-surface'}">${isGann ? esc(r.htf_view_label || 'NEUTRAL') : A.fmtNum(info.vwap, 1)}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${isGann ? 'BOX RUN' : 'RSI (14)'}</span><b class="text-on-surface">${isGann ? `↑${info.gann_up_run || 0}/↓${info.gann_dn_run || 0}` : (info.rsi !== null && info.rsi !== undefined ? Number(info.rsi).toFixed(1) : '--')}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">${stLbl}</span><b class="${stDir === -1 ? 'text-loss' : 'text-profit'}">${stVal ? A.fmtNum(stVal, 1) : (stDir === 1 ? 'BULL' : stDir === -1 ? 'BEAR' : 'ACTIVE')}</b></div>
-                  <div class="p-2 rounded-lg bg-surface-container-low border border-outline-variant/25"><span class="font-label-caps text-on-surface-variant block">DIST</span><b class="text-on-surface">${esc(distStr)}</b></div>
+            <!-- Active Position / Live P&L Banner -->
+            ${idxPositions.length > 0 ? idxPositions.map(p => {
+              const pMtm = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
+              return `<div class="p-2.5 rounded-xl bg-primary-container/10 border border-primary-container/35 flex items-center justify-between gap-2 font-data-mono-sm">
+                <div class="min-w-0">
+                  <div class="font-bold text-on-surface truncate">${esc(p.tradingsymbol)}</div>
+                  <div class="text-[10px] text-on-surface-variant">Entry ₹${Number(p.entry_avg_price).toFixed(1)} &bull; LTP ₹${Number(p.last_ltp).toFixed(1)} &bull; SL ₹${Number(p.sl_trigger_price).toFixed(1)}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm, 0)}</div>
+                  <div class="flex gap-1 mt-0.5 justify-end">
+                    <button onclick="openSlModal('${esc(p.index_name)}','${esc(p.tradingsymbol)}',${p.sl_trigger_price},${p.entry_avg_price},${p.last_ltp})" type="button" class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] font-bold cursor-pointer">SL</button>
+                    <button onclick="exitPos('${esc(p.index_name)}')" type="button" class="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[9px] font-bold cursor-pointer">EXIT</button>
+                  </div>
+                </div>
+              </div>`;
+            }).join('') : `<div class="flex items-center justify-between text-[10.5px] font-data-mono-sm px-2.5 py-1.5 rounded-xl bg-surface-container-low/50 border border-outline-variant/20">
+              <span class="text-on-surface-variant truncate">${esc(r.actual_symbol_ce || r.candidate_ce || 'ATM Ready')}</span>
+              <b class="tabular-nums shrink-0 ${stratPnl >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(stratPnl, 0)}</b>
+            </div>`}
+
+            <!-- Collapsible Extra Details (Gates & Quick Manual CE/PE) -->
+            <div class="${drawerOpen ? '' : 'hidden'} space-y-2 pt-1 border-t border-outline-variant/20">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${gates.map(([gName, ok]) => `<span class="px-1.5 py-0.5 rounded font-label-caps text-[9px] font-bold ${ok ? 'v2-accent-pill' : 'bg-surface-container text-on-surface-variant'}">${ok ? '✓' : '•'} ${gName}</span>`).join('')}
+              </div>
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="text-[10px] text-on-surface-variant truncate">${esc(r.radar_summary || '')}</span>
+                <div class="inline-flex items-center gap-1 shrink-0">
+                  <button onclick="triggerAuto('${idx}','CE_BUY')" type="button" class="db-rowact db-rowact--ce text-[10px] px-2">CE</button>
+                  <button onclick="triggerAuto('${idx}','PE_BUY')" type="button" class="db-rowact db-rowact--pe text-[10px] px-2">PE</button>
                 </div>
               </div>
+            </div>
 
-              <!-- Part C: 6-Gate Verification Chips & Summary -->
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  ${gates.map(([gName, ok]) => `<span class="px-2 py-0.5 rounded font-label-caps text-[10px] font-bold ${ok ? 'bg-primary-container/20 text-profit border border-primary-container/30' : 'bg-surface-container text-on-surface-variant'}">${ok ? '✓' : '•'} ${gName}</span>`).join('')}
-                </div>
-                <span class="font-body-sm text-on-surface-variant">${esc(r.radar_summary || `Dual Engine (${snap.entry_start_time || '10:00'}–${snap.entry_cutoff_time || '13:15'} IST • ST ${snap.supertrend_period || 10},${snap.supertrend_multiplier || 3}).`)}</span>
+            <!-- Tile Footer: Direct User Controls (Lots Stepper + NRML/MIS Order Type) -->
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/25">
+              <div class="inline-flex items-center gap-1">
+                <button onclick="stepLots('${idx}', ${Math.max(1, lots - 1)})" type="button" class="w-6 h-6 rounded-lg bg-surface-container hover:bg-surface-high font-bold cursor-pointer text-xs">-</button>
+                <select onchange="stepLots('${idx}', Number(this.value))" class="db-mult-select text-[11px]" aria-label="${idx} Lots">
+                  ${multOptions.map(m => `<option value="${m}" ${m === lots ? 'selected' : ''}>${m}L (${m * lotSize})</option>`).join('')}
+                </select>
+                <button onclick="stepLots('${idx}', ${Math.min(50, lots + 1)})" type="button" class="w-6 h-6 rounded-lg bg-surface-container hover:bg-surface-high font-bold cursor-pointer text-xs">+</button>
+              </div>
+              <div class="inline-flex rounded-lg bg-surface-container p-0.5 font-label-caps text-[10px]">
+                <button onclick="setPrd('${idx}','M')" type="button" class="px-2 py-0.5 rounded-md ${prd === 'M' ? 'v2-accent-pill font-bold' : 'text-on-surface-variant'} cursor-pointer">NRML</button>
+                <button onclick="setPrd('${idx}','I')" type="button" class="px-2 py-0.5 rounded-md ${prd === 'I' ? 'v2-accent-pill font-bold' : 'text-on-surface-variant'} cursor-pointer">MIS</button>
               </div>
             </div>
           </div>`;
@@ -2405,7 +2327,11 @@
         document.getElementById('bt-dd').textContent = `-${A.fmtINR(maxDd, 0)}`;
         document.getElementById('bt-wl').textContent = `${trades.length} (${wins.length}/${losses.length})`;
         document.getElementById('bt-peak-label').textContent = `PEAK CUMULATIVE: ${A.fmtSignedINR(peak, 0)}`;
-        document.getElementById('bt-equity-svg').innerHTML = A.buildEquityCurveSvg(eq);
+        if (A.renderInteractiveEquityCurve) {
+          A.renderInteractiveEquityCurve('bt-equity-svg', trades, { height: 195 });
+        } else {
+          document.getElementById('bt-equity-svg').innerHTML = A.buildEquityCurveSvg(eq);
+        }
 
         // Histogram of last 28 trades
         const tail = pnls.slice(-28);

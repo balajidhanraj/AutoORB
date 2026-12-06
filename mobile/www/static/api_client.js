@@ -259,6 +259,27 @@
     } catch (_e) {}
   }
 
+  const ACCENT_THEMES = [
+    { id: 'emerald', label: 'Emerald', swatch: '#10B981' },
+    { id: 'cyan', label: 'Cyan', swatch: '#06B6D4' },
+    { id: 'indigo', label: 'Indigo', swatch: '#6366F1' },
+    { id: 'amber', label: 'Amber Gold', swatch: '#F59E0B' }
+  ];
+
+  function getAccent() {
+    const saved = localStorage.getItem('autoorb_accent') || 'emerald';
+    return ACCENT_THEMES.some(a => a.id === saved) ? saved : 'emerald';
+  }
+
+  function setAccent(accentId) {
+    const next = ACCENT_THEMES.some(a => a.id === accentId) ? accentId : 'emerald';
+    localStorage.setItem('autoorb_accent', next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-accent', next);
+    }
+    return next;
+  }
+
   function getTheme() {
     return localStorage.getItem('autoorb_theme') || 'dark';
   }
@@ -266,18 +287,83 @@
   function setTheme(themeName) {
     const next = themeName === 'light' ? 'light' : 'dark';
     localStorage.setItem('autoorb_theme', next);
-    if (next === 'light') {
-      document.documentElement.setAttribute('data-theme', 'light');
-      document.documentElement.classList.remove('dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-      document.documentElement.classList.add('dark');
+    if (typeof document !== 'undefined') {
+      if (next === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.classList.remove('dark');
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+        document.documentElement.classList.add('dark');
+      }
+      document.documentElement.setAttribute('data-accent', getAccent());
     }
     return next;
   }
 
   function toggleTheme() {
     return setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+  }
+
+  function icon(name, cls = 'w-4 h-4 shrink-0') {
+    const paths = {
+      desk: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+      positions: '<path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+      backtest: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+      settings: '<line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="14" y2="14"/><line x1="4" x2="20" y1="7" y2="7"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="14" r="2"/><circle cx="11" cy="21" r="2"/>',
+      wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+      shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+      calendar: '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>',
+      power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" x2="12" y1="2" y2="12"/>',
+      sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+      moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+      trending: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+      refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+      clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+      gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+      bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+      check: '<polyline points="20 6 9 17 4 12"/>',
+      copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+      activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+      terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+      palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>'
+    };
+    return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.activity}</svg>`;
+  }
+
+  function renderThemePalettePicker(containerOrId, onChange) {
+    const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!el) return;
+    const mode = getTheme();
+    const curAccent = getAccent();
+    el.innerHTML = `<div class="flex items-center justify-between gap-2">
+      <button type="button" data-v2-mode-btn class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/40 text-on-surface text-[11px] font-semibold cursor-pointer hover:border-primary-container transition-colors" title="Switch Dark / Light mode">
+        ${icon(mode === 'dark' ? 'sun' : 'moon', 'w-3.5 h-3.5 text-amber-tactical')}
+        <span>${mode === 'dark' ? 'Light' : 'Dark'}</span>
+      </button>
+      <div class="inline-flex items-center gap-1.5">
+        ${ACCENT_THEMES.map(a => `<button type="button" data-v2-accent="${a.id}" class="v2-swatch ${a.id === curAccent ? 'is-active' : ''}" style="background:${a.swatch}" title="${a.label} Theme"></button>`).join('')}
+      </div>
+    </div>`;
+    const mBtn = el.querySelector('[data-v2-mode-btn]');
+    if (mBtn) {
+      mBtn.onclick = () => {
+        const next = toggleTheme();
+        renderThemePalettePicker(el, onChange);
+        if (typeof onChange === 'function') onChange({ theme: next, accent: getAccent() });
+      };
+    }
+    el.querySelectorAll('[data-v2-accent]').forEach(btn => {
+      btn.onclick = () => {
+        const next = setAccent(btn.getAttribute('data-v2-accent'));
+        renderThemePalettePicker(el, onChange);
+        if (typeof onChange === 'function') onChange({ theme: getTheme(), accent: next });
+      };
+    });
+  }
+
+  if (typeof document !== 'undefined') {
+    setTheme(getTheme());
+    setAccent(getAccent());
   }
 
   const state = {
@@ -658,6 +744,188 @@
       <polyline points="${polyline}" stroke="var(--c-profit)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
       <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4.5" fill="var(--c-profit)"/>
     </svg>`;
+  }
+
+  function renderInteractiveEquityCurve(containerOrId, trades, opts = {}) {
+    const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!el) return;
+    const heightPx = Number(opts.height || 185);
+    const list = Array.isArray(trades) ? trades : [];
+    const byDate = new Map();
+    list.forEach((t) => {
+      const d = String(t.date || t.entry_date || '').slice(0, 10) || 'Session';
+      const net = Number(t.net ?? t.net_pnl ?? t.pnl ?? 0);
+      const cur = byDate.get(d) || { date: d, dayPnl: 0, count: 0, weekday: t.weekday || '' };
+      cur.dayPnl += net;
+      cur.count += 1;
+      byDate.set(d, cur);
+    });
+    const days = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const series = [];
+    let cum = 0;
+    if (days.length > 0) {
+      series.push({ date: 'Start', weekday: '', dayPnl: 0, cum: 0, count: 0 });
+      days.forEach((d) => {
+        cum = Math.round((cum + d.dayPnl) * 100) / 100;
+        series.push({ date: d.date, weekday: d.weekday, dayPnl: Math.round(d.dayPnl * 100) / 100, cum, count: d.count });
+      });
+    } else {
+      series.push({ date: 'Start', weekday: '', dayPnl: 0, cum: 0, count: 0 });
+      series.push({ date: 'Now', weekday: '', dayPnl: 0, cum: 0, count: 0 });
+    }
+
+    const w = 720;
+    const h = 180;
+    const padX = 8;
+    const padY = 14;
+    const vals = series.map(p => p.cum);
+    const min = Math.min(0, ...vals);
+    const max = Math.max(0, ...vals);
+    const span = (max - min) || 1;
+    const coords = series.map((p, i) => {
+      const x = padX + (i / Math.max(1, series.length - 1)) * (w - padX * 2);
+      const y = (h - padY) - ((p.cum - min) / span) * (h - padY * 2);
+      return { x, y, ...p };
+    });
+    const gradId = `v2EqGrad_${Math.random().toString(36).slice(2, 8)}`;
+    const lineColor = series[series.length - 1].cum >= 0 ? 'var(--v2-accent, #10B981)' : 'var(--c-loss, #F05252)';
+    const zeroY = (h - padY) - ((0 - min) / span) * (h - padY * 2);
+    const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${coords[coords.length - 1].x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
+    const last = coords[coords.length - 1];
+
+    el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
+      <svg class="w-full h-full overflow-visible" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="${lineColor}" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" stroke-width="1"/>
+        <path d="${area}" fill="url(#${gradId})"/>
+        <polyline points="${poly}" stroke="${lineColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <line data-eq-xhair x1="0" y1="${padY}" x2="0" y2="${h - padY}" stroke="rgba(148,163,184,0.55)" stroke-dasharray="3 3" stroke-width="1.2" style="display:none"/>
+        <circle data-eq-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="${lineColor}" stroke-width="2.5"/>
+      </svg>
+      <div data-eq-tip class="v2-eq-tooltip"></div>
+    </div>`;
+
+    const wrap = el.querySelector('.v2-eq-wrap');
+    const svg = wrap && wrap.querySelector('svg');
+    const xhair = wrap && wrap.querySelector('[data-eq-xhair]');
+    const dot = wrap && wrap.querySelector('[data-eq-dot]');
+    const tip = wrap && wrap.querySelector('[data-eq-tip]');
+    if (!wrap || !svg || !xhair || !dot || !tip) return;
+
+    const showAt = (clientX) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const idx = Math.round(rel * (coords.length - 1));
+      const pt = coords[idx];
+      if (!pt) return;
+      xhair.setAttribute('x1', pt.x.toFixed(1));
+      xhair.setAttribute('x2', pt.x.toFixed(1));
+      xhair.style.display = '';
+      dot.setAttribute('cx', pt.x.toFixed(1));
+      dot.setAttribute('cy', pt.y.toFixed(1));
+      const wdTxt = pt.weekday ? ` (${pt.weekday})` : '';
+      const cumCls = pt.cum >= 0 ? 'text-profit' : 'text-loss';
+      const dayCls = pt.dayPnl >= 0 ? 'text-profit' : 'text-loss';
+      tip.innerHTML = `<div class="text-on-surface-variant text-[10px] font-bold">${escapeHtml(pt.date)}${escapeHtml(wdTxt)}</div>
+        <div class="font-bold text-[12px] ${cumCls}">Equity: ${fmtSignedINR(pt.cum, 0)}</div>
+        ${pt.count > 0 ? `<div class="text-[10.5px] ${dayCls}">Day P&amp;L: ${fmtSignedINR(pt.dayPnl, 0)} &bull; ${pt.count}T</div>` : ''}`;
+      tip.style.display = 'block';
+      const tipW = tip.offsetWidth || 160;
+      const leftPx = rel * rect.width;
+      const clamped = leftPx + tipW + 14 > rect.width ? Math.max(4, leftPx - tipW - 12) : Math.min(rect.width - tipW - 4, leftPx + 12);
+      tip.style.left = `${clamped.toFixed(0)}px`;
+    };
+
+    const hide = () => {
+      xhair.style.display = 'none';
+      dot.setAttribute('cx', last.x.toFixed(1));
+      dot.setAttribute('cy', last.y.toFixed(1));
+      tip.style.display = 'none';
+    };
+
+    wrap.addEventListener('mousemove', (ev) => showAt(ev.clientX));
+    wrap.addEventListener('mouseleave', hide);
+    wrap.addEventListener('touchmove', (ev) => {
+      if (ev.touches && ev.touches[0]) showAt(ev.touches[0].clientX);
+    }, { passive: true });
+    wrap.addEventListener('touchend', hide);
+  }
+
+  function renderIntradayMtmChart(containerOrId, points, opts = {}) {
+    const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!el) return;
+    const heightPx = Number(opts.height || 92);
+    const list = (Array.isArray(points) && points.length >= 2)
+      ? points
+      : [{ time: '09:15', mtm: 0 }, { time: 'Now', mtm: Number((points && points[0] && points[0].mtm) || 0) }];
+    const w = 480;
+    const h = 96;
+    const padX = 6;
+    const padY = 10;
+    const vals = list.map(p => Number(p.mtm || 0));
+    const min = Math.min(0, ...vals);
+    const max = Math.max(0, ...vals);
+    const span = (max - min) || 1;
+    const coords = list.map((p, i) => ({
+      x: padX + (i / Math.max(1, list.length - 1)) * (w - padX * 2),
+      y: (h - padY) - ((Number(p.mtm || 0) - min) / span) * (h - padY * 2),
+      time: String(p.time || ''),
+      mtm: Number(p.mtm || 0)
+    }));
+    const last = coords[coords.length - 1];
+    const stroke = last.mtm >= 0 ? 'var(--v2-accent, #10B981)' : 'var(--c-loss, #F05252)';
+    const gid = `v2Mtm_${Math.random().toString(36).slice(2, 8)}`;
+    const zeroY = (h - padY) - ((0 - min) / span) * (h - padY * 2);
+    const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${last.x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
+
+    el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
+      <svg class="w-full h-full overflow-visible" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${stroke}" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="${stroke}" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3" stroke-width="1"/>
+        <path d="${area}" fill="url(#${gid})"/>
+        <polyline points="${poly}" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3.8" fill="#FFFFFF" stroke="${stroke}" stroke-width="2.2"/>
+      </svg>
+      <div data-mtm-tip class="v2-eq-tooltip"></div>
+    </div>`;
+
+    const wrap = el.querySelector('.v2-eq-wrap');
+    const svg = wrap && wrap.querySelector('svg');
+    const dot = wrap && wrap.querySelector('[data-mtm-dot]');
+    const tip = wrap && wrap.querySelector('[data-mtm-tip]');
+    if (!wrap || !svg || !dot || !tip) return;
+    wrap.addEventListener('mousemove', (ev) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const rel = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const pt = coords[Math.round(rel * (coords.length - 1))];
+      if (!pt) return;
+      dot.setAttribute('cx', pt.x.toFixed(1));
+      dot.setAttribute('cy', pt.y.toFixed(1));
+      tip.innerHTML = `<div class="text-[10px] text-on-surface-variant">${escapeHtml(pt.time)} IST</div><div class="font-bold ${pt.mtm >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(pt.mtm, 0)}</div>`;
+      tip.style.display = 'block';
+      const tipW = tip.offsetWidth || 105;
+      const lx = rel * rect.width;
+      tip.style.left = `${(lx + tipW + 10 > rect.width ? Math.max(2, lx - tipW - 8) : lx + 8).toFixed(0)}px`;
+    });
+    wrap.addEventListener('mouseleave', () => {
+      dot.setAttribute('cx', last.x.toFixed(1));
+      dot.setAttribute('cy', last.y.toFixed(1));
+      tip.style.display = 'none';
+    });
   }
 
   let toastTimer = null;
@@ -2395,6 +2663,11 @@
     getTheme,
     setTheme,
     toggleTheme,
+    ACCENT_THEMES,
+    getAccent,
+    setAccent,
+    icon,
+    renderThemePalettePicker,
     bg,
     state,
     showGlobalLoader,
@@ -2409,6 +2682,8 @@
     escapeHtml,
     buildSparklineSvg,
     buildEquityCurveSvg,
+    renderInteractiveEquityCurve,
+    renderIntradayMtmChart,
     computeBacktestInsights,
     renderBacktestInsights,
     buildDayWiseSummary,
