@@ -1089,6 +1089,22 @@ def create_app(orchestrator: Any) -> FastAPI:
             }
         )
 
+    @app.get("/api/eod/summary")
+    def api_eod_summary() -> JSONResponse:
+        summary = orchestrator.build_daily_eod_summary()
+        return JSONResponse(content={"ok": True, **summary})
+
+    @app.post("/api/eod/send-telegram")
+    def api_eod_send_telegram() -> JSONResponse:
+        ok, msg = orchestrator.send_eod_review_to_telegram()
+        return JSONResponse(
+            content={
+                "ok": ok,
+                "enabled": orchestrator.notifier.enabled,
+                "message": msg,
+            }
+        )
+
     app.state.handlers = {
         "index": index,
         "api_status": api_status,

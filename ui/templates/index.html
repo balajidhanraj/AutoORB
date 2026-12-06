@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=14"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=22"></script>
+  <script src="/static/api_client.js?v=23"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -578,6 +578,9 @@
         </div>
         <div id="book-content" class="overflow-x-auto"></div>
       </div>
+
+      <!-- End-of-Day Trade Summary & Good/Bad Review -->
+      <div id="desk-eod-summary-root"></div>
 
       <!-- 4-Week Live Slippage Audit (Signal LTP vs Fill Price) -->
       <div id="desk-slippage-audit-root"></div>
@@ -2094,6 +2097,9 @@
         document.getElementById('cnt-bpos').textContent = String(bpos.length);
         document.getElementById('cnt-closed').textContent = String(closed.length);
         renderBookTable();
+        if (A.renderDailyEodSummaryCard) {
+          A.renderDailyEodSummaryCard('desk-eod-summary-root', snap.eod_summary || null, { compact: false });
+        }
         if (A.renderSlippageAuditCard) {
           A.renderSlippageAuditCard('desk-slippage-audit-root', snap.slippage_audit || null, { compact: false });
         }
@@ -2825,7 +2831,7 @@
         setV('cfg-nf-buf', cfg.nifty_htf_break_buf_atr ?? 0.1);
         setV('cfg-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
         setV('cfg-nf-prem', cfg.nifty_target_premium ?? 0);
-        setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 600);
+        setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 0);
         setV('cfg-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('cfg-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
         setV('cfg-04011-be-after', cfg.nifty_04011_be_after_time || '12:00');
@@ -2857,6 +2863,7 @@
             use_supertrend_filter: true,
             tuesday_expiry_boost: false,
             nifty_target_premium: 0,
+            banknifty_target_premium: 0,
             max_weekly_losses: 0,
             nifty_04011_pct: 0.4011,
             nifty_04011_max_trades_per_day: 1,

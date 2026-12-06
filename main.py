@@ -34,7 +34,7 @@ from config.settings import (
     resolve_band_pct,
 )
 from engine.candle_builder import Candle, CandleBuilder
-from engine.risk_manager import RiskManager
+from engine.risk_manager import SLIPPAGE_BENCHMARKS, RiskManager
 from engine.strategy_orb import ORBStrategy
 from services.broker_archive_store import BrokerArchiveStore
 from services.runtime_state_store import RuntimeStateStore
@@ -1109,6 +1109,221 @@ class TradingSystemOrchestrator:
             f"CSV: <code>{csv_path.name}</code>"
         )
 
+    def build_daily_eod_summary(self, now_dt: Optional[datetime] = None) -> Dict[str, Any]:
+        """Build structured end-of-day trade details + Good & Bad review."""
+        cur_ist = now_dt or datetime.now(IST)
+        today_str = cur_ist.strftime("%Y-%m-%d")
+        raw_completed = [
+            dict(t.__dict__)
+            for t in self.risk_manager.completed_trades
+            if str(getattr(t, "mode", "") or "").upper() != "BACKTEST"
+        ]
+        target_date = today_str
+        is_latest_session = False
+        session_rows = [
+            r for r in raw_completed if str(r.get("date") or today_str)[:10] == today_str
+        ]
+        if not session_rows and raw_completed:
+            latest_dt = max(str(r.get("date") or "")[:10] for r in raw_completed)
+            if latest_dt:
+                target_date = latest_dt
+                is_latest_session = latest_dt != today_str
+                session_rows = [r for r in raw_completed if str(r.get("date") or "")[:10] == target_date]
+        if not session_rows:
+            ledger = list(getattr(self.risk_manager, "slippage_ledger", []) or [])
+            today_ledger = [r for r in ledger if str(r.get("date") or "")[:10] == today_str]
+            if today_ledger:
+                session_rows = [dict(r) for r in today_ledger]
+            elif ledger:
+                latest_dt = max(str(r.get("date") or "")[:10] for r in ledger)
+                if latest_dt:
+                    target_date = latest_dt
+                    is_latest_session = latest_dt != today_str
+                    session_rows = [dict(r) for r in ledger if str(r.get("date") or "")[:10] == target_date]
+
+        try:
+            weekday_lbl = datetime.strptime(target_date, "%Y-%m-%d").strftime("%a")
+        except Exception:
+            weekday_lbl = cur_ist.strftime("%a")
+
+        def _f(row: Dict[str, Any], key: str) -> float:
+            try:
+                return float(row.get(key) or 0.0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        session_rows.sort(key=lambda r: (str(r.get("entry_time") or ""), str(r.get("exit_time") or "")))
+        total_trades = len(session_rows)
+        wins = sum(1 for r in session_rows if _f(r, "net_pnl") > 0)
+        losses = sum(1 for r in session_rows if _f(r, "net_pnl") < 0)
+        win_rate = round((wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0
+        gross_pnl = round(sum(_f(r, "gross_pnl") for r in session_rows), 2)
+        charges_est = round(sum(_f(r, "charges_est") for r in session_rows), 2)
+        net_pnl = round(sum(_f(r, "net_pnl") for r in session_rows), 2)
+        total_slip_rs = round(sum(_f(r, "total_slippage_rs") for r in session_rows), 2)
+        avg_rt_slip = round(
+            sum(_f(r, "total_slippage_pts") for r in session_rows) / total_trades, 2
+        ) if total_trades > 0 else 0.0
+
+        best_trade: Optional[Dict[str, Any]] = None
+        worst_trade: Optional[Dict[str, Any]] = None
+        if session_rows:
+            best_row = max(session_rows, key=lambda r: _f(r, "net_pnl"))
+            worst_row = min(session_rows, key=lambda r: _f(r, "net_pnl"))
+            best_trade = {
+                "tradingsymbol": best_row.get("tradingsymbol"),
+                "index_name": best_row.get("index_name"),
+                "net_pnl": round(_f(best_row, "net_pnl"), 2),
+                "exit_reason": best_row.get("exit_reason"),
+            }
+            worst_trade = {
+                "tradingsymbol": worst_row.get("tradingsymbol"),
+                "index_name": worst_row.get("index_name"),
+                "net_pnl": round(_f(worst_row, "net_pnl"), 2),
+                "exit_reason": worst_row.get("exit_reason"),
+            }
+
+        good: list[str] = []
+        bad: list[str] = []
+
+        if total_trades == 0:
+            verdict = "FLAT_DAY"
+            good.append("Capital preserved: no forced or low-probability entries triggered today.")
+            good.append("All active risk guardrails, MTM circuit limits, and schedule filters stayed intact.")
+            if self.risk_manager.halted:
+                bad.append(f"System halted: {self.risk_manager.halt_reason or 'Risk guardrail triggered'}.")
+            else:
+                bad.append("No closed trades recorded yet for this session — review breakout triggers if market moved strongly.")
+        else:
+            verdict = "GREEN_DAY" if net_pnl > 0 else ("RED_DAY" if net_pnl < 0 else "FLAT_DAY")
+            if net_pnl > 0:
+                good.append(
+                    f"Finished Net GREEN ₹{net_pnl:+,.2f} across {total_trades} trade(s) ({wins}W / {losses}L, {win_rate:.0f}% win rate)."
+                )
+            elif net_pnl < 0:
+                bad.append(
+                    f"Finished Net RED ₹{net_pnl:+,.2f} across {total_trades} trade(s) ({wins}W / {losses}L, {win_rate:.0f}% win rate)."
+                )
+
+            if best_trade and float(best_trade["net_pnl"]) > 0:
+                good.append(
+                    f"Best winner: {best_trade['tradingsymbol']} (+₹{float(best_trade['net_pnl']):,.2f}) via {best_trade['exit_reason']}."
+                )
+
+            be_saves = [r for r in session_rows if str(r.get("exit_reason") or "").upper() == "BE_PROFIT_LOCK"]
+            if be_saves:
+                be_net = sum(_f(r, "net_pnl") for r in be_saves)
+                good.append(
+                    f"Afternoon BE Profit Lock protected {len(be_saves)} reversal trade(s) for ₹{be_net:+,.2f} net."
+                )
+
+            if worst_trade and float(worst_trade["net_pnl"]) < 0:
+                bad.append(
+                    f"Largest loss: {worst_trade['tradingsymbol']} (₹{float(worst_trade['net_pnl']):+,.2f}) exited via {worst_trade['exit_reason']}."
+                )
+
+            tight_slip_cnt = 0
+            high_slip_notes: list[str] = []
+            for r in session_rows:
+                idx = str(r.get("index_name") or "").upper()
+                norm_lim = float((SLIPPAGE_BENCHMARKS.get(idx) or {}).get("normal_pts", 6.0))
+                rt_pts = _f(r, "total_slippage_pts")
+                if rt_pts <= norm_lim:
+                    tight_slip_cnt += 1
+                else:
+                    high_slip_notes.append(f"{r.get('tradingsymbol') or idx}: {rt_pts:+.2f}pt (limit ≤{norm_lim:.0f}pt)")
+
+            if tight_slip_cnt == total_trades:
+                good.append(
+                    f"Clean fills: all {total_trades} trade(s) stayed within normal slippage limits (avg {avg_rt_slip:+.2f}pt, ₹{total_slip_rs:+,.2f})."
+                )
+            elif high_slip_notes:
+                bad.append("High slippage above stress-test limit: " + "; ".join(high_slip_notes[:3]) + ".")
+            if total_slip_rs > 500.0:
+                bad.append(f"Total slippage drag reached ₹{total_slip_rs:,.2f} today — monitor bid-ask spread at fill times.")
+
+            cap_exits = [
+                r for r in session_rows
+                if any(tok in str(r.get("exit_reason") or "").upper() for tok in ("INITIAL_SL", "MTM_KILL", "SPOT_ATR_SL"))
+            ]
+            if cap_exits:
+                bad.append(
+                    f"{len(cap_exits)} trade(s) hit hard SL / loss cap ({', '.join(str(r.get('index_name') or '') for r in cap_exits)})."
+                )
+            if self.risk_manager.halted:
+                bad.append(f"Daily risk halt activated: {self.risk_manager.halt_reason or 'Check Positions tab'}.")
+            elif not cap_exits and net_pnl >= 0:
+                good.append("No hard loss-cap breaches; capital circuit stayed safe all session.")
+
+            if not good:
+                good.append("Followed automated rules with zero manual overrides or rule violations.")
+            if not bad:
+                bad.append("No execution, slippage, or risk breaches flagged today.")
+
+        return {
+            "date": target_date,
+            "weekday": weekday_lbl,
+            "mode": str(self.settings.mode),
+            "is_latest_session": is_latest_session,
+            "total_trades": total_trades,
+            "wins": wins,
+            "losses": losses,
+            "win_rate_pct": win_rate,
+            "gross_pnl": gross_pnl,
+            "charges_est": charges_est,
+            "net_pnl": net_pnl,
+            "total_slippage_rs": total_slip_rs,
+            "avg_rt_slippage_pts": avg_rt_slip,
+            "verdict": verdict,
+            "best_trade": best_trade,
+            "worst_trade": worst_trade,
+            "trades": session_rows,
+            "good": good,
+            "bad": bad,
+        }
+
+    def format_eod_review_telegram(self, summary: Optional[Dict[str, Any]] = None) -> str:
+        """Format daily trade details + Good & Bad of the day as HTML Telegram review."""
+        s = summary or self.build_daily_eod_summary()
+        verdict = str(s.get("verdict") or "FLAT_DAY")
+        emoji = "🟢" if verdict == "GREEN_DAY" else ("🔴" if verdict == "RED_DAY" else "⚪")
+        lines = [
+            f"{emoji} <b>Day-Close Trade Review [{s.get('mode', self.settings.mode)}] — {s.get('date')} ({s.get('weekday')})</b>",
+            (
+                f"Trades: <b>{s.get('total_trades', 0)}</b> ({s.get('wins', 0)}W / {s.get('losses', 0)}L | {s.get('win_rate_pct', 0):.0f}%)"
+                f" | Net: <b>₹{float(s.get('net_pnl') or 0.0):+,.2f}</b>"
+            ),
+            (
+                f"Gross: ₹{float(s.get('gross_pnl') or 0.0):+,.2f} | Est Charges: ₹{float(s.get('charges_est') or 0.0):,.2f}"
+                f" | Slip: {float(s.get('avg_rt_slippage_pts') or 0.0):+.2f}pt (₹{float(s.get('total_slippage_rs') or 0.0):+,.2f})"
+            ),
+        ]
+        trades = list(s.get("trades") or [])
+        if trades:
+            lines.append("")
+            lines.append("<b>Trade Details:</b>")
+            for t in trades[:10]:
+                lines.append(
+                    f"• <code>{t.get('tradingsymbol')}</code> ({t.get('entry_time')}→{t.get('exit_time')}) "
+                    f"₹{float(t.get('entry_price') or 0):.1f}→₹{float(t.get('exit_price') or 0):.1f} "
+                    f"| <b>₹{float(t.get('net_pnl') or 0):+,.2f}</b> [{t.get('exit_reason')}] "
+                    f"| Slip {float(t.get('total_slippage_pts') or 0):+.2f}pt"
+                )
+        good = list(s.get("good") or [])
+        if good:
+            lines.append("")
+            lines.append("<b>✅ Good of the Day:</b>")
+            for g in good[:5]:
+                lines.append(f"• {g}")
+        bad = list(s.get("bad") or [])
+        if bad:
+            lines.append("")
+            lines.append("<b>⚠️ Bad / Watch-outs:</b>")
+            for b in bad[:5]:
+                lines.append(f"• {b}")
+        text = "\n".join(lines)
+        return text[:3800]
+
     def run_eod_report(self) -> Path:
         csv_path = self.risk_manager.export_daily_trades_csv()
         mtm = self.risk_manager.total_mtm()
@@ -1118,7 +1333,20 @@ class TradingSystemOrchestrator:
         caption = self._build_eod_report_caption(csv_path)
         logger.info("EOD Report: trades=%d mtm=%.2f csv=%s", count, mtm, csv_path)
         self.notifier.send_document_async(csv_path, caption=caption, filename=csv_path.name)
+        review_msg = self.format_eod_review_telegram()
+        self.notifier.send_async(review_msg)
         return csv_path
+
+    def send_eod_review_to_telegram(self) -> Tuple[bool, str]:
+        """Send structured Day-Close Trade Summary & Good/Bad review synchronously to Telegram."""
+        if not self.notifier.enabled:
+            return False, "Telegram not configured (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)."
+        summary = self.build_daily_eod_summary()
+        msg = self.format_eod_review_telegram(summary)
+        ok = self.notifier.send_sync(msg)
+        if ok:
+            return True, f"Sent EOD Trade Review for {summary['date']} to Telegram!"
+        return False, "Telegram rejected EOD Trade Review — verify Bot Token and Chat ID."
 
     def send_daily_csv_to_telegram(self) -> Tuple[bool, str]:
         """Export today's cumulative trades CSV and upload it to Telegram synchronously."""
@@ -1331,8 +1559,8 @@ class TradingSystemOrchestrator:
                 "tuesday_expiry_boost": bool(s.tuesday_expiry_boost),
                 "banknifty_be_pyramiding": bool(s.banknifty_be_pyramiding),
                 "allow_concurrent_indices": bool(getattr(s, "allow_concurrent_indices", True)),
-                "nifty_target_premium": float(getattr(s, "nifty_target_premium", 200.0)),
-                "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 600.0)),
+                "nifty_target_premium": float(getattr(s, "nifty_target_premium", 0.0)),
+                "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 0.0)),
                 "sensex_target_premium": float(getattr(s, "sensex_target_premium", 0.0)),
                 "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
                 "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
@@ -2922,6 +3150,7 @@ class TradingSystemOrchestrator:
             "positions": positions_data,
             "completed_trades": [t.__dict__ for t in self.risk_manager.completed_trades],
             "slippage_audit": self.risk_manager.get_slippage_audit_summary(days=28),
+            "eod_summary": self.build_daily_eod_summary(now_ist),
             "broker": self.client.get_live_broker_snapshot(force=False),
             "logs": get_recent_logs(100),
         }

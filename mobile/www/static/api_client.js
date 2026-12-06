@@ -1913,6 +1913,12 @@
       if (q && !d.search_text.includes(q)) return false;
       return true;
     });
+    if (st.sort === 'pnl_desc') {
+      return rows.slice().sort((a, b) => (b.day_pnl - a.day_pnl) || b.date.localeCompare(a.date));
+    }
+    if (st.sort === 'pnl_asc') {
+      return rows.slice().sort((a, b) => (a.day_pnl - b.day_pnl) || b.date.localeCompare(a.date));
+    }
     return st.sort === 'desc' ? rows.slice().reverse() : rows;
   }
 
@@ -1953,7 +1959,13 @@
 
     const sortBtn = el.querySelector('[data-dw-sort]');
     if (sortBtn) {
-      sortBtn.textContent = st.sort === 'desc' ? 'Newest ↓' : 'Oldest ↑';
+      const sortLbl = {
+        desc: 'Newest ↓',
+        asc: 'Oldest ↑',
+        pnl_desc: 'Max Profit ↓',
+        pnl_asc: 'Max Loss ↑'
+      };
+      sortBtn.textContent = sortLbl[st.sort] || 'Newest ↓';
     }
 
     const searchInput = el.querySelector('[data-dw-search]');
@@ -1980,24 +1992,26 @@
 
     const headEl = el.querySelector('[data-dw-head]');
     if (headEl) {
+      const dateArrow = st.sort === 'desc' ? '<span class="text-primary">↓</span>' : (st.sort === 'asc' ? '<span class="text-primary">↑</span>' : '<span class="opacity-50">↕</span>');
+      const pnlArrow = st.sort === 'pnl_desc' ? '<span class="text-profit">↓ Profit</span>' : (st.sort === 'pnl_asc' ? '<span class="text-loss">↑ Loss</span>' : '<span class="opacity-55">↕</span>');
       if (compact) {
         headEl.innerHTML = `<tr class="border-b border-outline-variant/40">
-          <th class="py-2 px-2">Date</th>
+          <th class="py-2 px-2"><button type="button" data-dw-col-sort="date" class="inline-flex items-center gap-1 cursor-pointer hover:text-primary select-none">Date ${dateArrow}</button></th>
           <th class="py-2 px-2 text-right">NF P&amp;L</th>
           <th class="py-2 px-2 text-right">BNF P&amp;L</th>
           ${hasSx ? '<th class="py-2 px-2 text-right">SX P&amp;L</th>' : ''}
-          <th class="py-2 px-2 text-right">Day Total</th>
+          <th class="py-2 px-2 text-right"><button type="button" data-dw-col-sort="pnl" class="inline-flex items-center justify-end gap-1 cursor-pointer hover:text-primary select-none" title="Sort by Highest Profit / Highest Loss">Day Total ${pnlArrow}</button></th>
           <th class="py-2 px-2 text-right">Cum P&amp;L</th>
         </tr>`;
       } else {
         headEl.innerHTML = `<tr class="border-b border-outline-variant/40">
-          <th class="py-2 px-3">Date</th>
+          <th class="py-2 px-3"><button type="button" data-dw-col-sort="date" class="inline-flex items-center gap-1 cursor-pointer hover:text-primary select-none">Date ${dateArrow}</button></th>
           <th class="py-2 px-3">NIFTY Trade</th>
           <th class="py-2 px-3 text-right">NF Net P&amp;L</th>
           <th class="py-2 px-3">BANKNIFTY Trade</th>
           <th class="py-2 px-3 text-right">BNF Net P&amp;L</th>
           ${hasSx ? '<th class="py-2 px-3">SENSEX Trade</th><th class="py-2 px-3 text-right">SX Net P&amp;L</th>' : ''}
-          <th class="py-2 px-3 text-right">Combined Day P&amp;L</th>
+          <th class="py-2 px-3 text-right"><button type="button" data-dw-col-sort="pnl" class="inline-flex items-center justify-end gap-1 cursor-pointer hover:text-primary select-none" title="Sort by Highest Profit / Highest Loss">Combined Day P&amp;L ${pnlArrow}</button></th>
           <th class="py-2 px-3 text-right">Cumulative P&amp;L</th>
         </tr>`;
       }
@@ -2140,7 +2154,23 @@
       const sortBtn = el.querySelector('[data-dw-sort]');
       if (sortBtn) {
         sortBtn.addEventListener('click', () => {
-          _dayWiseState[id].sort = _dayWiseState[id].sort === 'desc' ? 'asc' : 'desc';
+          const cycle = { desc: 'pnl_desc', pnl_desc: 'pnl_asc', pnl_asc: 'asc', asc: 'desc' };
+          _dayWiseState[id].sort = cycle[_dayWiseState[id].sort] || 'desc';
+          _updateDayWiseView(el, id);
+        });
+      }
+      const headEl = el.querySelector('[data-dw-head]');
+      if (headEl) {
+        headEl.addEventListener('click', (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-dw-col-sort]') : null;
+          if (!btn) return;
+          const col = btn.getAttribute('data-dw-col-sort');
+          if (col === 'pnl') {
+            const cur = _dayWiseState[id].sort;
+            _dayWiseState[id].sort = cur === 'pnl_desc' ? 'pnl_asc' : (cur === 'pnl_asc' ? 'desc' : 'pnl_desc');
+          } else if (col === 'date') {
+            _dayWiseState[id].sort = _dayWiseState[id].sort === 'desc' ? 'asc' : 'desc';
+          }
           _updateDayWiseView(el, id);
         });
       }
@@ -2784,6 +2814,139 @@
     </div>`;
   }
 
+  function renderDailyEodSummaryCard(containerOrId, summary, opts = {}) {
+    const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!el) return;
+    const compact = Boolean(opts.compact);
+    const s = (summary && typeof summary === 'object') ? summary : {};
+    const dt = String(s.date || '--');
+    const wd = String(s.weekday || '');
+    const mode = String(s.mode || 'LIVE');
+    const isLatest = Boolean(s.is_latest_session);
+    const total = Number(s.total_trades || 0);
+    const wins = Number(s.wins || 0);
+    const losses = Number(s.losses || 0);
+    const wr = Number(s.win_rate_pct || 0);
+    const gross = Number(s.gross_pnl || 0);
+    const charges = Number(s.charges_est || 0);
+    const net = Number(s.net_pnl || 0);
+    const avgSlip = Number(s.avg_rt_slippage_pts || 0);
+    const slipRs = Number(s.total_slippage_rs || 0);
+    const verdict = String(s.verdict || 'FLAT_DAY').toUpperCase();
+    const trades = Array.isArray(s.trades) ? s.trades : [];
+    const good = Array.isArray(s.good) ? s.good : [];
+    const bad = Array.isArray(s.bad) ? s.bad : [];
+
+    const badgeMap = {
+      GREEN_DAY: { cls: 'bg-primary-container/15 text-profit border-primary-container/30', label: 'GREEN DAY' },
+      RED_DAY: { cls: 'bg-error-container/25 text-loss border-loss/30', label: 'RED DAY' },
+      FLAT_DAY: { cls: 'bg-surface-container text-on-surface-variant border-outline-variant/40', label: 'NO TRADES' }
+    };
+    const bInfo = badgeMap[verdict] || badgeMap.FLAT_DAY;
+
+    const tradesHtml = trades.length
+      ? `<div class="overflow-x-auto"><table class="w-full text-left font-data-mono-sm tabular-nums text-[11px]">
+          <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps text-[10px]">
+            <th class="py-1.5 pr-2">Symbol</th>
+            <th class="py-1.5 pr-2">Time</th>
+            <th class="py-1.5 pr-2">Entry &rarr; Exit</th>
+            <th class="py-1.5 pr-2">Slip</th>
+            <th class="py-1.5 pr-2">Reason</th>
+            <th class="py-1.5 text-right">Net P&amp;L</th>
+          </tr></thead>
+          <tbody>${trades.map((t) => {
+            const tNet = Number(t.net_pnl || 0);
+            const tSlip = Number(t.total_slippage_pts || 0);
+            return `<tr class="border-b border-outline-variant/20">
+              <td class="py-1.5 pr-2 font-bold truncate max-w-[140px]">${escapeHtml(t.tradingsymbol || t.index_name || '')}</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap text-on-surface-variant">${escapeHtml(String(t.entry_time || '').slice(0, 5))}&rarr;${escapeHtml(String(t.exit_time || '').slice(0, 5))}</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap">₹${Number(t.entry_price || 0).toFixed(1)} &rarr; ₹${Number(t.exit_price || 0).toFixed(1)}</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap ${tSlip > 0 ? 'text-amber-tactical' : 'text-profit'}">${tSlip >= 0 ? '+' : ''}${tSlip.toFixed(2)}pt</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap text-on-surface-variant">${escapeHtml(t.exit_reason || '--')}</td>
+              <td class="py-1.5 text-right whitespace-nowrap font-bold ${tNet >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(tNet, 0)}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>`
+      : `<div class="rounded-lg bg-surface-container-lowest/60 border border-dashed border-outline-variant/40 p-space-sm text-center text-[11.5px] text-on-surface-variant">
+          Auto EOD Review fires automatically at <span class="text-on-surface font-semibold">15:35 IST</span> after market close (or click <b>Send Review</b> anytime).
+        </div>`;
+
+    const goodHtml = (good.length ? good : ['No trades executed yet for this session.'])
+      .map((item) => `<li class="flex items-start gap-1.5"><span class="text-profit font-bold shrink-0">+</span><span>${escapeHtml(item)}</span></li>`)
+      .join('');
+    const badHtml = (bad.length ? bad : ['No risk or slippage issues flagged.'])
+      .map((item) => `<li class="flex items-start gap-1.5"><span class="text-amber-tactical font-bold shrink-0">!</span><span>${escapeHtml(item)}</span></li>`)
+      .join('');
+
+    el.innerHTML = `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/35 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-profit text-[18px]">summarize</span>
+          <div class="min-w-0">
+            <h3 class="font-headline-md text-[14px] font-bold text-on-surface truncate">End-of-Day Trade Summary &amp; Review</h3>
+            <span class="font-label-caps text-[10px] text-on-surface-variant">${escapeHtml(dt)} ${wd ? '(' + escapeHtml(wd) + ')' : ''} &bull; ${escapeHtml(mode)}${isLatest ? ' &bull; LATEST SESSION' : ''}</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded border font-label-caps text-[10px] font-bold ${bInfo.cls}">${escapeHtml(bInfo.label)}</span>
+          <button type="button" data-eod-send-tg class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-high text-on-surface font-label-caps text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[14px]">send</span>TELEGRAM
+          </button>
+        </div>
+      </div>
+
+      <div class="grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2 font-data-mono-sm tabular-nums">
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">TRADES (W / L)</span>
+          <span class="font-bold text-[13px] text-on-surface">${total} (${wins}W / ${losses}L &bull; ${wr.toFixed(0)}%)</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">NET P&amp;L</span>
+          <span class="font-bold text-[13px] ${net >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(net, 2)}</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">GROSS / CHARGES</span>
+          <span class="font-bold text-[12px] text-on-surface">${fmtSignedINR(gross, 0)} / ${fmtINR(charges, 0)}</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-lowest/65 px-2.5 py-1.5">
+          <span class="font-label-caps text-[9.5px] text-on-surface-variant block">AVG SLIP / COST</span>
+          <span class="font-bold text-[12px] ${avgSlip > 0 ? 'text-amber-tactical' : 'text-profit'}">${total ? (avgSlip >= 0 ? '+' : '') + avgSlip.toFixed(2) + 'pt' : '--'} (${fmtINR(slipRs, 0)})</span>
+        </div>
+      </div>
+
+      ${tradesHtml}
+
+      <div class="grid ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'} gap-2.5">
+        <div class="rounded-lg bg-primary-container/10 border border-primary-container/25 p-space-sm space-y-1.5">
+          <div class="flex items-center gap-1.5 font-label-caps text-[10.5px] font-bold text-profit">
+            <span class="material-symbols-outlined text-[15px]">thumb_up</span>
+            <span>GOOD OF THE DAY</span>
+          </div>
+          <ul class="space-y-1 text-[11.5px] text-on-surface">${goodHtml}</ul>
+        </div>
+        <div class="rounded-lg bg-secondary-container/10 border border-loss/25 p-space-sm space-y-1.5">
+          <div class="flex items-center gap-1.5 font-label-caps text-[10.5px] font-bold text-loss">
+            <span class="material-symbols-outlined text-[15px]">warning</span>
+            <span>BAD &amp; WATCH-OUTS</span>
+          </div>
+          <ul class="space-y-1 text-[11.5px] text-on-surface">${badHtml}</ul>
+        </div>
+      </div>
+    </div>`;
+
+    const sendBtn = el.querySelector('[data-eod-send-tg]');
+    if (sendBtn && global.AutoORB && global.AutoORB.api && global.AutoORB.api.sendEodReviewTelegram) {
+      sendBtn.addEventListener('click', async () => {
+        try {
+          const res = await global.AutoORB.api.sendEodReviewTelegram();
+          showToast((res && res.message) || 'EOD review dispatched.', Boolean(res && res.ok));
+        } catch (err) {
+          showToast((err && err.message) || 'Failed to send EOD review.', false);
+        }
+      });
+    }
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -2839,6 +3002,7 @@
     formatMaxDailyLossSummary,
     formatTrailingEngineLabel,
     renderSlippageAuditCard,
+    renderDailyEodSummaryCard,
     showToast,
     normalizeLogEntry,
     classifyLogLine,
@@ -2851,6 +3015,8 @@
       getBacktestTrades: () => request('/api/backtest/trades'),
       runBacktest: (payload = {}) => postJson('/api/backtest/run', payload, { timeoutMs: 60000 }),
       getSlippageSummary: (days = 28, mode = '') => request('/api/slippage/summary?days=' + encodeURIComponent(days) + (mode ? '&mode=' + encodeURIComponent(mode) : ''), { silent: true, timeoutMs: 15000 }),
+      getEodSummary: () => request('/api/eod/summary', { silent: true, timeoutMs: 15000 }),
+      sendEodReviewTelegram: () => postJson('/api/eod/send-telegram', {}),
       getPublicConfig: () => request('/api/config/public'),
       health: () => request('/health'),
       toggleMode: () => postJson('/api/toggle-mode'),

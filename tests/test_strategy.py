@@ -62,6 +62,7 @@ def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
         "supertrend_multiplier": 3.0,
         "tuesday_expiry_boost": True,
         "nifty_target_premium": 200.0,
+        "banknifty_target_premium": 600.0,
         "nifty_use_htf_swing_hybrid": False,
         "dynamic_sl_pct": 0.0,
         "require_vwap_slope": False,
@@ -2671,6 +2672,8 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert prod_settings.supertrend_multiplier == 4.0
     assert prod_settings.tuesday_expiry_boost is False
     assert prod_settings.nifty_target_premium == 0.0
+    assert prod_settings.banknifty_target_premium == 0.0
+    assert prod_settings.sensex_target_premium == 0.0
     assert prod_settings.entry_start_time == time(9, 20, 0)
     assert prod_settings.entry_cutoff_time == time(14, 0, 0)
     assert prod_settings.auto_squareoff_time == time(15, 20, 0)
@@ -3433,12 +3436,15 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert "setWeekdaySchedule:" in js_txt
         assert "buildDayWiseSummary," in js_txt
         assert "renderDayWiseTable," in js_txt
+        assert "renderDailyEodSummaryCard," in js_txt
+        assert 'data-dw-col-sort="pnl"' in js_txt
+        assert "pnl_desc" in js_txt and "pnl_asc" in js_txt
         assert "renderLotCapitalPanel," in js_txt
         assert "sx_trades" in js_txt
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=22" in html
+        assert "api_client.js?v=23" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
@@ -3904,6 +3910,109 @@ def test_live_slippage_audit_tracking_and_api(tmp_path: Path) -> None:
             "TRD-SLIP0002",
         ):
             assert col in csv_r.text
+
+
+def test_daily_eod_summary_good_bad_and_api(tmp_path: Path, monkeypatch) -> None:
+    """Verify post-close EOD trade summary + Good/Bad review builder, Telegram formatter, and REST API."""
+    from fastapi.testclient import TestClient
+    from engine.risk_manager import TradeRecord
+    from main import TradingSystemOrchestrator
+    from ui.dashboard import create_app
+
+    settings = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok.json"),
+        data_dir=str(tmp_path / "data"),
+        log_dir=str(tmp_path / "logs"),
+        telegram_bot_token="123:ABC",
+        telegram_chat_id="999",
+    )
+    orch = TradingSystemOrchestrator(settings=settings)
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    orch.risk_manager.completed_trades.extend(
+        [
+            TradeRecord(
+                trade_id="T-EOD-WIN",
+                date=today_str,
+                index_name="NIFTY",
+                tradingsymbol="NIFTY08DEC26C25700",
+                signal_type="CE",
+                quantity=65,
+                entry_time="09:40:00",
+                entry_price=121.0,
+                exit_time="13:15:00",
+                exit_price=195.0,
+                gross_pnl=4810.0,
+                charges_est=95.0,
+                net_pnl=4715.0,
+                exit_reason="SUPERTREND_TRAIL",
+                mode="PAPER",
+                signal_entry_ltp=120.0,
+                signal_exit_ltp=195.5,
+                entry_slippage_pts=1.0,
+                exit_slippage_pts=0.5,
+                total_slippage_pts=1.5,
+                total_slippage_rs=97.5,
+            ),
+            TradeRecord(
+                trade_id="T-EOD-LOSS",
+                date=today_str,
+                index_name="SENSEX",
+                tradingsymbol="SENSEX10DEC26P83800",
+                signal_type="PE",
+                quantity=20,
+                entry_time="10:15:00",
+                entry_price=255.0,
+                exit_time="11:05:00",
+                exit_price=190.0,
+                gross_pnl=-1300.0,
+                charges_est=55.0,
+                net_pnl=-1355.0,
+                exit_reason="INITIAL_SL",
+                mode="PAPER",
+                signal_entry_ltp=250.0,
+                signal_exit_ltp=192.5,
+                entry_slippage_pts=5.0,
+                exit_slippage_pts=2.5,
+                total_slippage_pts=7.5,
+                total_slippage_rs=150.0,
+            ),
+        ]
+    )
+
+    summary = orch.build_daily_eod_summary()
+    assert summary["verdict"] == "GREEN_DAY"
+    assert summary["total_trades"] == 2
+    assert summary["wins"] == 1
+    assert summary["losses"] == 1
+    assert summary["net_pnl"] == 3360.0
+    assert any("NIFTY08DEC26C25700" in g for g in summary["good"])
+    assert any("SENSEX10DEC26P83800" in b for b in summary["bad"])
+    assert any("High slippage" in b for b in summary["bad"])
+
+    tg_text = orch.format_eod_review_telegram(summary)
+    assert "Good of the Day" in tg_text and "Bad / Watch-outs" in tg_text
+    assert "NIFTY08DEC26C25700" in tg_text and "SENSEX10DEC26P83800" in tg_text
+
+    sent_msgs = []
+    monkeypatch.setattr(orch.notifier, "send_sync", lambda msg: sent_msgs.append(msg) or True)
+
+    app = create_app(orch)
+    with TestClient(app) as client:
+        st_r = client.get("/api/status")
+        assert st_r.status_code == 200
+        assert st_r.json()["eod_summary"]["verdict"] == "GREEN_DAY"
+
+        eod_r = client.get("/api/eod/summary")
+        assert eod_r.status_code == 200
+        assert eod_r.json()["ok"] is True
+        assert len(eod_r.json()["good"]) >= 1 and len(eod_r.json()["bad"]) >= 1
+
+        send_r = client.post("/api/eod/send-telegram")
+        assert send_r.status_code == 200
+        assert send_r.json()["ok"] is True
+        assert len(sent_msgs) == 1
+
 
 
 

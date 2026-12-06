@@ -299,7 +299,7 @@ class AppSettings(BaseModel):
     banknifty_be_pyramiding: bool = Field(default=False)
     allow_concurrent_indices: bool = Field(default=True)
     nifty_target_premium: float = Field(default=0.0)
-    banknifty_target_premium: float = Field(default=600.0)
+    banknifty_target_premium: float = Field(default=0.0)
     sensex_target_premium: float = Field(default=0.0)
     tuesday_expiry_boost: bool = Field(default=False)
     max_weekly_losses: int = Field(default=0)
@@ -467,7 +467,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         banknifty_be_pyramiding=_parse_bool(os.getenv("BANKNIFTY_BE_PYRAMIDING"), default=False),
         allow_concurrent_indices=_parse_bool(os.getenv("ALLOW_CONCURRENT_INDICES"), default=True),
         nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "0.0") or 0.0),
-        banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "600.0") or 600.0),
+        banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         sensex_target_premium=float(os.getenv("SENSEX_TARGET_PREMIUM", "0.0") or 0.0),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
