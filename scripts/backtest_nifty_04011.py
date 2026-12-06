@@ -55,7 +55,7 @@ from scripts.update_backtest_data import (
 PCT_MULT = 0.004011  # 0.4011%
 DEFAULT_LOTS = 2
 ENTRY_START = time(9, 20, 0)
-SQUAREOFF_TIME = time(15, 15, 0)
+SQUAREOFF_TIME = time(15, 20, 0)
 ENTRY_SLIPPAGE_PTS = 1.0
 EXIT_SLIPPAGE_PTS = 1.0
 
@@ -557,6 +557,7 @@ def run_portfolio_daily_cap_backtest(
     be_trigger_mtm: float = 5000.0,
     be_lock_mtm: float = 300.0,
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
+    squareoff_time: time = SQUAREOFF_TIME,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""
     holidays = set(NSE_HOLIDAYS_2026)
@@ -699,7 +700,7 @@ def run_portfolio_daily_cap_backtest(
                         if st_crossed:
                             exit_px = max(0.5, o_close - EXIT_SLIPPAGE_PTS)
                             exit_reason = "SUPERTREND_TRAIL" if exit_px > pos["p0"] else "SUPERTREND_SL"
-                    if exit_reason is None and ts.time() >= SQUAREOFF_TIME:
+                    if exit_reason is None and ts.time() >= squareoff_time:
                         exit_px = o_close
                         exit_reason = "EOD_SQUAREOFF"
 

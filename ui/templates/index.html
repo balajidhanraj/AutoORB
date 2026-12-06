@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=19"></script>
+  <script src="/static/api_client.js?v=20"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -409,7 +409,7 @@
             <div class="p-2 rounded-lg bg-surface-container-low/80 border border-outline-variant/25">
               <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
               <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight">ST (10, 4) TRAIL</b>
-              <span id="tt-sum-trail-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:15 EOD</span>
+              <span id="tt-sum-trail-sub" class="text-[9px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:20 EOD</span>
             </div>
           </div>
         </div>
@@ -1007,7 +1007,7 @@
               <tr><td class="py-2 font-bold">BANKNIFTY</td><td>5-Gate 30m ORB</td><td>30 (2 / 3 lots)</td><td>45 pts fixed</td><td>+45 pts / +80 pts (50%)</td><td>ST(10,3) 5m Close</td></tr>
             </tbody>
           </table>
-          <p class="text-on-surface-variant font-data-mono-sm mt-2">Portfolio Limits: Capital &#8377;1,00,000 &bull; Global 1-Order Lock &bull; Max Daily Loss -&#8377;10,000 &bull; Auto EOD Square-Off 15:15 IST.</p>
+          <p class="text-on-surface-variant font-data-mono-sm mt-2">Portfolio Limits: Capital &#8377;1,00,000 &bull; Global 1-Order Lock &bull; Max Daily Loss -&#8377;10,000 &bull; Auto EOD Square-Off 15:20 IST.</p>
         </div>
         <div>
           <h3 class="font-headline-md text-primary mb-2">3. Unattended Daily IST Schedule (Mon–Fri)</h3>
@@ -1017,7 +1017,7 @@
             <div class="p-2 rounded bg-surface-container"><b class="text-primary block">09:14 IST</b><span>WS &amp; 7D Backfill</span></div>
             <div class="p-2 rounded bg-surface-container"><b class="text-primary block">09:45 IST</b><span>30m ORB Lock (BNF)</span></div>
             <div class="p-2 rounded bg-surface-container"><b class="text-profit block">10:00–13:15</b><span>Dual-Engine Scan</span></div>
-            <div class="p-2 rounded bg-surface-container"><b class="text-loss block">15:15 IST</b><span>Auto EOD Exit &amp; CSV</span></div>
+            <div class="p-2 rounded bg-surface-container"><b class="text-loss block">15:20 IST</b><span>Auto EOD Exit &amp; CSV</span></div>
           </div>
         </div>
         <div>
@@ -1139,7 +1139,7 @@
             <div><label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">ORB Entry Start</label><input id="cfg-entry-start" type="text" value="10:00" placeholder="10:00" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">Entry Cutoff</label><input id="cfg-cutoff-time" type="text" value="13:15" placeholder="13:15" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">NIFTY Hybrid Start</label><input id="cfg-nf-start" type="text" value="09:30" placeholder="09:30" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">Auto Square-Off</label><input id="cfg-squareoff" type="text" value="15:15" placeholder="15:15" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-label-caps text-on-surface-variant block mb-1">Auto Square-Off</label><input id="cfg-squareoff" type="text" value="15:20" placeholder="15:20" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
         </div>
 
@@ -1709,7 +1709,7 @@
         if (maxLossSum) maxLossSum.textContent = maxLossInfo.headline;
         const maxLossSub = document.getElementById('tt-sum-maxloss-sub');
         if (maxLossSub) maxLossSub.textContent = maxLossInfo.subline;
-        const trailInfo = A.formatTrailingEngineLabel ? A.formatTrailingEngineLabel(snap) : { headline: 'ST (10, 4) TRAIL', subline: '12:00 BE • 15:15 EOD' };
+        const trailInfo = A.formatTrailingEngineLabel ? A.formatTrailingEngineLabel(snap) : { headline: 'ST (10, 4) TRAIL', subline: '12:00 BE • 15:20 EOD' };
         const trailEl = document.getElementById('tt-sum-trail-eng');
         if (trailEl) trailEl.textContent = trailInfo.headline;
         const trailSub = document.getElementById('tt-sum-trail-sub');
@@ -2875,7 +2875,7 @@
         setV('cfg-entry-start', cfg.entry_start_time || '09:20');
         setV('cfg-cutoff-time', cfg.entry_cutoff_time || '14:00');
         setV('cfg-nf-start', cfg.nifty_htf_entry_start_time || '09:30');
-        setV('cfg-squareoff', cfg.auto_squareoff_time || '15:15');
+        setV('cfg-squareoff', cfg.auto_squareoff_time || '15:20');
         setV('cfg-vix', cfg.min_india_vix ?? 12.0);
         setV('cfg-orb-min', cfg.min_orb_range_pct ?? 0.20);
         setV('cfg-orb-max', cfg.max_orb_range_pct ?? 0.85);
@@ -2918,7 +2918,7 @@
             orb_window_minutes: 5,
             entry_start_time: '09:20',
             entry_cutoff_time: '14:00',
-            auto_squareoff_time: '15:15',
+            auto_squareoff_time: '15:20',
             min_india_vix: 12.0,
             supertrend_period: 10,
             supertrend_multiplier: 4.0,

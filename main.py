@@ -2111,7 +2111,7 @@ class TradingSystemOrchestrator:
                 )
 
             if current_t >= self.settings.auto_squareoff_time and self._milestone_ready("squareoff", today, current_t):
-                logger.info("Scheduled 15:15 IST Auto EOD Square-Off triggered")
+                logger.info("Scheduled %s IST Auto EOD Square-Off triggered", self.settings.auto_squareoff_time.strftime("%H:%M"))
                 self.run_eod_squareoff()
                 self._mark_milestone("squareoff", today)
 
@@ -2654,7 +2654,7 @@ class TradingSystemOrchestrator:
         elif t < self.settings.auto_squareoff_time:
             phase = f"POSITION_MANAGEMENT ({entry_cutoff.strftime('%H:%M')}-{self.settings.auto_squareoff_time.strftime('%H:%M')})"
         elif t <= self.settings.market_close_time:
-            phase = "POST_SQUARE_OFF (15:15-15:30)"
+            phase = f"POST_SQUARE_OFF ({self.settings.auto_squareoff_time.strftime('%H:%M')}-15:30)"
         else:
             phase = "MARKET_CLOSED"
 
@@ -2739,7 +2739,7 @@ class TradingSystemOrchestrator:
             },
             {
                 "key": "squareoff",
-                "time": "15:15 IST",
+                "time": f"{self.settings.auto_squareoff_time.strftime('%H:%M')} IST",
                 "label": "Auto EOD Square-Off",
                 "status": _ms_status(
                     "squareoff",

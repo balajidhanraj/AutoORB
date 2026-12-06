@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=13"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=19"></script>
+  <script src="./static/api_client.js?v=20"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -734,7 +734,7 @@
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Entry Start</label><input id="ms-entry-start" type="text" value="10:00" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Entry Cutoff</label><input id="ms-cut" type="text" value="13:15" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">NIFTY Hybrid Start</label><input id="ms-nf-start" type="text" value="09:30" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Auto Square-Off</label><input id="ms-sqoff" type="text" value="15:15" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Auto Square-Off</label><input id="ms-sqoff" type="text" value="15:20" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
           </div>
         </div>
 
@@ -879,7 +879,7 @@
         <h3 class="font-headline-md text-on-surface">Option 2 Dual-Engine Rules</h3>
         <button onclick="closeSheet('sheet-guide')" type="button" class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <p class="text-on-surface-variant">Entries scan <b>10:00–13:15 IST</b> when <b>India VIX &ge; 12</b> under a strict Global 1-Order Lock (&#8377;1L capital, Max 4 trades/day, -&#8377;10,000 daily loss cap, 15:15 EOD exit).</p>
+      <p class="text-on-surface-variant">Entries scan <b>10:00–13:15 IST</b> when <b>India VIX &ge; 12</b> under a strict Global 1-Order Lock (&#8377;1L capital, Max 4 trades/day, -&#8377;10,000 daily loss cap, 15:20 EOD exit).</p>
       <p class="text-on-surface-variant"><b>NIFTY (Hybrid H1):</b> 65 qty/lot, 15m HTF Swing Break + 0.1&times;ATR buffer, Spot 0.5&times;ATR SL (35pt option cap), Pure ST(10,3) Close Trail (no early BE/T1 cut), max 2/day.<br/><b>BANKNIFTY (5-Gate 30m ORB):</b> 30 qty/lot, 09:15–09:45 ORB (0.20%–0.85%) + VWAP/Bias/EMA/Body/RSI/ST(10,3), 45pt SL, +45 BE, +80 T1 (50% exit), ST(10,3) Close Trail.</p>
     </div>
   </div>
@@ -1797,7 +1797,7 @@
         setV('ms-entry-start', cfg.entry_start_time || '09:20');
         setV('ms-cut', cfg.entry_cutoff_time || '14:00');
         setV('ms-nf-start', cfg.nifty_htf_entry_start_time || '09:30');
-        setV('ms-sqoff', cfg.auto_squareoff_time || '15:15');
+        setV('ms-sqoff', cfg.auto_squareoff_time || '15:20');
         setV('ms-vix', cfg.min_india_vix ?? 12.0);
         setV('ms-orb-min', cfg.min_orb_range_pct ?? 0.20);
         setV('ms-orb-max', cfg.max_orb_range_pct ?? 0.85);
@@ -1840,7 +1840,7 @@
             orb_window_minutes: 5,
             entry_start_time: '09:20',
             entry_cutoff_time: '14:00',
-            auto_squareoff_time: '15:15',
+            auto_squareoff_time: '15:20',
             min_india_vix: 12.0,
             supertrend_period: 10,
             supertrend_multiplier: 4.0,

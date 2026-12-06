@@ -416,6 +416,7 @@ def run_strategy_backtest(
             for idx in valid_indices
         }
         cutoff_t = _parse_hhmm(entry_cutoff_time, time(14, 0, 0))
+        sqoff_t = _parse_hhmm(dual_kwargs.get("auto_squareoff_time"), time(15, 20, 0))
         be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
         eff_band_overrides = (
@@ -449,6 +450,7 @@ def run_strategy_backtest(
                     be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
                     be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
                     index_weekday_band_pct=eff_band_overrides,
+                    squareoff_time=sqoff_t,
                 )
                 merged_raw.extend(idx_trades)
             raw_trades = sorted(merged_raw, key=lambda r: (r["sort_ts"], r["index_name"]))
@@ -472,6 +474,7 @@ def run_strategy_backtest(
                 be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
                 be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
                 index_weekday_band_pct=eff_band_overrides,
+                squareoff_time=sqoff_t,
             )
         allowed_wd_map: Optional[Dict[str, set[str]]] = None
         if use_weekday_schedule:

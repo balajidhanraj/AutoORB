@@ -2362,7 +2362,7 @@
     const period = Number(cfg.supertrend_period || 10);
     const mult = Number(cfg.supertrend_multiplier || (prof === 'NIFTY_04011_ST' ? 4 : 3));
     const beTime = String(cfg.nifty_04011_be_after_time || '12:00');
-    const sqTime = String(cfg.auto_squareoff_time || '15:15');
+    const sqTime = String(cfg.auto_squareoff_time || '15:20');
     if (prof === 'NIFTY_04011_ST') {
       return {
         headline: `ST (${period}, ${mult}) TRAIL`,

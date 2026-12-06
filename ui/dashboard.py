@@ -505,7 +505,7 @@ def create_app(orchestrator: Any) -> FastAPI:
             )
             orb_start_val = pick("orb_start_time", "09:15")
             orb_min_val = int(pick("orb_window_minutes", 5 if strat_prof_val == "NIFTY_04011_ST" else 15))
-            squareoff_val = pick("auto_squareoff_time", "15:15")
+            squareoff_val = pick("auto_squareoff_time", "15:20")
             max_tr_val = int(pick("max_trades_per_day", 4))
             eff_lots = req.lots
             if eff_lots is None and hasattr(orchestrator, "risk_manager"):

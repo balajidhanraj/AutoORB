@@ -332,7 +332,7 @@ class AppSettings(BaseModel):
     orb_end_time: time = Field(default=time(9, 45, 0))
     entry_start_time: time = Field(default=time(9, 20, 0))
     entry_cutoff_time: time = Field(default=time(14, 0, 0))
-    auto_squareoff_time: time = Field(default=time(15, 15, 0))
+    auto_squareoff_time: time = Field(default=time(15, 20, 0))
     market_close_time: time = Field(default=time(15, 30, 0))
     eod_report_time: time = Field(default=time(15, 35, 0))
 
@@ -457,6 +457,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_04011_be_lock_mtm=float(os.getenv("NIFTY_04011_BE_LOCK_MTM", "300") or 300.0),
         entry_start_time=_parse_hhmm(os.getenv("ENTRY_START_TIME"), time(9, 20, 0)),
         entry_cutoff_time=_parse_hhmm(os.getenv("ENTRY_CUTOFF_TIME"), time(14, 0, 0)),
+        auto_squareoff_time=_parse_hhmm(os.getenv("AUTO_SQUAREOFF_TIME"), time(15, 20, 0)),
         gann_box_mode=(os.getenv("GANN_BOX_MODE", "BREAKOUT") or "BREAKOUT").strip().upper(),
         gann_confirm_candles=int(os.getenv("GANN_CONFIRM_CANDLES", "1") or 1),
         gann_hold_candles=int(os.getenv("GANN_HOLD_CANDLES", "2") or 2),

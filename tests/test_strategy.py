@@ -2673,7 +2673,7 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert prod_settings.nifty_target_premium == 0.0
     assert prod_settings.entry_start_time == time(9, 20, 0)
     assert prod_settings.entry_cutoff_time == time(14, 0, 0)
-    assert prod_settings.auto_squareoff_time == time(15, 15, 0)
+    assert prod_settings.auto_squareoff_time == time(15, 20, 0)
     assert prod_settings.nifty_04011_pct == 0.4011
     assert prod_settings.nifty_04011_max_trades_per_day == 1
 
@@ -3384,8 +3384,8 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
     bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
     sx_tr = [t for t in trades if t.get("idx") == "SENSEX"]
-    assert len(nf_tr) == 90 and round(sum(float(t["net"]) for t in nf_tr), 2) == 164274.85
-    assert len(bnf_tr) == 78 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 133045.14
+    assert len(nf_tr) == 90 and round(sum(float(t["net"]) for t in nf_tr), 2) == 171985.02
+    assert len(bnf_tr) == 78 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 145546.25
     assert len(sx_tr) == 65 and round(sum(float(t["net"]) for t in sx_tr), 2) == 96836.07
     assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
@@ -3410,8 +3410,8 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert body["count"] == 233
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 394156.06
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.66
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 414367.34
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.75
         by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
         assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 90
         assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 78
@@ -3438,7 +3438,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=19" in html
+        assert "api_client.js?v=20" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html
