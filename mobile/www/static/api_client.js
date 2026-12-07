@@ -266,6 +266,31 @@
     { id: 'amber', label: 'Amber Gold', swatch: '#F59E0B' }
   ];
 
+  const FONT_THEMES = [
+    { id: 'inter', label: 'Inter (Default)', group: 'Sans-Serif', family: "'Inter', sans-serif" },
+    { id: 'josefin', label: 'Josefin Sans', group: 'Sans-Serif', family: "'Josefin Sans', sans-serif" },
+    { id: 'poppins', label: 'Poppins', group: 'Sans-Serif', family: "'Poppins', sans-serif" },
+    { id: 'jakarta', label: 'Plus Jakarta Sans', group: 'Sans-Serif', family: "'Plus Jakarta Sans', sans-serif" },
+    { id: 'outfit', label: 'Outfit', group: 'Sans-Serif', family: "'Outfit', sans-serif" },
+    { id: 'caveat', label: 'Caveat (Script)', group: 'Scripting', family: "'Caveat', cursive" },
+    { id: 'dancing', label: 'Dancing Script', group: 'Scripting', family: "'Dancing Script', cursive" },
+    { id: 'pacifico', label: 'Pacifico (Brush)', group: 'Scripting', family: "'Pacifico', cursive" }
+  ];
+
+  function getFont() {
+    const saved = localStorage.getItem('autoorb_font') || 'inter';
+    return FONT_THEMES.some(f => f.id === saved) ? saved : 'inter';
+  }
+
+  function setFont(fontId) {
+    const picked = FONT_THEMES.find(f => f.id === fontId) || FONT_THEMES[0];
+    localStorage.setItem('autoorb_font', picked.id);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-font', picked.id);
+    }
+    return picked.id;
+  }
+
   function getAccent() {
     const saved = localStorage.getItem('autoorb_accent') || 'emerald';
     return ACCENT_THEMES.some(a => a.id === saved) ? saved : 'emerald';
@@ -330,40 +355,66 @@
     return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.activity}</svg>`;
   }
 
-  function renderThemePalettePicker(containerOrId, onChange) {
+  function renderThemePalettePicker(containerOrId, onChange, opts = {}) {
     const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
     if (!el) return;
     const mode = getTheme();
     const curAccent = getAccent();
-    el.innerHTML = `<div class="flex items-center justify-between gap-2">
-      <button type="button" data-v2-mode-btn class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/40 text-on-surface text-[11px] font-semibold cursor-pointer hover:border-primary-container transition-colors" title="Switch Dark / Light mode">
-        ${icon(mode === 'dark' ? 'sun' : 'moon', 'w-3.5 h-3.5 text-amber-tactical')}
-        <span>${mode === 'dark' ? 'Light' : 'Dark'}</span>
-      </button>
-      <div class="inline-flex items-center gap-1.5">
-        ${ACCENT_THEMES.map(a => `<button type="button" data-v2-accent="${a.id}" class="v2-swatch ${a.id === curAccent ? 'is-active' : ''}" style="background:${a.swatch}" title="${a.label} Theme"></button>`).join('')}
+    const curFont = getFont();
+    const inline = Boolean(opts && opts.inline);
+    const activeFontObj = FONT_THEMES.find(f => f.id === curFont) || FONT_THEMES[0];
+    const sansOpts = FONT_THEMES.filter(f => f.group === 'Sans-Serif').map(f => `<option value="${f.id}" ${f.id === curFont ? 'selected' : ''}>${f.label}</option>`).join('');
+    const scriptOpts = FONT_THEMES.filter(f => f.group === 'Scripting').map(f => `<option value="${f.id}" ${f.id === curFont ? 'selected' : ''}>${f.label}</option>`).join('');
+
+    const fontSelectHtml = `<div class="${inline ? 'flex items-center gap-1' : 'flex items-center gap-1.5 pt-1'}">
+      <span class="font-label-caps text-[9.5px] text-on-surface-variant shrink-0" title="UI Typography &amp; Scripting Font">Aa</span>
+      <select data-v2-font-select class="v2-font-select ${inline ? 'max-w-[132px]' : 'w-full min-w-0 flex-1'}" style="font-family:${activeFontObj.family}" title="Select UI / Scripting Font">
+        <optgroup label="Sans-Serif">${sansOpts}</optgroup>
+        <optgroup label="Scripting &amp; Cursive">${scriptOpts}</optgroup>
+      </select>
+    </div>`;
+
+    el.innerHTML = `<div class="${inline ? 'flex items-center gap-2' : 'space-y-1.5'}">
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" data-v2-mode-btn class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/40 text-on-surface text-[11px] font-semibold cursor-pointer hover:border-primary-container transition-colors" title="Switch Dark / Light mode">
+          ${icon(mode === 'dark' ? 'sun' : 'moon', 'w-3.5 h-3.5 text-amber-tactical')}
+          <span>${mode === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
+        <div class="inline-flex items-center gap-1.5">
+          ${ACCENT_THEMES.map(a => `<button type="button" data-v2-accent="${a.id}" class="v2-swatch ${a.id === curAccent ? 'is-active' : ''}" style="background:${a.swatch}" title="${a.label} Theme"></button>`).join('')}
+        </div>
       </div>
+      ${fontSelectHtml}
     </div>`;
     const mBtn = el.querySelector('[data-v2-mode-btn]');
     if (mBtn) {
       mBtn.onclick = () => {
         const next = toggleTheme();
-        renderThemePalettePicker(el, onChange);
-        if (typeof onChange === 'function') onChange({ theme: next, accent: getAccent() });
+        renderThemePalettePicker(el, onChange, opts);
+        if (typeof onChange === 'function') onChange({ theme: next, accent: getAccent(), font: getFont() });
       };
     }
     el.querySelectorAll('[data-v2-accent]').forEach(btn => {
       btn.onclick = () => {
         const next = setAccent(btn.getAttribute('data-v2-accent'));
-        renderThemePalettePicker(el, onChange);
-        if (typeof onChange === 'function') onChange({ theme: getTheme(), accent: next });
+        renderThemePalettePicker(el, onChange, opts);
+        if (typeof onChange === 'function') onChange({ theme: getTheme(), accent: next, font: getFont() });
       };
     });
+    const fSel = el.querySelector('[data-v2-font-select]');
+    if (fSel) {
+      fSel.onchange = () => {
+        const next = setFont(fSel.value);
+        renderThemePalettePicker(el, onChange, opts);
+        if (typeof onChange === 'function') onChange({ theme: getTheme(), accent: getAccent(), font: next });
+      };
+    }
   }
 
   if (typeof document !== 'undefined') {
     setTheme(getTheme());
     setAccent(getAccent());
+    setFont(getFont());
   }
 
   const state = {
@@ -2972,6 +3023,9 @@
     ACCENT_THEMES,
     getAccent,
     setAccent,
+    FONT_THEMES,
+    getFont,
+    setFont,
     icon,
     renderThemePalettePicker,
     bg,

@@ -66,8 +66,9 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert home.status_code == 200
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
-            assert "/static/theme.css?v=15" in html
-            assert "/static/api_client.js?v=24" in html
+            assert "/static/theme.css?v=16" in html
+            assert "/static/api_client.js?v=25" in html
+            assert "Josefin+Sans" in html and "Dancing+Script" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
             assert "handleSyncBackupIp" in html
@@ -93,8 +94,9 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 mres = client.get(mobile_path)
                 assert mres.status_code == 200
                 mhtml = mres.text
-                assert "/static/theme.css?v=15" in mhtml
-                assert "/static/api_client.js?v=24" in mhtml
+                assert "/static/theme.css?v=16" in mhtml
+                assert "/static/api_client.js?v=25" in mhtml
+                assert "Josefin+Sans" in mhtml and "Dancing+Script" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml
                 assert "mSyncBackupIp" in mhtml
@@ -350,8 +352,8 @@ def test_mobile_sync_output() -> None:
     content = out_html.read_text(encoding="utf-8")
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
-    assert "./static/theme.css?v=15" in content
-    assert "./static/api_client.js?v=24" in content
+    assert "./static/theme.css?v=16" in content
+    assert "./static/api_client.js?v=25" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
