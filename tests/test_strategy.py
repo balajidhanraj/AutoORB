@@ -3437,7 +3437,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert "buildDayWiseSummary," in js_txt
         assert "renderDayWiseTable," in js_txt
         assert "renderDailyEodSummaryCard," in js_txt
-        assert "FONT_THEMES" in js_txt and "data-v2-font-select" in js_txt
+        assert "FONT_THEMES" in js_txt and "data-v2-font-select" in js_txt and "var(--font-ui)" in js_txt
         assert 'data-dw-col-sort="pnl"' in js_txt
         assert "pnl_desc" in js_txt and "pnl_asc" in js_txt
         assert 'preserveAspectRatio="xMidYMid meet"' in js_txt
@@ -3446,8 +3446,8 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=25" in html
-        assert "theme.css?v=16" in html
+        assert "api_client.js?v=26" in html
+        assert "theme.css?v=17" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html

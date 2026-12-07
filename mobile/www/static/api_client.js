@@ -99,20 +99,21 @@
           'space-xl': '1.5rem'
         },
         fontFamily: {
-          headline: ['Space Grotesk', 'sans-serif'],
-          display: ['Space Grotesk', 'sans-serif'],
-          'display-lg': ['Space Grotesk', 'sans-serif'],
-          'display-lg-mobile': ['Space Grotesk', 'sans-serif'],
-          'headline-md': ['Space Grotesk', 'sans-serif'],
-          body: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          'body-md': ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          'body-sm': ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          'title-sm': ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          label: ['JetBrains Mono', 'monospace'],
-          'label-caps': ['JetBrains Mono', 'monospace'],
-          'data-mono-lg': ['JetBrains Mono', 'monospace'],
-          'data-mono-md': ['JetBrains Mono', 'monospace'],
-          'data-mono-sm': ['JetBrains Mono', 'monospace']
+          sans: ['var(--font-ui)', 'sans-serif'],
+          headline: ['var(--font-display)', 'sans-serif'],
+          display: ['var(--font-display)', 'sans-serif'],
+          'display-lg': ['var(--font-display)', 'sans-serif'],
+          'display-lg-mobile': ['var(--font-display)', 'sans-serif'],
+          'headline-md': ['var(--font-display)', 'sans-serif'],
+          body: ['var(--font-ui)', 'sans-serif'],
+          'body-md': ['var(--font-ui)', 'sans-serif'],
+          'body-sm': ['var(--font-ui)', 'sans-serif'],
+          'title-sm': ['var(--font-ui)', 'sans-serif'],
+          label: ['var(--font-mono)', 'monospace'],
+          'label-caps': ['var(--font-mono)', 'monospace'],
+          'data-mono-lg': ['var(--font-mono)', 'monospace'],
+          'data-mono-md': ['var(--font-mono)', 'monospace'],
+          'data-mono-sm': ['var(--font-mono)', 'monospace']
         },
         fontSize: {
           'display-lg': ['var(--fs-display-lg)', { lineHeight: '1.15', letterSpacing: '-0.025em', fontWeight: '700' }],
@@ -267,14 +268,14 @@
   ];
 
   const FONT_THEMES = [
-    { id: 'inter', label: 'Inter (Default)', group: 'Sans-Serif', family: "'Inter', sans-serif" },
-    { id: 'josefin', label: 'Josefin Sans', group: 'Sans-Serif', family: "'Josefin Sans', sans-serif" },
-    { id: 'poppins', label: 'Poppins', group: 'Sans-Serif', family: "'Poppins', sans-serif" },
-    { id: 'jakarta', label: 'Plus Jakarta Sans', group: 'Sans-Serif', family: "'Plus Jakarta Sans', sans-serif" },
-    { id: 'outfit', label: 'Outfit', group: 'Sans-Serif', family: "'Outfit', sans-serif" },
-    { id: 'caveat', label: 'Caveat (Script)', group: 'Scripting', family: "'Caveat', cursive" },
-    { id: 'dancing', label: 'Dancing Script', group: 'Scripting', family: "'Dancing Script', cursive" },
-    { id: 'pacifico', label: 'Pacifico (Brush)', group: 'Scripting', family: "'Pacifico', cursive" }
+    { id: 'inter', label: 'Inter (Default)', group: 'Sans-Serif', family: "'Inter', sans-serif", ui: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", display: "'Space Grotesk', 'Inter', sans-serif", mono: "'JetBrains Mono', monospace" },
+    { id: 'josefin', label: 'Josefin Sans', group: 'Sans-Serif', family: "'Josefin Sans', sans-serif", ui: "'Josefin Sans', sans-serif", display: "'Josefin Sans', sans-serif", mono: "'Josefin Sans', sans-serif" },
+    { id: 'poppins', label: 'Poppins', group: 'Sans-Serif', family: "'Poppins', sans-serif", ui: "'Poppins', sans-serif", display: "'Poppins', sans-serif", mono: "'Poppins', sans-serif" },
+    { id: 'jakarta', label: 'Plus Jakarta Sans', group: 'Sans-Serif', family: "'Plus Jakarta Sans', sans-serif", ui: "'Plus Jakarta Sans', sans-serif", display: "'Plus Jakarta Sans', sans-serif", mono: "'Plus Jakarta Sans', sans-serif" },
+    { id: 'outfit', label: 'Outfit', group: 'Sans-Serif', family: "'Outfit', sans-serif", ui: "'Outfit', sans-serif", display: "'Outfit', sans-serif", mono: "'Outfit', sans-serif" },
+    { id: 'caveat', label: 'Caveat (Script)', group: 'Scripting', family: "'Caveat', cursive", ui: "'Caveat', cursive", display: "'Caveat', cursive", mono: "'Caveat', cursive" },
+    { id: 'dancing', label: 'Dancing Script', group: 'Scripting', family: "'Dancing Script', cursive", ui: "'Dancing Script', cursive", display: "'Dancing Script', cursive", mono: "'Dancing Script', cursive" },
+    { id: 'pacifico', label: 'Pacifico (Brush)', group: 'Scripting', family: "'Pacifico', cursive", ui: "'Pacifico', cursive", display: "'Pacifico', cursive", mono: "'Pacifico', cursive" }
   ];
 
   function getFont() {
@@ -286,7 +287,11 @@
     const picked = FONT_THEMES.find(f => f.id === fontId) || FONT_THEMES[0];
     localStorage.setItem('autoorb_font', picked.id);
     if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-font', picked.id);
+      const root = document.documentElement;
+      root.setAttribute('data-font', picked.id);
+      root.style.setProperty('--font-ui', picked.ui);
+      root.style.setProperty('--font-display', picked.display);
+      root.style.setProperty('--font-mono', picked.mono);
     }
     return picked.id;
   }

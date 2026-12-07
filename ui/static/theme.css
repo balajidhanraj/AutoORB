@@ -104,6 +104,7 @@
   --ls-label-caps: 0.06em;
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 
 @media (min-width: 1600px) {
@@ -268,10 +269,10 @@
 .font-title-sm { font-family: var(--font-ui); font-size: var(--fs-title-sm); line-height: 1.32; font-optical-sizing: auto; }
 .font-body-md { font-family: var(--font-ui); font-size: var(--fs-body-md); line-height: 1.45; font-optical-sizing: auto; }
 .font-body-sm { font-family: var(--font-ui); font-size: var(--fs-body-sm); line-height: 1.4; font-optical-sizing: auto; }
-.font-data-mono-lg { font-size: var(--fs-mono-lg); line-height: 1.25; letter-spacing: -0.02em; font-family: 'JetBrains Mono', monospace; }
-.font-data-mono-md { font-size: var(--fs-mono-md); line-height: 1.3; letter-spacing: -0.01em; font-family: 'JetBrains Mono', monospace; }
-.font-data-mono-sm { font-size: var(--fs-mono-sm); line-height: 1.35; font-family: 'JetBrains Mono', monospace; }
-.font-label-caps { font-size: var(--fs-label-caps); line-height: 1.2; letter-spacing: var(--ls-label-caps); }
+.font-data-mono-lg { font-size: var(--fs-mono-lg); line-height: 1.25; letter-spacing: -0.02em; font-family: var(--font-mono); }
+.font-data-mono-md { font-size: var(--fs-mono-md); line-height: 1.3; letter-spacing: -0.01em; font-family: var(--font-mono); }
+.font-data-mono-sm { font-size: var(--fs-mono-sm); line-height: 1.35; font-family: var(--font-mono); }
+.font-label-caps { font-size: var(--fs-label-caps); line-height: 1.2; letter-spacing: var(--ls-label-caps); font-family: var(--font-mono); }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
@@ -420,7 +421,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   gap: 10px;
   height: 32px;
   padding: 0 4px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-soft);
   overflow-x: auto;
@@ -459,7 +460,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   flex-shrink: 0;
 }
 .h-ticker__sym {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-ui);
   font-weight: 600;
   color: var(--ink);
   font-size: 11px;
@@ -529,7 +530,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   gap: 8px;
 }
 .db-sum__tag {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   color: var(--positive);
@@ -540,7 +541,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   letter-spacing: 0.08em;
 }
 .db-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
@@ -632,7 +633,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
     padding: 9px 16px;
     background: var(--paper-2);
     border-bottom: 1px solid var(--rule);
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-mono);
     font-size: 10.5px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -664,7 +665,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   background: rgba(99, 102, 241, 0.04);
 }
 .db-serial {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--slate);
@@ -683,7 +684,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   border: 1px solid var(--rule);
   background: var(--paper-2);
   color: var(--ink-soft);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -702,7 +703,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   letter-spacing: -0.01em;
 }
 .db-strat__chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -724,7 +725,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
 
 /* AutoORB Multiplier Select & Stepper */
 .db-mult-select {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   color: var(--ink);
@@ -744,7 +745,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   padding: 3px 9px;
@@ -859,7 +860,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
 }
 .db-postbl th {
   text-align: left;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -873,7 +874,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   padding: 9px 12px;
   border-bottom: 1px solid var(--rule);
   color: var(--ink-soft);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .db-postbl tbody tr:last-child td {
@@ -919,7 +920,7 @@ input[type="range"].obsidian-range::-webkit-slider-thumb {
   color: var(--signal-soft);
   border: 1px solid rgba(99, 102, 241, 0.45);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), 0 0 14px rgba(99, 102, 241, 0.22);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -1170,26 +1171,32 @@ body.v2-body {
 :root[data-font="inter"] {
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 :root[data-font="josefin"] {
   --font-ui: 'Josefin Sans', sans-serif;
   --font-display: 'Josefin Sans', sans-serif;
+  --font-mono: 'Josefin Sans', sans-serif;
 }
 :root[data-font="poppins"] {
   --font-ui: 'Poppins', sans-serif;
   --font-display: 'Poppins', sans-serif;
+  --font-mono: 'Poppins', sans-serif;
 }
 :root[data-font="jakarta"] {
   --font-ui: 'Plus Jakarta Sans', sans-serif;
   --font-display: 'Plus Jakarta Sans', sans-serif;
+  --font-mono: 'Plus Jakarta Sans', sans-serif;
 }
 :root[data-font="outfit"] {
   --font-ui: 'Outfit', sans-serif;
   --font-display: 'Outfit', sans-serif;
+  --font-mono: 'Outfit', sans-serif;
 }
 :root[data-font="caveat"] {
   --font-ui: 'Caveat', cursive;
   --font-display: 'Caveat', cursive;
+  --font-mono: 'Caveat', cursive;
   --fs-headline-md: 1.25rem;
   --fs-body-md: 0.98rem;
   --fs-body-sm: 0.9rem;
@@ -1197,13 +1204,32 @@ body.v2-body {
 :root[data-font="dancing"] {
   --font-ui: 'Dancing Script', cursive;
   --font-display: 'Dancing Script', cursive;
+  --font-mono: 'Dancing Script', cursive;
   --fs-headline-md: 1.22rem;
   --fs-body-md: 0.95rem;
   --fs-body-sm: 0.875rem;
 }
 :root[data-font="pacifico"] {
-  --font-ui: 'Josefin Sans', sans-serif;
+  --font-ui: 'Pacifico', cursive;
   --font-display: 'Pacifico', cursive;
+  --font-mono: 'Pacifico', cursive;
+}
+
+/* Cascade selected font across the entire UI while preserving Material Icons & SVGs */
+:root[data-font]:not([data-font="inter"]) body,
+:root[data-font]:not([data-font="inter"]) body *:not(.material-symbols-outlined):not(svg):not(svg *) {
+  font-family: var(--font-ui) !important;
+}
+:root[data-font]:not([data-font="inter"]) .font-display-lg,
+:root[data-font]:not([data-font="inter"]) .font-display-lg-mobile,
+:root[data-font]:not([data-font="inter"]) .font-headline-md,
+:root[data-font]:not([data-font="inter"]) h1,
+:root[data-font]:not([data-font="inter"]) h2,
+:root[data-font]:not([data-font="inter"]) h3 {
+  font-family: var(--font-display) !important;
+}
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
 }
 
 .v2-font-select {
@@ -1252,7 +1278,7 @@ body.v2-body {
   border: 1px solid rgba(var(--v2-accent-rgb), 0.45);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(12px);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.4;
   white-space: nowrap;
