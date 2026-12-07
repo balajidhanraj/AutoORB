@@ -66,8 +66,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert home.status_code == 200
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
-            assert "/static/theme.css?v=14" in html
-            assert "/static/api_client.js?v=23" in html
+            assert "/static/theme.css?v=15" in html
+            assert "/static/api_client.js?v=24" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
             assert "handleSyncBackupIp" in html
@@ -93,8 +93,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 mres = client.get(mobile_path)
                 assert mres.status_code == 200
                 mhtml = mres.text
-                assert "/static/theme.css?v=14" in mhtml
-                assert "/static/api_client.js?v=23" in mhtml
+                assert "/static/theme.css?v=15" in mhtml
+                assert "/static/api_client.js?v=24" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml
                 assert "mSyncBackupIp" in mhtml
@@ -350,8 +350,8 @@ def test_mobile_sync_output() -> None:
     content = out_html.read_text(encoding="utf-8")
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
-    assert "./static/theme.css?v=14" in content
-    assert "./static/api_client.js?v=23" in content
+    assert "./static/theme.css?v=15" in content
+    assert "./static/api_client.js?v=24" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -528,9 +528,10 @@ def test_max_daily_loss_guardrail_and_halt_resets(tmp_path: Path) -> None:
 
             # 2. Simulate daily order max, weekly loss circuit breaker, daily MTM loss, and system halt
             now_ist = datetime(2026, 12, 4, 10, 30, 0, tzinfo=IST)  # Fixed Friday (scheduled day for NIFTY)
-            cal_week = (now_ist.year, now_ist.isocalendar()[1])
+            cur_now = datetime.now(IST)
+            cur_week = (cur_now.year, cur_now.isocalendar()[1])
             orch.risk_manager.trades_taken_today = 2
-            orch.risk_manager.weekly_losses[cal_week] = 2
+            orch.risk_manager.weekly_losses[cur_week] = 2
             orch.risk_manager.realized_pnl_today = -7600.0
             orch.risk_manager.halted = True
             orch.risk_manager.halt_reason = "DAILY_LOSS_LIMIT_BREACHED"
@@ -544,7 +545,7 @@ def test_max_daily_loss_guardrail_and_halt_resets(tmp_path: Path) -> None:
 
             r_wk = client.post("/api/risk/reset-halt", json={"reset_type": "weekly_loss"})
             assert r_wk.status_code == 200 and r_wk.json()["ok"] is True
-            assert orch.risk_manager.weekly_losses[cal_week] == 0
+            assert orch.risk_manager.weekly_losses[cur_week] == 0
             assert r_wk.json()["snapshot"]["weekly_guard"]["is_halted"] is False
 
             r_mtm = client.post("/api/risk/reset-halt", json={"reset_type": "daily_mtm"})

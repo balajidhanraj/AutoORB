@@ -90,24 +90,24 @@
   --c-glass-bg: rgba(18, 18, 26, 0.92);
   --c-glass-border: rgba(255, 255, 255, 0.08);
 
-  /* Responsive Typography Scale (calibrated for 15" laptops by default) */
-  --fs-display-lg: 1.75rem;
-  --fs-display-mobile: 1.375rem;
-  --fs-headline-md: 1.0625rem;
+  /* Responsive Typography Scale (calibrated for 100% zoom on laptops & phones) */
+  --fs-display-lg: 1.625rem;
+  --fs-display-mobile: 1.3125rem;
+  --fs-headline-md: 1rem;
   --fs-title-sm: 0.875rem;
   --fs-body-md: 0.8125rem;
   --fs-body-sm: 0.75rem;
   --fs-mono-lg: 0.9375rem;
   --fs-mono-md: 0.8125rem;
-  --fs-mono-sm: 0.6875rem;
+  --fs-mono-sm: 0.71875rem;
   --fs-label-caps: 0.625rem;
   --ls-label-caps: 0.06em;
 }
 
 @media (min-width: 1600px) {
   :root {
-    --fs-display-lg: 2.125rem;
-    --fs-headline-md: 1.25rem;
+    --fs-display-lg: 2rem;
+    --fs-headline-md: 1.1875rem;
     --fs-title-sm: 0.9375rem;
     --fs-body-md: 0.875rem;
     --fs-body-sm: 0.78125rem;
@@ -1029,6 +1029,7 @@ body.v2-body {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1165,8 +1166,16 @@ body.v2-body {
 .v2-eq-wrap {
   position: relative;
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
   user-select: none;
   touch-action: pan-y;
+}
+.v2-eq-wrap svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
 }
 
 .v2-eq-tooltip {
@@ -1174,6 +1183,9 @@ body.v2-body {
   top: 8px;
   pointer-events: none;
   z-index: 25;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 8px 11px;
   border-radius: 12px;
   background: rgba(11, 16, 27, 0.94);

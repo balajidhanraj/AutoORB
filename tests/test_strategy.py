@@ -3439,12 +3439,14 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert "renderDailyEodSummaryCard," in js_txt
         assert 'data-dw-col-sort="pnl"' in js_txt
         assert "pnl_desc" in js_txt and "pnl_asc" in js_txt
+        assert 'preserveAspectRatio="xMidYMid meet"' in js_txt
         assert "renderLotCapitalPanel," in js_txt
         assert "sx_trades" in js_txt
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=23" in html
+        assert "api_client.js?v=24" in html
+        assert "theme.css?v=15" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
     assert 'data-idx="SENSEX"' in desk_html and 'data-idx="SENSEX"' in bt_html

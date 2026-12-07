@@ -776,8 +776,8 @@
 
     const w = 720;
     const h = 180;
-    const padX = 8;
-    const padY = 14;
+    const padX = 10;
+    const padY = 16;
     const vals = series.map(p => p.cum);
     const min = Math.min(0, ...vals);
     const max = Math.max(0, ...vals);
@@ -795,7 +795,7 @@
     const last = coords[coords.length - 1];
 
     el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
-      <svg class="w-full h-full overflow-visible" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
+      <svg class="block w-full h-full" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.34"/>
@@ -887,7 +887,7 @@
     const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${last.x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
 
     el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
-      <svg class="w-full h-full overflow-visible" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
+      <svg class="block w-full h-full" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
         <defs>
           <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${stroke}" stop-opacity="0.32"/>
@@ -1495,10 +1495,10 @@
     minV -= padSpan;
     maxV += padSpan;
     const span = maxV - minV || 1;
-    const W = compact ? 360 : 920;
-    const H = compact ? 150 : 230;
-    const padL = compact ? 44 : 62;
-    const padR = 14;
+    const W = compact ? 340 : 920;
+    const H = compact ? 168 : 230;
+    const padL = compact ? 42 : 62;
+    const padR = compact ? 18 : 20;
     const padT = 14;
     const padB = 26;
     const plotW = W - padL - padR;
@@ -1533,7 +1533,8 @@
         const mo = Number(ds.slice(5, 7));
         lbl = `${mNames[Math.max(0, mo - 1)]} '${ds.slice(2, 4)}`;
       }
-      xLbls += `<text x="${item.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-family="JetBrains Mono, monospace" fill="#94a3b8">${escapeHtml(lbl)}</text>`;
+      const anchor = (i === labelCount - 1) ? 'end' : 'middle';
+      xLbls += `<text x="${item.x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" font-size="${compact ? 9.5 : 10}" font-family="JetBrains Mono, monospace" fill="#94a3b8">${escapeHtml(lbl)}</text>`;
     }
 
     const dotsHtml = coords.slice(1).map((c) => {
@@ -1541,7 +1542,7 @@
       return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="transparent"><title>${escapeHtml(tip)}</title></circle>`;
     }).join('');
     const last = coords[coords.length - 1];
-    return `<svg viewBox="0 0 ${W} ${H}" class="w-full ${compact ? 'h-40' : 'h-60'}" preserveAspectRatio="none">
+    return `<svg viewBox="0 0 ${W} ${H}" class="block w-full h-auto max-w-full" preserveAspectRatio="xMidYMid meet">
       <defs>
         <linearGradient id="insRunEqGrad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#10b981" stop-opacity="0.38"/>
@@ -1614,69 +1615,69 @@
     el.innerHTML = `<div class="space-y-4 tabular-nums">
       <!-- 7 KPI Insight Cards (Matching 4-Top + 3-Bottom Portfolio Layout) -->
       <div class="grid grid-cols-2 ${compact ? 'gap-2' : 'lg:grid-cols-4 gap-3'}">
-        <div class="${cardCls}">
+        <div class="${cardCls} min-w-0">
           <span class="text-[11px] font-medium text-on-surface-variant block">Winning Probability</span>
-          <span class="font-data-mono-lg text-[18px] font-bold ${k.winning_probability >= 50 ? 'text-profit' : 'text-amber-tactical'} mt-1 block">${k.winning_probability.toFixed(2)}%</span>
+          <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold ${k.winning_probability >= 50 ? 'text-profit' : 'text-amber-tactical'} mt-1 block whitespace-nowrap">${k.winning_probability.toFixed(2)}%</span>
         </div>
-        <div class="${cardCls}">
+        <div class="${cardCls} min-w-0">
           <span class="text-[11px] font-medium text-on-surface-variant block">Win Loss Ratio</span>
-          <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${escapeHtml(k.win_loss_ratio)}</span>
+          <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-on-surface mt-1 block whitespace-nowrap">${escapeHtml(k.win_loss_ratio)}</span>
         </div>
-        <div class="${cardCls}">
+        <div class="${cardCls} min-w-0">
           <span class="text-[11px] font-medium text-on-surface-variant block">Risk Per Trade</span>
-          <span class="font-data-mono-lg text-[18px] font-bold text-profit mt-1 block">${k.risk_per_trade_pct.toFixed(2)} %</span>
+          <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-profit mt-1 block whitespace-nowrap">${k.risk_per_trade_pct.toFixed(2)} %</span>
         </div>
-        <div class="${cardCls} flex items-start justify-between gap-2">
-          <div>
+        <div class="${cardCls} min-w-0 flex items-start justify-between gap-2">
+          <div class="min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Max Drawdown</span>
-            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${fmtINR(k.max_drawdown, 0)}</span>
+            <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-on-surface mt-1 block whitespace-nowrap">${fmtINR(k.max_drawdown, 0)}</span>
           </div>
-          <div class="text-right">
+          <div class="text-right shrink-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Drawdown Days</span>
-            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.drawdown_days}</span>
+            <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-on-surface mt-1 block whitespace-nowrap">${k.drawdown_days}</span>
           </div>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 ${compact ? 'gap-2' : 'md:grid-cols-3 lg:grid-cols-4 gap-3'}">
-        <div class="${cardCls} flex items-start justify-between gap-2">
-          <div>
+      <div class="grid grid-cols-1 ${compact ? 'gap-2' : 'md:grid-cols-2 xl:grid-cols-4 gap-3'}">
+        <div class="${cardCls} min-w-0 flex items-start justify-between gap-2">
+          <div class="min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">AVG Profit</span>
-            <span class="font-data-mono-md text-[16px] font-bold text-profit mt-1 block">${fmtINR(k.avg_profit, 2)}</span>
+            <span class="font-data-mono-md text-[14px] xl:text-[15px] font-bold text-profit mt-1 block whitespace-nowrap">${fmtINR(k.avg_profit, 2)}</span>
           </div>
-          <div class="text-right">
+          <div class="text-right min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Avg Loss</span>
-            <span class="font-data-mono-md text-[16px] font-bold text-loss mt-1 block">${fmtINR(k.avg_loss, 2)}</span>
+            <span class="font-data-mono-md text-[14px] xl:text-[15px] font-bold text-loss mt-1 block whitespace-nowrap">${fmtINR(k.avg_loss, 2)}</span>
           </div>
         </div>
-        <div class="${cardCls} flex items-start justify-between gap-2">
-          <div>
+        <div class="${cardCls} min-w-0 flex items-start justify-between gap-2">
+          <div class="min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Win Streak</span>
-            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.win_streak}</span>
+            <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-on-surface mt-1 block whitespace-nowrap">${k.win_streak}</span>
           </div>
-          <div class="text-right">
+          <div class="text-right min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Loss Streak</span>
-            <span class="font-data-mono-lg text-[18px] font-bold text-on-surface mt-1 block">${k.loss_streak}</span>
+            <span class="font-data-mono-lg text-[15px] xl:text-[17px] font-bold text-on-surface mt-1 block whitespace-nowrap">${k.loss_streak}</span>
           </div>
         </div>
-        <div class="${cardCls} flex items-start justify-between gap-2">
-          <div>
+        <div class="${cardCls} min-w-0 flex items-start justify-between gap-2">
+          <div class="min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">MAX Profit</span>
-            <span class="font-data-mono-md text-[16px] font-bold text-profit mt-1 block">${fmtINR(k.max_profit, 0)}</span>
+            <span class="font-data-mono-md text-[14px] xl:text-[15px] font-bold text-profit mt-1 block whitespace-nowrap">${fmtINR(k.max_profit, 0)}</span>
           </div>
-          <div class="text-right">
+          <div class="text-right min-w-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">Max Loss</span>
-            <span class="font-data-mono-md text-[16px] font-bold text-loss mt-1 block">${fmtINR(k.max_loss, 2)}</span>
+            <span class="font-data-mono-md text-[14px] xl:text-[15px] font-bold text-loss mt-1 block whitespace-nowrap">${fmtINR(k.max_loss, 2)}</span>
           </div>
         </div>
-        <div class="${cardCls} flex items-start justify-between gap-2">
-          <div>
-            <span class="text-[11px] font-medium text-on-surface-variant block">Net PnL (${k.roi_pct.toFixed(0)}% ROI)</span>
-            <span class="font-data-mono-md text-[16px] font-bold ${k.net_pnl >= 0 ? 'text-profit' : 'text-loss'} mt-1 block">${fmtSignedINR(k.net_pnl, 0)}</span>
+        <div class="${cardCls} min-w-0 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[11px] font-medium text-on-surface-variant block truncate">Net PnL (${k.roi_pct.toFixed(0)}% ROI)</span>
+            <span class="font-data-mono-md text-[14px] xl:text-[15px] font-bold ${k.net_pnl >= 0 ? 'text-profit' : 'text-loss'} mt-1 block whitespace-nowrap">${fmtSignedINR(k.net_pnl, 0)}</span>
           </div>
-          <div class="text-right">
+          <div class="text-right shrink-0">
             <span class="text-[11px] font-medium text-on-surface-variant block">PF / R:DD</span>
-            <span class="font-data-mono-md text-[15px] font-bold text-primary mt-1 block">${k.profit_factor.toFixed(2)} / ${k.return_to_dd.toFixed(1)}</span>
+            <span class="font-data-mono-md text-[14px] font-bold text-primary mt-1 block whitespace-nowrap">${k.profit_factor.toFixed(2)} / ${k.return_to_dd.toFixed(1)}</span>
           </div>
         </div>
       </div>
@@ -1685,9 +1686,9 @@
       <div class="${cardCls} space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
           <h3 class="font-headline-md text-[14px] font-bold text-on-surface">Run Summary</h3>
-          <span class="font-data-mono-sm text-[11px] text-profit font-bold">PEAK ${fmtSignedINR(k.peak_equity, 0)} &bull; ${k.total_trades} TRADES</span>
+          <span class="font-data-mono-sm text-[11px] text-profit font-bold whitespace-nowrap">PEAK ${fmtSignedINR(k.peak_equity, 0)} &bull; ${k.total_trades} TRADES</span>
         </div>
-        <div class="rounded-lg bg-surface-container-lowest/60 p-2">${_buildInsightEquitySvg(ins.equity_curve, compact)}</div>
+        <div class="rounded-lg bg-surface-container-lowest/60 p-2 overflow-hidden">${_buildInsightEquitySvg(ins.equity_curve, compact)}</div>
       </div>
 
       <!-- Year Breakdown & Monthly Profit Loss Heatmap -->
@@ -2528,9 +2529,10 @@
 
     const kpiEl = el.querySelector('[data-lc-kpis]');
     if (kpiEl) {
-      const kpiCls = compact ? 'p-2 rounded-lg bg-surface-container' : 'p-2.5 rounded-lg bg-surface-container';
-      const valCls = compact ? 'font-data-mono-md text-[13px] font-bold block mt-0.5' : 'font-data-mono-lg text-[15px] font-bold block mt-0.5';
-      const peakSub = cap.peakMarginDate ? `${cap.peakMarginDate} (${cap.peakMarginIndices.join('+') || '--'})` : '--';
+      const kpiCls = compact ? 'p-2 rounded-lg bg-surface-container min-w-0' : 'p-2.5 rounded-lg bg-surface-container min-w-0';
+      const valCls = compact ? 'font-data-mono-md text-[13px] font-bold block mt-0.5 whitespace-nowrap' : 'font-data-mono-lg text-[15px] font-bold block mt-0.5 whitespace-nowrap';
+      const shortIdx = (name) => name === 'BANKNIFTY' ? 'BNF' : (name === 'NIFTY' ? 'NF' : (name === 'SENSEX' ? 'SX' : name));
+      const peakSub = cap.peakMarginDate ? `${cap.peakMarginDate} (${cap.peakMarginIndices.map(shortIdx).join('+') || '--'})` : '--';
       kpiEl.innerHTML = `
         <div class="${kpiCls} border border-primary-container/40">
           <span class="font-label-caps text-[9.5px] text-profit block">RECOMMENDED CAPITAL</span>
@@ -2552,7 +2554,7 @@
           <b class="${valCls} text-loss">-${fmtINR(cap.maxDd, 0)}</b>
           <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant block">R/DD ${cap.returnToDd.toFixed(1)}x &bull; ${scaled.length} tr</span>
         </div>
-        <div class="${kpiCls}">
+        <div class="${kpiCls} ${compact ? 'col-span-2 sm:col-span-1' : ''}">
           <span class="font-label-caps text-[9.5px] text-on-surface-variant block">NET P&amp;L / EST ROI</span>
           <b class="${valCls} ${cap.netPnl >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(cap.netPnl, 0)}</b>
           <span class="font-data-mono-sm text-[9.5px] text-profit block">${cap.roiRecPct.toFixed(0)}% on Rec Cap</span>

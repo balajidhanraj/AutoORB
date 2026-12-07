@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=14"/>
+  <link rel="stylesheet" href="/static/theme.css?v=15"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=23"></script>
+  <script src="/static/api_client.js?v=24"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -208,11 +208,20 @@
       </nav>
 
       <!-- Live Index Ticker Mini-List -->
-      <div class="px-2.5 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 space-y-1 font-data-mono-sm text-[11px]">
-        <div class="flex items-center justify-between"><span class="text-on-surface-variant">NIFTY</span><b id="hdr-index-range" class="text-profit tabular-nums">--</b></div>
-        <div class="flex items-center justify-between"><span class="text-on-surface-variant">BNF</span><b id="hdr-bnf-ticker" class="text-profit tabular-nums">--</b></div>
-        <div class="flex items-center justify-between"><span class="text-on-surface-variant">SENSEX</span><b id="hdr-sx-ticker" class="text-profit tabular-nums">--</b></div>
-        <div class="flex items-center justify-between pt-1 border-t border-outline-variant/20"><span class="text-on-surface-variant">INDIA VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums">--</b></div>
+      <div class="px-2.5 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 space-y-1.5 font-data-mono-sm text-[11px]">
+        <div>
+          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">NIFTY</span><b id="hdr-index-range" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
+          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-index-hl" class="tabular-nums">--</span></div>
+        </div>
+        <div class="pt-1 border-t border-outline-variant/15">
+          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">BNF</span><b id="hdr-bnf-ticker" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
+          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-bnf-hl" class="tabular-nums">--</span></div>
+        </div>
+        <div class="pt-1 border-t border-outline-variant/15">
+          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">SENSEX</span><b id="hdr-sx-ticker" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
+          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-sx-hl" class="tabular-nums">--</span></div>
+        </div>
+        <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/20"><span class="text-on-surface-variant font-semibold">INDIA VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums whitespace-nowrap">--</b></div>
       </div>
 
       <!-- Theme & Multi-Color Accent Palette Picker -->
@@ -310,8 +319,8 @@
                 <span>TODAY NET MTM P&amp;L</span>
               </div>
               <div class="flex items-baseline gap-3 mt-1 flex-wrap">
-                <span id="rad-total-mtm" class="font-display-lg text-[30px] font-bold text-profit tracking-tight tabular-nums">₹0.00</span>
-                <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums">(R: ₹0.00 | UR: ₹0.00)</span>
+                <span id="rad-total-mtm" class="font-display-lg text-[28px] font-bold text-profit tracking-tight tabular-nums whitespace-nowrap">₹0.00</span>
+                <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">(R: ₹0.00 | UR: ₹0.00)</span>
               </div>
             </div>
             <div class="flex flex-col items-end gap-1">
@@ -347,9 +356,9 @@
                 <span class="font-label-caps text-on-surface-variant block">OPEN LEGS</span>
                 <b id="tt-open-legs-cnt" class="text-[15px] v2-accent-text">0 ACTIVE</b>
               </div>
-              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 min-w-0">
                 <span class="font-label-caps text-on-surface-variant block">QUOTA</span>
-                <b id="rad-quota-label" class="text-[12.5px] text-profit">CAP: 0/4</b>
+                <b id="rad-quota-label" class="text-[12.5px] text-profit whitespace-nowrap">CAP: 0/4</b>
               </div>
             </div>
           </div>
@@ -374,14 +383,14 @@
                   <span id="rad-vix-badge" class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] font-label-caps v2-accent-text">--</span>
                 </div>
               </div>
-              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 min-w-0">
                 <span class="font-label-caps text-on-surface-variant block">MAX DAILY LOSS</span>
-                <b id="tt-sum-maxloss" class="text-[12.5px] text-loss block leading-tight">-₹5,000 / IDX</b>
+                <b id="tt-sum-maxloss" class="text-[12.5px] text-loss block leading-tight whitespace-nowrap">-₹5,000 / IDX</b>
                 <span id="tt-sum-maxloss-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">NF &amp; SX CAP &bull; BNF OPEN</span>
               </div>
-              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25">
+              <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 min-w-0">
                 <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
-                <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight">ST (10, 4) TRAIL</b>
+                <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight whitespace-nowrap">ST (10, 4) TRAIL</b>
                 <span id="tt-sum-trail-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:20 EOD</span>
               </div>
             </div>
@@ -653,47 +662,52 @@
     <!-- ==================== TAB 4: ANALYTICS & STRATEGY CONTROLS ==================== -->
     <section id="view-analytics" class="desk-view hidden flex-col gap-space-lg">
       <!-- Top Backtest KPI Ribbon -->
-      <div class="w-full bg-surface-container-low glass-panel rounded-xl p-space-md shadow-md flex flex-col xl:flex-row xl:items-center justify-between gap-space-md">
-        <div class="flex items-center gap-space-md">
-          <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-profit">
-            <span class="material-symbols-outlined text-[24px]">troubleshoot</span>
-          </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
-              <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold">1Y BACKTEST</span>
+      <div class="w-full bg-surface-container-low glass-panel rounded-xl p-space-md shadow-md flex flex-col gap-space-md">
+        <div class="flex flex-wrap items-center justify-between gap-space-md">
+          <div class="flex items-center gap-space-md min-w-0 flex-1">
+            <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-profit shrink-0">
+              <span class="material-symbols-outlined text-[24px]">troubleshoot</span>
             </div>
-            <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; Plan B + Wed 0.75% (NF/BNF) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00 BE</span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
+                <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold whitespace-nowrap">1Y BACKTEST</span>
+              </div>
+              <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant block">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; Plan B + Wed 0.75% (NF/BNF) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00 BE</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="/api/backtest/csv" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 font-label-caps text-label-caps text-profit font-bold whitespace-nowrap">
+              <span class="material-symbols-outlined text-[14px]">download</span>
+              <span>CSV</span>
+            </a>
+            <a href="/backtest" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 font-label-caps text-label-caps text-primary font-bold whitespace-nowrap">
+              <span>INSIGHTS</span>
+              <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+            </a>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-space-sm">
-          <div class="bg-surface-container px-3 py-2 rounded-lg">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-space-sm">
+          <div class="bg-surface-container px-3 py-2 rounded-lg min-w-0">
             <span class="font-label-caps text-label-caps text-on-surface-variant block">NET P&amp;L</span>
-            <span id="bt-net-pnl" class="font-data-mono-lg text-data-mono-lg text-profit font-bold tabular-nums">--</span>
+            <span id="bt-net-pnl" class="font-data-mono-lg text-[15px] xl:text-[16px] text-profit font-bold tabular-nums whitespace-nowrap">--</span>
           </div>
-          <div class="bg-surface-container px-3 py-2 rounded-lg">
+          <div class="bg-surface-container px-3 py-2 rounded-lg min-w-0">
             <span class="font-label-caps text-label-caps text-on-surface-variant block">WIN RATE</span>
-            <span id="bt-win-rate" class="font-data-mono-lg text-data-mono-lg text-profit font-bold tabular-nums">--</span>
+            <span id="bt-win-rate" class="font-data-mono-lg text-[15px] xl:text-[16px] text-profit font-bold tabular-nums whitespace-nowrap">--</span>
           </div>
-          <div class="bg-surface-container px-3 py-2 rounded-lg">
+          <div class="bg-surface-container px-3 py-2 rounded-lg min-w-0">
             <span class="font-label-caps text-label-caps text-on-surface-variant block">PROFIT FACTOR</span>
-            <span id="bt-pf" class="font-data-mono-lg text-data-mono-lg text-primary font-bold tabular-nums">--</span>
+            <span id="bt-pf" class="font-data-mono-lg text-[15px] xl:text-[16px] text-primary font-bold tabular-nums whitespace-nowrap">--</span>
           </div>
-          <div class="bg-surface-container px-3 py-2 rounded-lg">
+          <div class="bg-surface-container px-3 py-2 rounded-lg min-w-0">
             <span class="font-label-caps text-label-caps text-on-surface-variant block">MAX DRAWDOWN</span>
-            <span id="bt-dd" class="font-data-mono-lg text-data-mono-lg text-loss font-bold tabular-nums">--</span>
+            <span id="bt-dd" class="font-data-mono-lg text-[15px] xl:text-[16px] text-loss font-bold tabular-nums whitespace-nowrap">--</span>
           </div>
-          <div class="bg-surface-container px-3 py-2 rounded-lg">
+          <div class="bg-surface-container px-3 py-2 rounded-lg min-w-0 col-span-2 sm:col-span-1">
             <span class="font-label-caps text-label-caps text-on-surface-variant block">TRADES (W/L)</span>
-            <span id="bt-wl" class="font-data-mono-md text-data-mono-md text-on-surface font-bold tabular-nums">--</span>
-          </div>
-          <div class="bg-surface-container px-3 py-2 rounded-lg flex flex-col justify-between">
-            <span class="font-label-caps text-label-caps text-on-surface-variant">EXPORT</span>
-            <div class="flex gap-2">
-              <a href="/api/backtest/csv" class="font-label-caps text-label-caps text-profit hover:underline">CSV</a>
-              <a href="/backtest" target="_blank" class="font-label-caps text-label-caps text-primary hover:underline">INSIGHTS &nearr;</a>
-            </div>
+            <span id="bt-wl" class="font-data-mono-md text-[14px] xl:text-[15px] text-on-surface font-bold tabular-nums whitespace-nowrap">--</span>
           </div>
         </div>
       </div>
@@ -771,12 +785,12 @@
                 <button id="btn-run-backtest" onclick="runDesktopBacktest(true)" type="button" class="h-7 px-3 rounded bg-primary-container text-on-primary-fixed font-label-caps text-[10.5px] font-bold cursor-pointer">RUN LIVE BACKTEST</button>
             </div>
 
-            <div class="w-full h-56 bg-surface-container-lowest rounded-lg p-space-md flex flex-col justify-between relative overflow-hidden">
+            <div class="w-full min-h-[232px] bg-surface-container-lowest rounded-lg p-space-md flex flex-col justify-between gap-2 relative overflow-hidden">
               <div class="flex items-center justify-between text-on-surface-variant z-10">
-                <span id="bt-peak-label" class="font-data-mono-sm text-data-mono-sm text-profit font-bold">PEAK: --</span>
-                <span class="font-label-caps text-label-caps px-2 py-0.5 rounded bg-surface-container-high text-primary">VALIDATED HISTORICAL DATA</span>
+                <span id="bt-peak-label" class="font-data-mono-sm text-data-mono-sm text-profit font-bold whitespace-nowrap">PEAK: --</span>
+                <span class="font-label-caps text-label-caps px-2 py-0.5 rounded bg-surface-container-high text-primary whitespace-nowrap">VALIDATED HISTORICAL DATA</span>
               </div>
-              <div id="bt-equity-svg" class="w-full flex-1 flex items-center"></div>
+              <div id="bt-equity-svg" class="w-full overflow-hidden"></div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
@@ -1608,11 +1622,17 @@
         const nif = snap.indices.NIFTY || {};
         const bnf = snap.indices.BANKNIFTY || {};
         const sx = snap.indices.SENSEX || {};
-        document.getElementById('hdr-index-range').textContent = `${A.fmtNum(nif.spot_ltp, 2)} [H:${A.fmtNum(nif.orh, 0)} L:${A.fmtNum(nif.orl, 0)}]`;
+        document.getElementById('hdr-index-range').textContent = A.fmtNum(nif.spot_ltp, 2);
+        const nfHl = document.getElementById('hdr-index-hl');
+        if (nfHl) nfHl.textContent = `H:${A.fmtNum(nif.orh, 0)} · L:${A.fmtNum(nif.orl, 0)}`;
         const bnfTick = document.getElementById('hdr-bnf-ticker');
-        if (bnfTick) bnfTick.textContent = `${A.fmtNum(bnf.spot_ltp, 2)} [H:${A.fmtNum(bnf.orh, 0)} L:${A.fmtNum(bnf.orl, 0)}]`;
+        if (bnfTick) bnfTick.textContent = A.fmtNum(bnf.spot_ltp, 2);
+        const bnfHl = document.getElementById('hdr-bnf-hl');
+        if (bnfHl) bnfHl.textContent = `H:${A.fmtNum(bnf.orh, 0)} · L:${A.fmtNum(bnf.orl, 0)}`;
         const sxTick = document.getElementById('hdr-sx-ticker');
-        if (sxTick) sxTick.textContent = `${A.fmtNum(sx.spot_ltp, 2)} [H:${A.fmtNum(sx.orh, 0)} L:${A.fmtNum(sx.orl, 0)}]`;
+        if (sxTick) sxTick.textContent = A.fmtNum(sx.spot_ltp, 2);
+        const sxHl = document.getElementById('hdr-sx-hl');
+        if (sxHl) sxHl.textContent = `H:${A.fmtNum(sx.orh, 0)} · L:${A.fmtNum(sx.orl, 0)}`;
         const vixTick = document.getElementById('hdr-vix-ticker');
         if (vixTick) vixTick.textContent = snap.india_vix ? Number(snap.india_vix).toFixed(2) : '--';
 
@@ -1631,7 +1651,7 @@
 
         const radMtm = document.getElementById('rad-total-mtm');
         radMtm.textContent = A.fmtSignedINR(mtm);
-        radMtm.className = `font-display-lg text-[30px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
+        radMtm.className = `font-display-lg text-[28px] font-bold tracking-tight tabular-nums whitespace-nowrap ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
         document.getElementById('rad-mtm-split').textContent = `(R: ${A.fmtSignedINR(realized)} | UR: ${A.fmtSignedINR(unrealized)})`;
         const tLbl = String(snap.ist_time || 'Now').slice(0, 5);
         if (!mtmHistory.length) {
@@ -2340,7 +2360,7 @@
         document.getElementById('bt-wl').textContent = `${trades.length} (${wins.length}/${losses.length})`;
         document.getElementById('bt-peak-label').textContent = `PEAK CUMULATIVE: ${A.fmtSignedINR(peak, 0)}`;
         if (A.renderInteractiveEquityCurve) {
-          A.renderInteractiveEquityCurve('bt-equity-svg', trades, { height: 195 });
+          A.renderInteractiveEquityCurve('bt-equity-svg', trades, { height: 185 });
         } else {
           document.getElementById('bt-equity-svg').innerHTML = A.buildEquityCurveSvg(eq);
         }
