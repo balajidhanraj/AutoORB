@@ -70,7 +70,9 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert "/static/api_client.js?v=28" in html
             assert "desk-exec-alert-banner" in html
             assert "desk-bt-archive-card" in html
+            assert "desk-top-utility-bar" in html
             assert "bt-run-from" in html and "bt-run-to" in html
+            assert "handleDeskBtDateChange" in html
             assert "Josefin+Sans" in html and "Dancing+Script" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
@@ -101,6 +103,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert "/static/api_client.js?v=28" in mhtml
                 assert "m-exec-alert-banner" in mhtml
                 assert "m-bt-from" in mhtml and "m-bt-to" in mhtml
+                assert "handleMobBtDateChange" in mhtml
                 assert "Josefin+Sans" in mhtml and "Dancing+Script" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml

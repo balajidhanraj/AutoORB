@@ -118,10 +118,11 @@
             <span>Plan B (Wed 0.75%)</span>
           </label>
           <label for="bt-run-from" class="font-label-caps text-[10px] text-on-surface-variant">From</label>
-          <input id="bt-run-from" type="date" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
+          <input id="bt-run-from" type="date" onchange="handleBtPageDateChange()" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
           <label for="bt-run-to" class="font-label-caps text-[10px] text-on-surface-variant">To</label>
-          <input id="bt-run-to" type="date" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
+          <input id="bt-run-to" type="date" onchange="handleBtPageDateChange()" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
           <button type="button" onclick="setBtPageToday()" class="h-8 px-2.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">TODAY</button>
+          <button type="button" onclick="clearBtPageDates()" class="h-8 px-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface font-label-caps text-[10px] cursor-pointer">CLEAR</button>
           <button id="bt-run-live-btn" type="button" class="h-8 px-3.5 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN LIVE BACKTEST</button>
         </div>
         <span id="bt-source-badge" class="px-2.5 py-1 rounded-lg bg-surface-container text-profit font-data-mono-sm text-[11px] font-bold">SOURCE: AUTO</span>
@@ -286,10 +287,41 @@
         const t = document.getElementById('bt-run-to');
         if (f) f.value = ist;
         if (t) t.value = ist;
-        runLiveBacktest(true);
+        handleBtPageDateChange();
       };
 
+      window.clearBtPageDates = () => {
+        const f = document.getElementById('bt-run-from');
+        const t = document.getElementById('bt-run-to');
+        if (f) f.value = '';
+        if (t) t.value = '';
+        runLiveBacktest(false);
+      };
+
+      window.handleBtPageDateChange = () => {
+        const fromDate = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+        const toDate = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+        if (fromDate || toDate) btHorizon = 'ALL';
+        renderBacktest();
+        if (!fromDate && !toDate) return;
+        const dates = allTrades.map(t => String(t.date || '')).filter(Boolean).sort();
+        const minLoaded = dates[0] || '';
+        const maxLoaded = dates[dates.length - 1] || '';
+        const metaStart = (btMeta && btMeta.start_date) || '';
+        const metaEnd = (btMeta && btMeta.end_date) || '';
+        if (
+          (fromDate && toDate)
+          || (toDate && (!maxLoaded || toDate > maxLoaded || toDate !== metaEnd))
+          || (fromDate && (!minLoaded || fromDate < minLoaded || fromDate !== metaStart))
+        ) {
+          runLiveBacktest(true);
+        }
+      };
+
+      let btPageRunning = false;
       async function runLiveBacktest(forceRefresh = false) {
+        if (btPageRunning) return;
+        btPageRunning = true;
         const btn = document.getElementById('bt-run-live-btn');
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
@@ -323,6 +355,7 @@
         } catch (err) {
           A.showToast(err.message || 'Backtest failed', 'error');
         } finally {
+          btPageRunning = false;
           if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
         }
       }
@@ -409,7 +442,15 @@
         if (btIndex !== 'ALL') {
           filtered = filtered.filter(t => t.idx === btIndex);
         }
-        if (btHorizon !== 'ALL' && filtered.length) {
+        const activeFrom = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+        const activeTo = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+        if (activeFrom) {
+          filtered = filtered.filter(t => String(t.date || '') >= activeFrom);
+        }
+        if (activeTo) {
+          filtered = filtered.filter(t => String(t.date || '') <= activeTo);
+        }
+        if (!(activeFrom || activeTo) && btHorizon !== 'ALL' && filtered.length) {
           const days = Number(btHorizon);
           const dates = Array.from(new Set(filtered.map(t => t.date))).sort();
           const cutoffDate = dates[Math.max(0, dates.length - days)];

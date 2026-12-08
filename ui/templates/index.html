@@ -223,44 +223,34 @@
         </div>
         <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/20"><span class="text-on-surface-variant font-semibold">INDIA VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums whitespace-nowrap">--</b></div>
       </div>
-
-      <!-- Theme & Multi-Color Accent Palette Picker -->
-      <div class="p-2.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/25 space-y-1.5">
-        <div class="flex items-center gap-1.5 font-label-caps text-[9.5px] text-on-surface-variant uppercase">
-          <span class="material-symbols-outlined text-[14px] v2-accent-text">palette</span>
-          <span>Theme, Color &amp; Font</span>
-        </div>
-        <div id="desk-v2-theme-picker"></div>
-        <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">light_mode</span></button>
-      </div>
-    </div>
-
-    <!-- Bottom Sidebar Controls -->
-    <div class="flex flex-col gap-2 pt-3 border-t border-outline-variant/25 mt-3">
-      <div class="grid grid-cols-4 gap-1">
-        <button id="btn-hdr-refresh" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
-        <button id="btn-hdr-manual" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
-        <button id="btn-hdr-config" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Timings"><span class="material-symbols-outlined text-[16px] text-on-surface-variant">tune</span></button>
-        <button id="btn-hdr-guide" type="button" class="h-8 rounded-lg bg-surface-container hover:bg-surface-high text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Guide"><span class="material-symbols-outlined text-[16px] text-amber-tactical">menu_book</span></button>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <a href="/backtest" class="flex-1 h-7 rounded-lg bg-surface-container hover:bg-surface-high font-label-caps text-[9.5px] text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[13px] v2-accent-text">query_stats</span>1Y BT</a>
-        <a href="/app" class="flex-1 h-7 rounded-lg bg-surface-container hover:bg-surface-high font-label-caps text-[9.5px] text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[13px]">smartphone</span>Mobile</a>
-        <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-7 px-2 rounded-lg v2-accent-pill font-label-caps text-[9px] font-bold inline-flex items-center gap-1 cursor-pointer" title="Background Alerts"><span class="material-symbols-outlined text-[13px]">notifications_active</span><span class="bg-notify-label hidden">BG</span></button>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <button id="btn-hdr-user" type="button" class="flex-1 h-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
-        <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2.5 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
-      </div>
-      <button id="btn-hdr-kill" type="button" class="w-full h-9 rounded-xl bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_4px_18px_rgba(220,38,38,0.35)] transition-all font-label-caps text-[11px] font-bold cursor-pointer" title="Emergency Exit All &amp; Kill Switch">
-        <span class="material-symbols-outlined text-[16px]">power_settings_new</span>
-        <span>KILL SWITCH &bull; EXIT ALL</span>
-      </button>
     </div>
   </header>
 
   <!-- MAIN WORKSPACE (Hidden until authenticated) -->
-  <main id="desk-app-main" class="hidden flex-1 min-w-0 py-4 pb-10 px-4 lg:px-6 max-w-[1460px] mx-auto w-full">
+  <main id="desk-app-main" class="hidden flex-1 min-w-0 py-3.5 pb-10 px-4 lg:px-6 max-w-[1460px] mx-auto w-full">
+
+    <!-- GLOBAL TOP UTILITY BAR (Replaces bottom sidebar controls & fills top-right workspace cleanly) -->
+    <div id="desk-top-utility-bar" class="mb-3 px-3 py-2 rounded-xl bg-surface-container-low/90 border border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <div id="desk-v2-theme-picker"></div>
+        <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">light_mode</span></button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+        <button id="btn-hdr-refresh" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
+        <button id="btn-hdr-manual" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
+        <button id="btn-hdr-config" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Timings"><span class="material-symbols-outlined text-[16px] text-on-surface-variant">tune</span></button>
+        <button id="btn-hdr-guide" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Guide"><span class="material-symbols-outlined text-[16px] text-amber-tactical">menu_book</span></button>
+        <a href="/backtest" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px] v2-accent-text">query_stats</span><span>1Y BT</span></a>
+        <a href="/app" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">smartphone</span><span>Mobile</span></a>
+        <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Background Alerts"><span class="material-symbols-outlined text-[14px]">notifications_active</span><span class="bg-notify-label hidden sm:inline">Alerts</span></button>
+        <button id="btn-hdr-user" type="button" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer max-w-[140px] truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text shrink-0">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
+        <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
+        <button id="btn-hdr-kill" type="button" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_3px_14px_rgba(220,38,38,0.32)] transition-all font-label-caps text-[10px] font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
+          <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
+          <span>KILL SWITCH</span>
+        </button>
+      </div>
+    </div>
 
     <!-- GLOBAL LIVE EXECUTION ALERT BANNER (Visible whenever broker exit / SL / orphan mismatch occurs) -->
     <div id="desk-exec-alert-banner" class="hidden mb-3.5 px-4 py-3 rounded-xl bg-error-container/50 border-2 border-loss flex flex-col gap-2 shadow-xl"></div>
@@ -289,7 +279,7 @@
           <span class="font-data-mono-sm text-on-surface-variant">IST: <b id="rad-ist-time" class="text-on-surface tabular-nums">--</b></span>
         </div>
 
-        <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center gap-2 flex-wrap ml-auto">
           <button id="btn-rad-ticket" type="button" class="db-rowact db-rowact--oneclick h-8 px-3">
             <span class="material-symbols-outlined text-[15px]">bolt</span>
             <span>Broker Order Ticket</span>
@@ -431,7 +421,7 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap ml-auto">
             <div class="db-filter">
               <span class="material-symbols-outlined text-[15px] text-on-surface-variant absolute left-2.5">search</span>
               <input id="tt-strat-search" type="text" oninput="renderRadarCards()" placeholder="Filter index or symbol..."/>
@@ -607,7 +597,7 @@
             <h2 class="font-headline-md text-headline-md text-on-surface">Live System Telemetry Console</h2>
             <span id="log-buffer-badge" class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps">0 LINES</span>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap ml-auto">
             <button id="btn-log-autoscroll" type="button" class="px-3 py-1.5 rounded bg-surface-container-high text-profit font-label-caps text-label-caps flex items-center gap-1 cursor-pointer">
               <span class="material-symbols-outlined text-[15px]">vertical_align_bottom</span>
               <span id="log-autoscroll-lbl">AUTO-SCROLL ON</span>
@@ -674,7 +664,7 @@
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
-                <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold whitespace-nowrap">1Y BACKTEST</span>
+                <span id="bt-range-pill" class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold whitespace-nowrap">1Y BACKTEST</span>
               </div>
               <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant block">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; Plan B + Wed 0.75% (NF/BNF) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00 BE</span>
             </div>
@@ -787,9 +777,9 @@
                 </label>
                 <div class="flex flex-wrap items-center gap-1.5 w-full pt-1 border-t border-outline-variant/20">
                   <label for="bt-run-from" class="font-label-caps text-[10px] text-on-surface-variant">From</label>
-                  <input id="bt-run-from" type="date" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
+                  <input id="bt-run-from" type="date" onchange="handleDeskBtDateChange()" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
                   <label for="bt-run-to" class="font-label-caps text-[10px] text-on-surface-variant">To</label>
-                  <input id="bt-run-to" type="date" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
+                  <input id="bt-run-to" type="date" onchange="handleDeskBtDateChange()" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
                   <button type="button" onclick="setDeskBtToday()" class="h-7 px-2 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">TODAY</button>
                   <button type="button" onclick="clearDeskBtDates()" class="h-7 px-2 rounded bg-surface-container-high text-on-surface-variant hover:text-on-surface font-label-caps text-[10px] cursor-pointer">CLEAR</button>
                   <button id="btn-run-backtest" onclick="runDesktopBacktest(true)" type="button" class="h-7 px-3 ml-auto rounded bg-primary-container text-on-primary-fixed font-label-caps text-[10.5px] font-bold cursor-pointer">RUN LIVE BACKTEST</button>
@@ -1750,7 +1740,7 @@
           const tp = document.getElementById('desk-v2-theme-picker');
           if (tp) {
             tp.dataset.mounted = '1';
-            A.renderThemePalettePicker(tp);
+            A.renderThemePalettePicker(tp, undefined, { inline: true });
           }
         }
         const roiBadge = document.getElementById('rad-roi-badge');
@@ -2312,16 +2302,30 @@
 
       // ---------- Analytics & Backtest ----------
       let deskBtAutoRan = false;
+      let deskBtRunning = false;
       function updateBacktestBadge(meta, dataSource) {
         const el = document.getElementById('bt-window-badge');
         const subEl = document.getElementById('bt-primary-subtitle');
+        const pillEl = document.getElementById('bt-range-pill');
+        const uiFrom = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+        const uiTo = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+        if (pillEl) {
+          if (uiFrom || uiTo) {
+            pillEl.textContent = 'CUSTOM RANGE';
+          } else {
+            const lb = Number((meta && meta.lookback_days) || (document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
+            pillEl.textContent = lb >= 360 ? '1Y BACKTEST' : `${lb}D BACKTEST`;
+          }
+        }
         if (meta) {
           const prof = meta.strategy_profile || 'NIFTY_04011_ST';
           const profLbl = prof === 'NIFTY_04011_ST' ? 'Option 1 (0.4011% + ST + BE)' : (prof === 'GANN_BOX_5M' ? '1st 5m Gann' : 'Dual Engine');
           const srcLbl = dataSource || meta.data_source || 'AUTO';
           if (el) el.textContent = `${profLbl} • ${meta.entry_start_time || '09:20'}–${meta.entry_cutoff_time || '14:00'} IST • ${srcLbl}`;
           if (subEl) {
-            const cov = meta.start_date ? `${meta.start_date} → ${meta.end_date || 'Today'}` : 'Past 1Y';
+            const startShow = uiFrom || meta.start_date || '';
+            const endShow = uiTo || meta.end_date || 'Today';
+            const cov = (startShow || uiTo) ? `${startShow || 'Start'} → ${endShow}` : 'Past 1Y';
             const beTxt = prof === 'NIFTY_04011_ST'
               ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 5000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
               : '';
@@ -2399,7 +2403,7 @@
         const t = document.getElementById('bt-run-to');
         if (f) f.value = ist;
         if (t) t.value = ist;
-        runDesktopBacktest(true);
+        handleDeskBtDateChange();
       };
 
       window.clearDeskBtDates = () => {
@@ -2407,6 +2411,36 @@
         const t = document.getElementById('bt-run-to');
         if (f) f.value = '';
         if (t) t.value = '';
+        updateBacktestBadge(backtestMeta, backtestMeta && backtestMeta.data_source);
+        runDesktopBacktest(false);
+      };
+
+      window.handleDeskBtDateChange = () => {
+        const fromDate = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+        const toDate = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+        if (fromDate || toDate) {
+          btHorizon = 'ALL';
+          document.querySelectorAll('.bt-horizon').forEach(x => {
+            const act = x.getAttribute('data-horizon') === 'ALL';
+            x.className = act ? 'bt-horizon px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps text-label-caps font-bold cursor-pointer' : 'bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps text-label-caps cursor-pointer';
+          });
+        }
+        updateBacktestBadge(backtestMeta, backtestMeta && backtestMeta.data_source);
+        renderBacktest();
+        if (!fromDate && !toDate) return;
+        const dates = backtestTrades.map(t => String(t.date || '')).filter(Boolean).sort();
+        const minLoaded = dates[0] || '';
+        const maxLoaded = dates[dates.length - 1] || '';
+        const metaStart = (backtestMeta && backtestMeta.start_date) || '';
+        const metaEnd = (backtestMeta && backtestMeta.end_date) || '';
+        const needLiveFetch = Boolean(
+          (fromDate && toDate)
+          || (toDate && (!maxLoaded || toDate > maxLoaded || toDate !== metaEnd))
+          || (fromDate && (!minLoaded || fromDate < minLoaded || fromDate !== metaStart))
+        );
+        if (needLiveFetch) {
+          runDesktopBacktest(true);
+        }
       };
 
       window.handleSyncBrokerArchive = async () => {
@@ -2440,6 +2474,8 @@
       }
 
       window.runDesktopBacktest = async (forceRefresh = false) => {
+        if (deskBtRunning) return;
+        deskBtRunning = true;
         const btn = document.getElementById('btn-run-backtest');
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
@@ -2477,6 +2513,7 @@
         } catch (err) {
           A.showToast(err.message, 'error');
         } finally {
+          deskBtRunning = false;
           if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
         }
       };
@@ -2486,7 +2523,15 @@
         if (btIndex !== 'ALL') {
           filtered = filtered.filter(t => String(t.idx || t.index_name || '').toUpperCase() === btIndex);
         }
-        if (btHorizon !== 'ALL' && filtered.length) {
+        const activeFrom = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+        const activeTo = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+        if (activeFrom) {
+          filtered = filtered.filter(t => String(t.date || '') >= activeFrom);
+        }
+        if (activeTo) {
+          filtered = filtered.filter(t => String(t.date || '') <= activeTo);
+        }
+        if (!(activeFrom || activeTo) && btHorizon !== 'ALL' && filtered.length) {
           const days = Number(btHorizon);
           const dates = Array.from(new Set(filtered.map(t => t.date))).sort();
           const cutoffDate = dates[Math.max(0, dates.length - days)];

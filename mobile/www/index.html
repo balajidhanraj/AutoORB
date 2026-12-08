@@ -995,11 +995,11 @@
           </div>
           <div>
             <label for="m-bt-from" class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">From Date</label>
-            <input id="m-bt-from" type="date" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+            <input id="m-bt-from" type="date" onchange="handleMobBtDateChange()" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
           </div>
           <div>
             <label for="m-bt-to" class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">To Date</label>
-            <input id="m-bt-to" type="date" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+            <input id="m-bt-to" type="date" onchange="handleMobBtDateChange()" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
           </div>
         </div>
         <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
@@ -1984,7 +1984,15 @@
 
       function renderMobileBacktest() {
         let filtered = mBtTrades.slice();
-        if (mBtHorizon !== 'ALL') {
+        const activeFrom = (document.getElementById('m-bt-from') && document.getElementById('m-bt-from').value) || '';
+        const activeTo = (document.getElementById('m-bt-to') && document.getElementById('m-bt-to').value) || '';
+        if (activeFrom) {
+          filtered = filtered.filter(t => String(t.date || '') >= activeFrom);
+        }
+        if (activeTo) {
+          filtered = filtered.filter(t => String(t.date || '') <= activeTo);
+        }
+        if (!(activeFrom || activeTo) && mBtHorizon !== 'ALL') {
           const days = Number(mBtHorizon);
           const cutoff = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
           filtered = filtered.filter(t => String(t.date || '') >= cutoff);
@@ -2133,7 +2141,7 @@
         const t = document.getElementById('m-bt-to');
         if (f) f.value = ist;
         if (t) t.value = ist;
-        runMobileBacktest(true);
+        handleMobBtDateChange();
       };
 
       window.clearMobBtDates = () => {
@@ -2141,9 +2149,33 @@
         const t = document.getElementById('m-bt-to');
         if (f) f.value = '';
         if (t) t.value = '';
+        runMobileBacktest(false);
       };
 
+      window.handleMobBtDateChange = () => {
+        const fromDate = (document.getElementById('m-bt-from') && document.getElementById('m-bt-from').value) || '';
+        const toDate = (document.getElementById('m-bt-to') && document.getElementById('m-bt-to').value) || '';
+        if (fromDate || toDate) mBtHorizon = 'ALL';
+        renderMobileBacktest();
+        if (!fromDate && !toDate) return;
+        const dates = mBtTrades.map(t => String(t.date || '')).filter(Boolean).sort();
+        const minLoaded = dates[0] || '';
+        const maxLoaded = dates[dates.length - 1] || '';
+        const metaStart = (mBtMeta && mBtMeta.start_date) || '';
+        const metaEnd = (mBtMeta && mBtMeta.end_date) || '';
+        if (
+          (fromDate && toDate)
+          || (toDate && (!maxLoaded || toDate > maxLoaded || toDate !== metaEnd))
+          || (fromDate && (!minLoaded || fromDate < minLoaded || fromDate !== metaStart))
+        ) {
+          runMobileBacktest(true);
+        }
+      };
+
+      let mBtRunning = false;
       window.runMobileBacktest = async (forceRefresh = false) => {
+        if (mBtRunning) return;
+        mBtRunning = true;
         const btn = document.getElementById('m-bt-run-btn');
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
@@ -2175,6 +2207,7 @@
         } catch (e) {
           A.showToast(e.message, 'error');
         } finally {
+          mBtRunning = false;
           if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
         }
       };
