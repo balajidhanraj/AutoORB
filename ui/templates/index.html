@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=27"></script>
+  <script src="/static/api_client.js?v=28"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -785,7 +785,16 @@
                   <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
                   <span>Plan B (Wed 0.75%)</span>
                 </label>
-                <button id="btn-run-backtest" onclick="runDesktopBacktest(true)" type="button" class="h-7 px-3 rounded bg-primary-container text-on-primary-fixed font-label-caps text-[10.5px] font-bold cursor-pointer">RUN LIVE BACKTEST</button>
+                <div class="flex flex-wrap items-center gap-1.5 w-full pt-1 border-t border-outline-variant/20">
+                  <label for="bt-run-from" class="font-label-caps text-[10px] text-on-surface-variant">From</label>
+                  <input id="bt-run-from" type="date" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
+                  <label for="bt-run-to" class="font-label-caps text-[10px] text-on-surface-variant">To</label>
+                  <input id="bt-run-to" type="date" class="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-[11px] text-on-surface"/>
+                  <button type="button" onclick="setDeskBtToday()" class="h-7 px-2 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">TODAY</button>
+                  <button type="button" onclick="clearDeskBtDates()" class="h-7 px-2 rounded bg-surface-container-high text-on-surface-variant hover:text-on-surface font-label-caps text-[10px] cursor-pointer">CLEAR</button>
+                  <button id="btn-run-backtest" onclick="runDesktopBacktest(true)" type="button" class="h-7 px-3 ml-auto rounded bg-primary-container text-on-primary-fixed font-label-caps text-[10.5px] font-bold cursor-pointer">RUN LIVE BACKTEST</button>
+                </div>
+              </div>
             </div>
 
             <div class="w-full min-h-[232px] bg-surface-container-lowest rounded-lg p-space-md flex flex-col justify-between gap-2 relative overflow-hidden">
@@ -816,66 +825,19 @@
             </div>
           </div>
 
-          <!-- Execution Parameters & Daily IST Timeline -->
+          <!-- Capital Presets & Daily IST Schedule Milestones -->
           <div class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md space-y-space-md">
-            <h3 class="font-headline-md text-headline-md text-on-surface">Execution Parameters &amp; Risk Guardrails</h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
-              <div class="bg-surface-container rounded-lg p-space-md space-y-2">
-                <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">ALLOCATED CAPITAL PRESETS</span>
-                <div class="flex flex-wrap gap-1.5">
-                  <button onclick="updateFundsPreset(50000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹50K</button>
-                  <button onclick="updateFundsPreset(100000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹1L</button>
-                  <button onclick="updateFundsPreset(200000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹2L</button>
-                  <button onclick="updateFundsPreset(500000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹5L</button>
-                </div>
-                <div class="flex gap-2 pt-1">
-                  <input id="ana-custom-fund" type="number" placeholder="Custom ₹ amount" class="flex-1 px-2.5 py-1.5 rounded bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/>
+            <h3 class="font-headline-md text-headline-md text-on-surface">Allocated Capital &amp; Daily IST Schedule</h3>
+            <div class="bg-surface-container rounded-lg p-space-md space-y-2">
+              <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">ALLOCATED CAPITAL PRESETS</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="updateFundsPreset(50000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹50K</button>
+                <button onclick="updateFundsPreset(100000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹1L</button>
+                <button onclick="updateFundsPreset(200000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹2L</button>
+                <button onclick="updateFundsPreset(500000)" type="button" class="px-3 py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-data-mono-sm font-bold cursor-pointer">₹5L</button>
+                <div class="flex gap-2 flex-1 min-w-[200px]">
+                  <input id="ana-custom-fund" type="number" placeholder="Custom ₹ amount" class="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/>
                   <button onclick="applyCustomFund()" type="button" class="px-3 py-1.5 rounded bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">SET</button>
-                </div>
-              </div>
-
-              <div class="bg-surface-container rounded-lg p-space-md space-y-2">
-                <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">EXECUTION MODE &amp; GUARD</span>
-                <div class="flex items-center justify-between">
-                  <span class="font-body-sm text-on-surface-variant">Active Trading Mode</span>
-                  <button id="btn-ana-toggle-mode" type="button" class="px-3 py-1 rounded bg-surface-container-high font-label-caps text-label-caps font-bold text-profit cursor-pointer">PAPER</button>
-                </div>
-                <div class="flex items-center justify-between text-body-sm py-1 border-y border-outline-variant/20 flex-wrap gap-2">
-                  <span class="text-on-surface-variant">Strategy Indices</span>
-                  <div class="flex items-center gap-3 font-data-mono-sm font-bold flex-wrap">
-                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                      <input id="chk-strat-nifty" type="checkbox" onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
-                      <span class="text-on-surface">NIFTY</span>
-                    </label>
-                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                      <input id="chk-strat-bnf" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
-                      <span class="text-on-surface">BANKNIFTY</span>
-                    </label>
-                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                      <input id="chk-strat-sensex" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
-                      <span class="text-on-surface">SENSEX</span>
-                    </label>
-                  </div>
-                </div>
-                <div id="ana-weekday-sched-box" class="py-1.5 border-b border-outline-variant/20 space-y-1.5 font-data-mono-sm text-[11px]"></div>
-                <div class="flex items-center justify-between text-body-sm">
-                  <span class="text-on-surface-variant">Daily Max Loss Guardrail</span>
-                  <span id="ana-max-loss" class="font-data-mono-sm text-loss font-bold">--</span>
-                </div>
-                <div class="flex gap-1.5">
-                  <input id="ana-custom-max-loss" type="number" min="500" step="500" placeholder="Custom max loss ₹" class="min-w-0 flex-1 px-2 py-1 rounded bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/>
-                  <button onclick="applyMaxDailyLoss('ana-custom-max-loss')" type="button" class="px-2.5 py-1 rounded bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">SET</button>
-                  <button onclick="resetMaxDailyLossAuto()" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps font-bold cursor-pointer">AUTO</button>
-                </div>
-                <div class="flex items-center justify-between text-body-sm">
-                  <span class="text-on-surface-variant">Weekly Guard Status</span>
-                  <span id="ana-weekly-guard" class="font-data-mono-sm text-profit font-bold">--</span>
-                </div>
-                <div class="flex flex-wrap gap-1.5 pt-1 border-t border-outline-variant/25">
-                  <button onclick="handleResetRiskHalt('all')" type="button" class="px-2 py-1 rounded bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[9.5px] font-bold cursor-pointer">RESET ALL HALTS</button>
-                  <button onclick="handleResetRiskHalt('daily_orders')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">DAILY ORDERS</button>
-                  <button onclick="handleResetRiskHalt('weekly_loss')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">WEEKLY LOSS</button>
-                  <button onclick="handleResetRiskHalt('daily_mtm')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">DAILY MTM</button>
                 </div>
               </div>
             </div>
@@ -899,8 +861,40 @@
           </div>
         </div>
 
-        <!-- Right 1/3: Broker Session & Kill Switch -->
+        <!-- Right 1/3: Live Broker Archive vs Backtest, Broker Session, Execution Guardrails & Kill Switch -->
         <div class="lg:col-span-4 flex flex-col gap-space-lg">
+          <!-- Broker Archive vs Backtest Comparison Card -->
+          <div id="desk-bt-archive-card" class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md space-y-space-sm">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="font-label-caps text-[10px] text-profit uppercase block">SHOONYA POSTGRES ARCHIVE</span>
+                <h3 class="font-headline-md text-headline-md text-on-surface">Broker Archive vs Backtest</h3>
+              </div>
+              <button id="btn-desk-sync-archive" onclick="handleSyncBrokerArchive()" type="button" class="px-2.5 py-1 rounded-lg bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer shrink-0">SYNC ARCHIVE</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2 font-data-mono-sm">
+              <div class="bg-surface-container rounded-lg p-2.5">
+                <span class="font-label-caps text-[9.5px] text-on-surface-variant block">ARCHIVED DAYS</span>
+                <span id="desk-arch-days" class="font-bold text-on-surface tabular-nums">0</span>
+              </div>
+              <div class="bg-surface-container rounded-lg p-2.5">
+                <span class="font-label-caps text-[9.5px] text-on-surface-variant block">ORDERS / TRADES</span>
+                <span id="desk-arch-counts" class="font-bold text-on-surface tabular-nums">0 / 0</span>
+              </div>
+              <div class="bg-surface-container rounded-lg p-2.5">
+                <span class="font-label-caps text-[9.5px] text-on-surface-variant block">BROKER LIVE P&amp;L</span>
+                <span id="desk-arch-live-pnl" class="font-bold text-on-surface tabular-nums">₹0</span>
+              </div>
+              <div class="bg-surface-container rounded-lg p-2.5">
+                <span class="font-label-caps text-[9.5px] text-on-surface-variant block">BACKTEST (SAME DAYS)</span>
+                <span id="desk-arch-bt-pnl" class="font-bold text-on-surface tabular-nums">₹0</span>
+              </div>
+            </div>
+            <div id="desk-bt-archive-rows" class="space-y-1.5 max-h-56 overflow-y-auto thin-scroll font-data-mono-sm text-[11px]">
+              <div class="text-on-surface-variant">Select a custom date range or Sync Archive to compare live Shoonya fills against backtest.</div>
+            </div>
+          </div>
+
           <div class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md space-y-space-md">
             <div class="flex items-center justify-between">
               <h3 class="font-headline-md text-headline-md text-on-surface">Broker Session</h3>
@@ -927,6 +921,51 @@
               <button id="btn-ana-reauth" type="button" class="py-2 px-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface font-label-caps text-label-caps font-bold cursor-pointer truncate">RE-AUTH</button>
               <button id="btn-ana-sync-ip" type="button" onclick="handleSyncBackupIp()" class="py-2 px-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-profit font-label-caps text-label-caps font-bold cursor-pointer truncate" title="Detect current outbound IP and sync Shoonya Backup IP">SYNC BACKUP IP</button>
               <button id="btn-ana-test-tg" type="button" onclick="handleTestTelegram()" class="py-2 px-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-primary font-label-caps text-label-caps font-bold cursor-pointer truncate" title="Send a test alert to your configured Telegram bot">TEST TELEGRAM</button>
+            </div>
+          </div>
+
+          <div class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md space-y-space-sm">
+            <span class="font-label-caps text-label-caps text-on-surface-variant uppercase block">EXECUTION MODE &amp; RISK GUARDRAILS</span>
+            <div class="flex items-center justify-between">
+              <span class="font-body-sm text-on-surface-variant">Active Trading Mode</span>
+              <button id="btn-ana-toggle-mode" type="button" class="px-3 py-1 rounded bg-surface-container-high font-label-caps text-label-caps font-bold text-profit cursor-pointer">PAPER</button>
+            </div>
+            <div class="flex items-center justify-between text-body-sm py-1 border-y border-outline-variant/20 flex-wrap gap-2">
+              <span class="text-on-surface-variant">Strategy Indices</span>
+              <div class="flex items-center gap-3 font-data-mono-sm font-bold flex-wrap">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input id="chk-strat-nifty" type="checkbox" onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
+                  <span class="text-on-surface">NIFTY</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input id="chk-strat-bnf" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
+                  <span class="text-on-surface">BANKNIFTY</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input id="chk-strat-sensex" type="checkbox" checked onchange="handleToggleStrategyIndices()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer"/>
+                  <span class="text-on-surface">SENSEX</span>
+                </label>
+              </div>
+            </div>
+            <div id="ana-weekday-sched-box" class="py-1.5 border-b border-outline-variant/20 space-y-1.5 font-data-mono-sm text-[11px]"></div>
+            <div class="flex items-center justify-between text-body-sm">
+              <span class="text-on-surface-variant">Daily Max Loss Guardrail</span>
+              <span id="ana-max-loss" class="font-data-mono-sm text-loss font-bold">--</span>
+            </div>
+            <div class="flex gap-1.5">
+              <input id="ana-custom-max-loss" type="number" min="500" step="500" placeholder="Custom max loss ₹" class="min-w-0 flex-1 px-2 py-1 rounded bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/>
+              <button onclick="applyMaxDailyLoss('ana-custom-max-loss')" type="button" class="px-2.5 py-1 rounded bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">SET</button>
+              <button onclick="resetMaxDailyLossAuto()" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps font-bold cursor-pointer">AUTO</button>
+            </div>
+            <div class="flex items-center justify-between text-body-sm">
+              <span class="text-on-surface-variant">Weekly Guard Status</span>
+              <span id="ana-weekly-guard" class="font-data-mono-sm text-profit font-bold">--</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1 border-t border-outline-variant/25">
+              <button onclick="handleResetRiskHalt('all')" type="button" class="px-2 py-1 rounded bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[9.5px] font-bold cursor-pointer">RESET ALL HALTS</button>
+              <button onclick="handleResetRiskHalt('daily_orders')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">DAILY ORDERS</button>
+              <button onclick="handleResetRiskHalt('weekly_loss')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">WEEKLY LOSS</button>
+              <button onclick="handleResetRiskHalt('daily_mtm')" type="button" class="px-2 py-1 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px] font-bold cursor-pointer">DAILY MTM</button>
             </div>
           </div>
 
@@ -2308,12 +2347,89 @@
         }
       }
 
+      function renderDeskBrokerArchive(archiveData) {
+        const dEl = document.getElementById('desk-arch-days');
+        const cEl = document.getElementById('desk-arch-counts');
+        const lEl = document.getElementById('desk-arch-live-pnl');
+        const bEl = document.getElementById('desk-arch-bt-pnl');
+        const rEl = document.getElementById('desk-bt-archive-rows');
+        if (!rEl) return;
+        const arch = archiveData || {};
+        const days = Number(arch.archived_days || 0);
+        const ords = Number(arch.total_orders || 0);
+        const trds = Number(arch.total_trades || 0);
+        const liveP = Number(arch.live_total_pnl || 0);
+        const btP = Number(arch.overlap_bt_net_pnl || 0);
+        if (dEl) dEl.textContent = String(days);
+        if (cEl) cEl.textContent = `${ords} / ${trds}`;
+        if (lEl) {
+          lEl.textContent = A.fmtSignedINR(liveP, 0);
+          lEl.className = `font-bold tabular-nums ${liveP >= 0 ? 'text-profit' : 'text-loss'}`;
+        }
+        if (bEl) {
+          bEl.textContent = A.fmtSignedINR(btP, 0);
+          bEl.className = `font-bold tabular-nums ${btP >= 0 ? 'text-profit' : 'text-loss'}`;
+        }
+        const rows = Array.isArray(arch.by_date) ? arch.by_date : [];
+        if (!rows.length) {
+          const rng = (arch.start_date || arch.end_date) ? `${arch.start_date || '..'} → ${arch.end_date || '..'}` : 'selected range';
+          rEl.innerHTML = `<div class="p-2.5 rounded-lg bg-surface-container text-on-surface-variant">No live Shoonya broker archive records in ${esc(rng)}. Click <b>SYNC ARCHIVE</b> during/after live sessions to snapshot orders, trades &amp; P&amp;L.</div>`;
+          return;
+        }
+        rEl.innerHTML = rows.map(row => {
+          const lp = Number(row.total_pnl || 0);
+          const bp = Number(row.bt_net_pnl || 0);
+          const syms = (row.symbols || []).slice(0, 3).join(', ');
+          return `<div class="p-2 rounded-lg bg-surface-container flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-on-surface">${esc(row.date || '')} <span class="font-normal text-on-surface-variant">(${Number(row.orders_count || 0)}o/${Number(row.trades_count || 0)}t)</span></div>
+              ${syms ? `<div class="text-[10px] text-on-surface-variant truncate">${esc(syms)}</div>` : ''}
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-bold ${lp >= 0 ? 'text-profit' : 'text-loss'}">Live ${A.fmtSignedINR(lp, 0)}</div>
+              <div class="text-[10px] ${bp >= 0 ? 'text-profit' : 'text-loss'}">BT ${A.fmtSignedINR(bp, 0)} (${Number(row.bt_trades || 0)}t)</div>
+            </div>
+          </div>`;
+        }).join('');
+      }
+
+      window.setDeskBtToday = () => {
+        const ist = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+        const f = document.getElementById('bt-run-from');
+        const t = document.getElementById('bt-run-to');
+        if (f) f.value = ist;
+        if (t) t.value = ist;
+        runDesktopBacktest(true);
+      };
+
+      window.clearDeskBtDates = () => {
+        const f = document.getElementById('bt-run-from');
+        const t = document.getElementById('bt-run-to');
+        if (f) f.value = '';
+        if (t) t.value = '';
+      };
+
+      window.handleSyncBrokerArchive = async () => {
+        const btn = document.getElementById('btn-desk-sync-archive');
+        if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'SYNCING...');
+        try {
+          await A.api.syncBrokerArchive();
+          await loadBacktest();
+          A.showToast('Broker archive synced from Shoonya');
+        } catch (err) {
+          A.showToast(err.message || 'Archive sync failed', 'error');
+        } finally {
+          if (btn && A.setButtonLoading) A.setButtonLoading(btn, false);
+        }
+      };
+
       async function loadBacktest() {
         try {
           const res = await A.api.getBacktestTrades();
           backtestTrades = res.trades || [];
           backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
+          if (res.broker_archive) renderDeskBrokerArchive(res.broker_archive);
           if (!backtestTrades.length && !deskBtAutoRan) {
             deskBtAutoRan = true;
             await runDesktopBacktest(false);
@@ -2328,9 +2444,20 @@
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
+          const fromDate = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+          const toDate = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
+          if (fromDate || toDate) {
+            btHorizon = 'ALL';
+            document.querySelectorAll('.bt-horizon').forEach(x => {
+              const act = x.getAttribute('data-horizon') === 'ALL';
+              x.className = act ? 'bt-horizon px-3 py-1 rounded bg-surface-container-high text-primary font-label-caps text-label-caps font-bold cursor-pointer' : 'bt-horizon px-3 py-1 rounded text-on-surface-variant font-label-caps text-label-caps cursor-pointer';
+            });
+          }
           const res = await A.api.runBacktest({
             strategy_profile: strat,
             indices: btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [btIndex],
+            start_date: fromDate || null,
+            end_date: toDate || null,
             lookback_days: Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365),
             data_source: (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),
@@ -2344,6 +2471,7 @@
           backtestTrades = res.trades || [];
           backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
+          renderDeskBrokerArchive(res.broker_archive);
           renderBacktest();
           A.showToast(res.message || 'Backtest complete');
         } catch (err) {

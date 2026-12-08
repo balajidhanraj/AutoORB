@@ -3097,6 +3097,16 @@
       killSwitch: () => postJson('/api/kill-switch'),
       oauthLogin: () => postJson('/api/oauth-login'),
       refreshBroker: () => postJson('/api/broker/refresh'),
+      getBrokerArchive: (params = {}) => {
+        const qs = new URLSearchParams();
+        if (params.session_date) qs.set('session_date', params.session_date);
+        if (params.start_date) qs.set('start_date', params.start_date);
+        if (params.end_date) qs.set('end_date', params.end_date);
+        if (params.limit) qs.set('limit', String(params.limit));
+        const suffix = qs.toString() ? ('?' + qs.toString()) : '';
+        return request('/api/broker/archive' + suffix, { silent: true, timeoutMs: 15000 });
+      },
+      syncBrokerArchive: () => postJson('/api/broker/archive/sync', {}),
       syncBackupIp: (ip = '') => postJson('/api/broker/sync-backup-ip', { ip }),
       connectBrokerLegacy: (payload) => postJson('/api/broker/connect', payload),
       brokerFunds: (amount, action) => postJson('/api/broker/funds', { amount, action }),

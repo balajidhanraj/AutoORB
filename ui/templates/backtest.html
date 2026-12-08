@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=27"></script>
+  <script src="/static/api_client.js?v=28"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -117,6 +117,11 @@
             <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
             <span>Plan B (Wed 0.75%)</span>
           </label>
+          <label for="bt-run-from" class="font-label-caps text-[10px] text-on-surface-variant">From</label>
+          <input id="bt-run-from" type="date" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
+          <label for="bt-run-to" class="font-label-caps text-[10px] text-on-surface-variant">To</label>
+          <input id="bt-run-to" type="date" class="h-8 px-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-data-mono-sm text-on-surface"/>
+          <button type="button" onclick="setBtPageToday()" class="h-8 px-2.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">TODAY</button>
           <button id="bt-run-live-btn" type="button" class="h-8 px-3.5 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN LIVE BACKTEST</button>
         </div>
         <span id="bt-source-badge" class="px-2.5 py-1 rounded-lg bg-surface-container text-profit font-data-mono-sm text-[11px] font-bold">SOURCE: AUTO</span>
@@ -143,6 +148,9 @@
 
     <!-- Client-Side Per-Index Lot Size Filter & Intraday Required Capital Panel -->
     <section id="bt-lot-capital-root"></section>
+
+    <!-- Broker Archive vs Backtest Strip -->
+    <section id="bt-broker-archive-strip" class="hidden bg-surface-container-low glass-panel rounded-xl p-3.5 space-y-2"></section>
 
     <!-- Full Backtest Insights Suite (7 KPIs, Run Summary Equity Curve, Year/Heatmap, Transactions Analytics) -->
     <section id="bt-insights-root"></section>
@@ -249,17 +257,54 @@
         el.textContent = `${btSource || 'AUTO'} • ${profLbl}${cov}`;
       }
 
+      function renderBrokerArchiveStrip(arch) {
+        const el = document.getElementById('bt-broker-archive-strip');
+        if (!el) return;
+        const rows = Array.isArray(arch && arch.by_date) ? arch.by_date : [];
+        if (!rows.length && !(arch && Number(arch.total_orders || 0) > 0)) {
+          el.classList.add('hidden');
+          return;
+        }
+        el.classList.remove('hidden');
+        const liveP = Number(arch.live_total_pnl || 0);
+        const btP = Number(arch.overlap_bt_net_pnl || 0);
+        el.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="font-label-caps text-[10px] text-profit font-bold uppercase">SHOONYA BROKER ARCHIVE VS BACKTEST (${Number(arch.archived_days || 0)}D)</span>
+              <span class="font-data-mono-sm text-xs text-on-surface-variant ml-2">Orders: ${Number(arch.total_orders || 0)} • Trades: ${Number(arch.total_trades || 0)}</span>
+            </div>
+            <div class="flex items-center gap-3 font-data-mono-sm text-xs font-bold">
+              <span class="${liveP >= 0 ? 'text-profit' : 'text-loss'}">Shoonya Live: ${A.fmtSignedINR(liveP, 0)}</span>
+              <span class="${btP >= 0 ? 'text-profit' : 'text-loss'}">Backtest (Same Days): ${A.fmtSignedINR(btP, 0)}</span>
+            </div>
+          </div>` + (rows.length ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-data-mono-sm text-[11px]">${rows.slice(0, 6).map(r => `<div class="p-2 rounded bg-surface-container flex justify-between"><span>${r.date}</span><span class="${Number(r.total_pnl || 0) >= 0 ? 'text-profit' : 'text-loss'}">L:${A.fmtSignedINR(r.total_pnl || 0, 0)} / B:${A.fmtSignedINR(r.bt_net_pnl || 0, 0)}</span></div>`).join('')}</div>` : '');
+      }
+
+      window.setBtPageToday = () => {
+        const ist = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+        const f = document.getElementById('bt-run-from');
+        const t = document.getElementById('bt-run-to');
+        if (f) f.value = ist;
+        if (t) t.value = ist;
+        runLiveBacktest(true);
+      };
+
       async function runLiveBacktest(forceRefresh = false) {
         const btn = document.getElementById('bt-run-live-btn');
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
           const strat = (document.getElementById('bt-run-strategy') && document.getElementById('bt-run-strategy').value) || 'NIFTY_04011_ST';
+          const fromDate = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
+          const toDate = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
           const lookback = Number((document.getElementById('bt-run-lookback') && document.getElementById('bt-run-lookback').value) || 365);
           const source = (document.getElementById('bt-run-source') && document.getElementById('bt-run-source').value) || 'AUTO';
           const indices = btIndex === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [btIndex];
           const useWd = document.getElementById('bt-run-weekday-sched') ? document.getElementById('bt-run-weekday-sched').checked : true;
+          if (fromDate || toDate) btHorizon = 'ALL';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
+            start_date: fromDate || null,
+            end_date: toDate || null,
             lookback_days: lookback,
             data_source: source,
             force_refresh: forceRefresh,
@@ -271,6 +316,7 @@
           allTrades = (res.trades || []).map(t => normalizeTrade(t, 'BACKTEST'));
           btMeta = res.meta || {};
           btSource = res.data_source || btMeta.data_source || source;
+          renderBrokerArchiveStrip(res.broker_archive);
           updateSourceBadge();
           renderBacktest();
           A.showToast(res.message || `Backtest complete (${btSource})`, 'info');
@@ -317,6 +363,7 @@
           }
           merged.sort((a, b) => (a.date + a.in_t).localeCompare(b.date + b.in_t));
           allTrades = merged;
+          if (btRes && btRes.broker_archive) renderBrokerArchiveStrip(btRes.broker_archive);
           updateSourceBadge();
           renderLiveStrip();
           renderBacktest();

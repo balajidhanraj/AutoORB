@@ -504,14 +504,22 @@ class BrokerArchiveStore:
         session_date: Optional[str] = None,
         user_id: Optional[str] = None,
         limit: int = 100,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
     ) -> Dict[str, Any]:
         await self._ensure_tables_async()
         eng = self._ensure_engine()
         clauses = ["1=1"]
-        params: Dict[str, Any] = {"lim": max(1, min(500, int(limit)))}
+        params: Dict[str, Any] = {"lim": max(1, min(1000, int(limit)))}
         if session_date:
             clauses.append("session_date = :sd")
-            params["sd"] = session_date.strip()
+            params["sd"] = session_date.strip()[:10]
+        if start_date:
+            clauses.append("session_date >= :start_d")
+            params["start_d"] = start_date.strip()[:10]
+        if end_date:
+            clauses.append("session_date <= :end_d")
+            params["end_d"] = end_date.strip()[:10]
         if user_id:
             clauses.append("user_id = :uid")
             params["uid"] = user_id.strip().upper()
@@ -544,7 +552,7 @@ class BrokerArchiveStore:
                            prc, avgprc, trgprc, status, ordersource, remarks, rejreason, raw_json
                     FROM broker_orders
                     WHERE {where_sql}
-                    ORDER BY updated_at DESC
+                    ORDER BY session_date DESC, updated_at DESC
                     LIMIT :lim
                     """
                 ),
@@ -559,7 +567,7 @@ class BrokerArchiveStore:
                            exch, tsym, trantype, prd, flqty, flprc, ordersource, remarks, raw_json
                     FROM broker_trades
                     WHERE {where_sql}
-                    ORDER BY updated_at DESC
+                    ORDER BY session_date DESC, updated_at DESC
                     LIMIT :lim
                     """
                 ),
@@ -576,7 +584,7 @@ class BrokerArchiveStore:
                            rpnl, urmtom, total_pnl, raw_json
                     FROM broker_positions
                     WHERE {where_sql}
-                    ORDER BY updated_at DESC
+                    ORDER BY session_date DESC, updated_at DESC
                     LIMIT :lim
                     """
                 ),
@@ -593,9 +601,65 @@ class BrokerArchiveStore:
                 if row.get("tsym")
             }
         )
+
+        day_map: Dict[str, Dict[str, Any]] = {}
+
+        def _day_bucket(d_str: str) -> Dict[str, Any]:
+            if d_str not in day_map:
+                day_map[d_str] = {
+                    "date": d_str,
+                    "orders_count": 0,
+                    "trades_count": 0,
+                    "positions_count": 0,
+                    "realized_pnl": 0.0,
+                    "unrealized_pnl": 0.0,
+                    "total_pnl": 0.0,
+                    "_syms": set(),
+                }
+            return day_map[d_str]
+
+        for o in orders:
+            sd = str(o.get("session_date") or "").strip()[:10]
+            if not sd:
+                continue
+            b = _day_bucket(sd)
+            b["orders_count"] += 1
+            if o.get("tsym"):
+                b["_syms"].add(str(o["tsym"]))
+
+        for tr in trades:
+            sd = str(tr.get("session_date") or "").strip()[:10]
+            if not sd:
+                continue
+            b = _day_bucket(sd)
+            b["trades_count"] += 1
+            if tr.get("tsym"):
+                b["_syms"].add(str(tr["tsym"]))
+
+        for pos in positions:
+            sd = str(pos.get("session_date") or "").strip()[:10]
+            if not sd:
+                continue
+            b = _day_bucket(sd)
+            b["positions_count"] += 1
+            b["realized_pnl"] = round(b["realized_pnl"] + float(pos.get("rpnl") or 0.0), 2)
+            b["unrealized_pnl"] = round(b["unrealized_pnl"] + float(pos.get("urmtom") or 0.0), 2)
+            b["total_pnl"] = round(b["realized_pnl"] + b["unrealized_pnl"], 2)
+            if pos.get("tsym"):
+                b["_syms"].add(str(pos["tsym"]))
+
+        by_date: List[Dict[str, Any]] = []
+        for sd in sorted(day_map.keys(), reverse=True):
+            row = day_map[sd]
+            row["symbols"] = sorted(row.pop("_syms"))
+            by_date.append(row)
+
         return {
             "ok": True,
+            "start_date": (start_date or session_date or "").strip()[:10],
+            "end_date": (end_date or session_date or "").strip()[:10],
             "summary": {
+                "archived_days": len(by_date),
                 "total_snapshots": len(snapshots),
                 "total_orders": len(orders),
                 "total_trades": len(trades),
@@ -606,6 +670,7 @@ class BrokerArchiveStore:
                 "distinct_symbols": distinct_syms,
                 "latest_snapshot": snapshots[0] if snapshots else None,
             },
+            "by_date": by_date,
             "snapshots": snapshots,
             "orders": orders,
             "trades": trades,
@@ -617,16 +682,24 @@ class BrokerArchiveStore:
         session_date: Optional[str] = None,
         user_id: Optional[str] = None,
         limit: int = 100,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Query archived LIVE broker data and aggregate P&L/activity summary for analysis."""
         if self._loop is None:
-            return {"ok": False, "error": "Archive DB loop unavailable", "summary": {}}
+            return {"ok": False, "error": "Archive DB loop unavailable", "summary": {}, "by_date": []}
         try:
             fut = asyncio.run_coroutine_threadsafe(
-                self._query_archive_async(session_date=session_date, user_id=user_id, limit=limit),
+                self._query_archive_async(
+                    session_date=session_date,
+                    user_id=user_id,
+                    limit=limit,
+                    start_date=start_date,
+                    end_date=end_date,
+                ),
                 self._loop,
             )
             return fut.result(timeout=12.0)
         except Exception as exc:
             logger.warning("Failed querying broker archive: %s", f"{type(exc).__name__}: {exc}")
-            return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "summary": {}}
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "summary": {}, "by_date": []}

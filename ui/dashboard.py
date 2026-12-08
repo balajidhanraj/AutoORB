@@ -385,6 +385,89 @@ def create_app(orchestrator: Any) -> FastAPI:
             headers={"Content-Disposition": 'attachment; filename="autoorb_live_slippage_audit.csv"'},
         )
 
+    def _build_broker_archive_comparison(
+        trades: List[Dict[str, Any]],
+        start_date_str: str = "",
+        end_date_str: str = "",
+    ) -> Dict[str, Any]:
+        store = getattr(orchestrator, "broker_archive", None)
+        s_str = str(start_date_str or "").strip()[:10]
+        e_str = str(end_date_str or "").strip()[:10]
+        if store is None or not hasattr(store, "query_archive"):
+            return {
+                "ok": False,
+                "start_date": s_str,
+                "end_date": e_str,
+                "archived_days": 0,
+                "total_orders": 0,
+                "total_trades": 0,
+                "total_positions": 0,
+                "live_realized_pnl": 0.0,
+                "live_unrealized_pnl": 0.0,
+                "live_total_pnl": 0.0,
+                "overlap_bt_net_pnl": 0.0,
+                "overlap_bt_trades": 0,
+                "last_sync_ist": None,
+                "by_date": [],
+            }
+        try:
+            arch = store.query_archive(
+                start_date=s_str or None,
+                end_date=e_str or None,
+                limit=500,
+            )
+        except Exception as exc:
+            arch = {"ok": False, "error": str(exc), "summary": {}, "by_date": []}
+
+        summary = arch.get("summary") or {}
+        by_date = arch.get("by_date") or []
+
+        bt_by_date: Dict[str, Dict[str, Any]] = {}
+        for tr in trades or []:
+            d_str = str(tr.get("date") or "").strip()[:10]
+            if not d_str:
+                continue
+            pnl = float(tr.get("net") if tr.get("net") is not None else tr.get("net_pnl") or tr.get("pnl") or 0.0)
+            b = bt_by_date.setdefault(d_str, {"net": 0.0, "trades": 0})
+            b["net"] = round(b["net"] + pnl, 2)
+            b["trades"] += 1
+
+        enriched_days: List[Dict[str, Any]] = []
+        overlap_bt_net = 0.0
+        overlap_bt_trades = 0
+        for row in by_date:
+            d_str = str(row.get("date") or "")[:10]
+            bt_info = bt_by_date.get(d_str, {"net": 0.0, "trades": 0})
+            live_tot = float(row.get("total_pnl") or 0.0)
+            bt_net = float(bt_info["net"])
+            overlap_bt_net = round(overlap_bt_net + bt_net, 2)
+            overlap_bt_trades += int(bt_info["trades"])
+            enriched_days.append(
+                {
+                    **row,
+                    "bt_net_pnl": bt_net,
+                    "bt_trades": int(bt_info["trades"]),
+                    "delta_pnl": round(live_tot - bt_net, 2),
+                }
+            )
+
+        return {
+            "ok": bool(arch.get("ok")),
+            "start_date": s_str,
+            "end_date": e_str,
+            "archived_days": len(enriched_days),
+            "total_orders": int(summary.get("total_orders") or 0),
+            "total_trades": int(summary.get("total_trades") or 0),
+            "total_positions": int(summary.get("total_positions") or 0),
+            "live_realized_pnl": round(float(summary.get("total_realized_pnl") or 0.0), 2),
+            "live_unrealized_pnl": round(float(summary.get("total_unrealized_pnl") or 0.0), 2),
+            "live_total_pnl": round(float(summary.get("total_pnl") or 0.0), 2),
+            "overlap_bt_net_pnl": round(overlap_bt_net, 2),
+            "overlap_bt_trades": overlap_bt_trades,
+            "last_sync_ist": getattr(store, "last_archive_time_ist", None),
+            "by_date": enriched_days[:30],
+        }
+
     @app.get("/api/backtest/trades")
     def api_backtest_trades() -> JSONResponse:
         import json
@@ -397,6 +480,11 @@ def create_app(orchestrator: Any) -> FastAPI:
             cached_meta = cached.get("meta") or {}
             meta_cap = float(cached_meta.get("capital") or eff_cap or 100000.0)
             insights = cached.get("insights") or compute_backtest_insights(data, capital=meta_cap)
+            ba_cmp = _build_broker_archive_comparison(
+                data,
+                cached_meta.get("start_date", ""),
+                cached_meta.get("end_date", ""),
+            )
             return JSONResponse(
                 content={
                     "ok": True,
@@ -404,6 +492,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                     "trades": data,
                     "summary": cached.get("summary") or {},
                     "insights": insights,
+                    "broker_archive": ba_cmp,
                     "data_source": cached.get("data_source", "IN_MEMORY"),
                     "meta": cached_meta,
                 }
@@ -429,6 +518,11 @@ def create_app(orchestrator: Any) -> FastAPI:
                     except Exception:
                         summary = {}
                 insights = compute_backtest_insights(data, capital=meta_cap)
+                ba_cmp = _build_broker_archive_comparison(
+                    data,
+                    meta.get("start_date", ""),
+                    meta.get("end_date", ""),
+                )
                 return JSONResponse(
                     content={
                         "ok": True,
@@ -436,6 +530,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                         "trades": data,
                         "summary": summary,
                         "insights": insights,
+                        "broker_archive": ba_cmp,
                         "data_source": meta.get("data_source", "LOCAL_CACHE"),
                         "meta": meta,
                     }
@@ -659,6 +754,11 @@ def create_app(orchestrator: Any) -> FastAPI:
                 (out_dir / "trades_minified.json").write_text(json.dumps(trades, separators=(",", ":")), encoding="utf-8")
                 (out_dir / "backtest_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+            ba_cmp = _build_broker_archive_comparison(
+                trades,
+                req.start_date or meta.get("start_date", ""),
+                req.end_date or meta.get("end_date", ""),
+            )
             return JSONResponse(
                 content={
                     "ok": True,
@@ -666,6 +766,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                     "trades": trades,
                     "summary": summary,
                     "insights": insights,
+                    "broker_archive": ba_cmp,
                     "data_source": data_meta["source"],
                     "data_meta": data_meta,
                     "meta": meta,
@@ -755,12 +856,16 @@ def create_app(orchestrator: Any) -> FastAPI:
     @app.get("/api/broker/archive")
     def api_broker_archive(
         session_date: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
         user_id: Optional[str] = None,
         limit: int = 100,
     ) -> JSONResponse:
         return JSONResponse(
             content=orchestrator.broker_archive.query_archive(
                 session_date=session_date,
+                start_date=start_date,
+                end_date=end_date,
                 user_id=user_id,
                 limit=limit,
             )

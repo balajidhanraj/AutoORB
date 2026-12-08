@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=27"></script>
+  <script src="/static/api_client.js?v=28"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -993,15 +993,28 @@
             <label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Order Cutoff</label>
             <input id="m-bt-end" type="time" value="14:00" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
           </div>
+          <div>
+            <label for="m-bt-from" class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">From Date</label>
+            <input id="m-bt-from" type="date" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+          </div>
+          <div>
+            <label for="m-bt-to" class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">To Date</label>
+            <input id="m-bt-to" type="date" class="w-full h-9 px-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-data-mono-sm"/>
+          </div>
         </div>
-        <div class="flex items-center justify-between gap-2 pt-0.5">
+        <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
           <label class="inline-flex items-center gap-1.5 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
             <input id="m-bt-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
             <span>Plan B (Wed 0.75%)</span>
           </label>
-          <span class="font-label-caps text-[9.5px] text-on-surface-variant">NF:M·T·F | BNF:T·F | SX:T·Th·F</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="setMobBtToday()" class="px-2 py-0.5 rounded bg-surface-container-high text-profit font-label-caps text-[9.5px] font-bold">TODAY</button>
+            <button type="button" onclick="clearMobBtDates()" class="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px]">CLEAR</button>
+            <span class="font-label-caps text-[9.5px] text-on-surface-variant">NF:M·T·F | BNF:T·F | SX:T·Th·F</span>
+          </div>
         </div>
         <button id="m-bt-run-btn" onclick="runMobileBacktest(true)" type="button" class="w-full h-9 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN ON-THE-FLY BACKTEST</button>
+        <div id="m-bt-archive-card" class="hidden p-2 rounded-lg bg-surface-container border border-outline-variant/30 font-data-mono-sm text-[11px] space-y-1"></div>
       </div>
 
       <!-- Filter Pills -->
@@ -2086,6 +2099,7 @@
             mBtTrades = res.trades || [];
             mBtMeta = res.meta || {};
             if (res.data_source && !mBtMeta.data_source) mBtMeta.data_source = res.data_source;
+            if (res.broker_archive) renderMobBrokerArchive(res.broker_archive);
             if (!mBtTrades.length && !mBtAutoRan) {
               mBtAutoRan = true;
               await runMobileBacktest(false);
@@ -2098,14 +2112,50 @@
         renderMobileBacktest();
       };
 
+      function renderMobBrokerArchive(arch) {
+        const el = document.getElementById('m-bt-archive-card');
+        if (!el) return;
+        const rows = Array.isArray(arch && arch.by_date) ? arch.by_date : [];
+        if (!rows.length && !(arch && Number(arch.total_orders || 0) > 0)) {
+          el.classList.add('hidden');
+          return;
+        }
+        el.classList.remove('hidden');
+        const lp = Number(arch.live_total_pnl || 0);
+        const bp = Number(arch.overlap_bt_net_pnl || 0);
+        el.innerHTML = `<div class="flex items-center justify-between"><span class="font-label-caps text-[9.5px] text-profit font-bold">BROKER ARCHIVE (${Number(arch.archived_days || 0)}D)</span><span class="font-bold"><span class="${lp >= 0 ? 'text-profit' : 'text-loss'}">L:${A.fmtSignedINR(lp, 0)}</span> / <span class="${bp >= 0 ? 'text-profit' : 'text-loss'}">BT:${A.fmtSignedINR(bp, 0)}</span></span></div>`
+          + rows.slice(0, 3).map(r => `<div class="flex justify-between text-[10px] text-on-surface-variant"><span>${r.date} (${r.orders_count}o/${r.trades_count}t)</span><span>L:${A.fmtSignedINR(r.total_pnl || 0, 0)} | B:${A.fmtSignedINR(r.bt_net_pnl || 0, 0)}</span></div>`).join('');
+      }
+
+      window.setMobBtToday = () => {
+        const ist = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+        const f = document.getElementById('m-bt-from');
+        const t = document.getElementById('m-bt-to');
+        if (f) f.value = ist;
+        if (t) t.value = ist;
+        runMobileBacktest(true);
+      };
+
+      window.clearMobBtDates = () => {
+        const f = document.getElementById('m-bt-from');
+        const t = document.getElementById('m-bt-to');
+        if (f) f.value = '';
+        if (t) t.value = '';
+      };
+
       window.runMobileBacktest = async (forceRefresh = false) => {
         const btn = document.getElementById('m-bt-run-btn');
         if (btn && A.setButtonLoading) A.setButtonLoading(btn, true, 'FETCHING FINVASIA...');
         try {
           const strat = (document.getElementById('m-bt-strategy') && document.getElementById('m-bt-strategy').value) || 'NIFTY_04011_ST';
+          const fromDate = (document.getElementById('m-bt-from') && document.getElementById('m-bt-from').value) || '';
+          const toDate = (document.getElementById('m-bt-to') && document.getElementById('m-bt-to').value) || '';
+          if (fromDate || toDate) mBtHorizon = 'ALL';
           const res = await A.api.runBacktest({
             strategy_profile: strat,
             indices: mBtIdx === 'ALL' ? ['NIFTY', 'BANKNIFTY', 'SENSEX'] : [mBtIdx],
+            start_date: fromDate || null,
+            end_date: toDate || null,
             lookback_days: Number((document.getElementById('m-bt-lookback') && document.getElementById('m-bt-lookback').value) || 365),
             data_source: (document.getElementById('m-bt-source') && document.getElementById('m-bt-source').value) || 'AUTO',
             force_refresh: Boolean(forceRefresh),
@@ -2119,6 +2169,7 @@
           mBtTrades = res.trades || [];
           mBtMeta = res.meta || {};
           if (res.data_source && !mBtMeta.data_source) mBtMeta.data_source = res.data_source;
+          renderMobBrokerArchive(res.broker_archive);
           renderMobileBacktest();
           A.showToast(res.message || 'Backtest complete');
         } catch (e) {

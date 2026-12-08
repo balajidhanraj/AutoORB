@@ -67,8 +67,10 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=17" in html
-            assert "/static/api_client.js?v=27" in html
+            assert "/static/api_client.js?v=28" in html
             assert "desk-exec-alert-banner" in html
+            assert "desk-bt-archive-card" in html
+            assert "bt-run-from" in html and "bt-run-to" in html
             assert "Josefin+Sans" in html and "Dancing+Script" in html
             assert "/static/icon-192.png" in html
             assert "handleMilestoneControl" in html
@@ -96,8 +98,9 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=17" in mhtml
-                assert "/static/api_client.js?v=27" in mhtml
+                assert "/static/api_client.js?v=28" in mhtml
                 assert "m-exec-alert-banner" in mhtml
+                assert "m-bt-from" in mhtml and "m-bt-to" in mhtml
                 assert "Josefin+Sans" in mhtml and "Dancing+Script" in mhtml
                 assert "/static/icon-192.png" in mhtml
                 assert "mControlMilestone" in mhtml
@@ -355,7 +358,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=17" in content
-    assert "./static/api_client.js?v=27" in content
+    assert "./static/api_client.js?v=28" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -562,6 +565,99 @@ def test_max_daily_loss_guardrail_and_halt_resets(tmp_path: Path) -> None:
             assert r_auto.status_code == 200
             assert r_auto.json()["is_custom_max_daily_loss"] is False
     finally:
+        asyncio.run(engine.dispose())
+
+
+def test_backtest_right_column_layout_and_custom_date_broker_archive(tmp_path: Path, monkeypatch) -> None:
+    """Verify #view-analytics lg:col-span-4 is sibling of lg:col-span-8, and custom date backtest returns broker_archive."""
+    import re
+    from datetime import date, datetime, time as dt_time
+    from config.settings import IST
+    from engine.candle_builder import Candle
+    import engine.backtest_insights as bi
+    import scripts.update_backtest_data as ubd
+
+    # 1. Structural HTML check: lg:col-span-4 must NOT be trapped inside lg:col-span-8
+    html = (ROOT_DIR / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    sec = html.split('id="view-analytics"')[1].split("</section>")[0]
+    opens = len(re.findall(r"<div\b", sec))
+    closes = len(re.findall(r"</div>", sec))
+    assert opens == closes, f"Unbalanced divs inside #view-analytics: {opens} opens vs {closes} closes"
+    idx8 = sec.find("lg:col-span-8")
+    idx4 = sec.find("lg:col-span-4")
+    assert 0 <= idx8 < idx4
+    between = sec[idx8:idx4]
+    depth = len(re.findall(r"<div\b", between)) - len(re.findall(r"</div>", between))
+    assert depth == 0, f"lg:col-span-4 is nested inside lg:col-span-8 (depth={depth})"
+
+    # 2. Seed BrokerArchiveStore with 2 dates & verify date-range query + /api/backtest/run comparison
+    orch, app, engine = _build_test_client(tmp_path)
+    try:
+        d1 = "2026-12-04"
+        d2 = "2026-12-08"
+        for sd, tsym, rpnl in ((d1, "NIFTY08DEC26C26000", 1850.0), (d2, "SENSEX26D1084900CE", -620.0)):
+            arch_res = orch.broker_archive.archive_live_snapshot(
+                {
+                    "connected": True,
+                    "user_id": "FA53975",
+                    "account_id": "FA53975",
+                    "cash": 80000.0,
+                    "net_available": 80000.0,
+                    "realized_pnl": rpnl,
+                    "unrealized_pnl": 0.0,
+                    "orders": [{"norenordno": f"ORD_{sd}", "tsym": tsym, "status": "COMPLETE", "trantype": "B", "qty": "65"}],
+                    "trades": [{"flid": f"FL_{sd}", "norenordno": f"ORD_{sd}", "tsym": tsym, "trantype": "B", "flqty": "65", "flprc": "100"}],
+                    "positions": [{"tsym": tsym, "exch": "NFO", "prd": "M", "netqty": "0", "rpnl": str(rpnl), "urmtom": "0"}],
+                },
+                session_date=sd,
+                sync=True,
+            )
+            assert arch_res["stored"] is True
+
+        q_range = orch.broker_archive.query_archive(start_date=d2, end_date=d2)
+        assert q_range["ok"] is True
+        assert q_range["summary"]["archived_days"] == 1
+        assert q_range["summary"]["total_pnl"] == -620.0
+        assert len(q_range["by_date"]) == 1 and q_range["by_date"][0]["date"] == d2
+
+        # 3. Verify recent Yahoo top-up merges newer bars onto stale local cache for custom end_date
+        bi.clear_in_memory_cache()
+        stale_bar = Candle(
+            timestamp=IST.localize(datetime(2026, 12, 4, 9, 15, 0)),
+            open=26000.0, high=26020.0, low=25990.0, close=26010.0, volume=100, is_closed=True,
+        )
+        fresh_bar = Candle(
+            timestamp=IST.localize(datetime(2026, 12, 8, 9, 15, 0)),
+            open=25900.0, high=25930.0, low=25895.0, close=25920.0, volume=120, is_closed=True,
+        )
+        monkeypatch.setattr(ubd, "load_candles_from_cache", lambda idx: [stale_bar])
+        monkeypatch.setattr(ubd, "load_vix_map", lambda: {})
+        monkeypatch.setattr(bi, "_fetch_yahoo_5m", lambda sym, s, e: [fresh_bar] if sym == "NIFTY" else [])
+
+        with TestClient(app) as client:
+            r_arch = client.get(f"/api/broker/archive?start_date={d1}&end_date={d1}")
+            assert r_arch.status_code == 200
+            assert r_arch.json()["summary"]["total_pnl"] == 1850.0
+
+            r_bt = client.post(
+                "/api/backtest/run",
+                json={
+                    "strategy_profile": "NIFTY_04011_ST",
+                    "indices": ["NIFTY"],
+                    "start_date": d2,
+                    "end_date": d2,
+                    "data_source": "AUTO",
+                    "force_refresh": True,
+                },
+            )
+            assert r_bt.status_code == 200
+            bt_body = r_bt.json()
+            assert bt_body["ok"] is True
+            assert bt_body["data_source"] == "LOCAL_CACHE+YAHOO_LIVE"
+            assert bt_body["broker_archive"]["archived_days"] == 1
+            assert bt_body["broker_archive"]["live_total_pnl"] == -620.0
+    finally:
+        bi.clear_in_memory_cache()
         asyncio.run(engine.dispose())
 
 

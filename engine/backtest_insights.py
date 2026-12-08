@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time as time_mod
 import urllib.request
@@ -309,13 +310,58 @@ def fetch_market_data_on_the_fly(
             if src_pref == "FINVASIA":
                 raise RuntimeError("Finvasia Shoonya returned no 5m candles; verify broker login session.")
 
-    # 2. Local cache / monkeypatched loader fallback
+    # 2. Local cache / monkeypatched loader fallback (+ recent Yahoo top-up when eff_end is newer)
     if src_pref in {"AUTO", "CACHE"}:
         try:
             candles_by_idx = {idx: ubd.load_candles_from_cache(idx) for idx in indices}
             vix_map = ubd.load_vix_map()
             if any(candles_by_idx.values()):
-                return candles_by_idx, vix_map, _coverage_metadata("LOCAL_CACHE", candles_by_idx, vix_map)
+                source_lbl = "LOCAL_CACHE"
+                today_ist = datetime.now(IST).date()
+                allow_topup = src_pref == "AUTO" and (
+                    not os.getenv("PYTEST_CURRENT_TEST") or force_refresh or end_date is not None
+                )
+                if allow_topup and (today_ist - eff_end).days <= 58:
+                    appended_any = False
+                    earliest_topup: Optional[date] = None
+                    for idx, bars in list(candles_by_idx.items()):
+                        if not bars:
+                            continue
+                        last_cached = bars[-1].timestamp.date()
+                        target_end = min(eff_end, today_ist)
+                        if target_end > last_cached and (today_ist - last_cached).days <= 58:
+                            topup_start = max(last_cached - timedelta(days=5), eff_start - timedelta(days=10))
+                            earliest_topup = topup_start if earliest_topup is None else min(earliest_topup, topup_start)
+                            try:
+                                extra = _get_cached_or_fetch(
+                                    ("YAHOO", idx, topup_start.isoformat(), target_end.isoformat()),
+                                    force_refresh,
+                                    lambda i=idx, s=topup_start, e=target_end: _fetch_yahoo_5m(i, s, e),
+                                )
+                                if extra:
+                                    merged = {b.timestamp: b for b in bars}
+                                    prev_len = len(merged)
+                                    for b in extra:
+                                        merged[b.timestamp] = b
+                                    if len(merged) > prev_len:
+                                        appended_any = True
+                                    candles_by_idx[idx] = sorted(merged.values(), key=lambda x: x.timestamp)
+                            except Exception:
+                                pass
+                    if appended_any and earliest_topup is not None:
+                        source_lbl = "LOCAL_CACHE+YAHOO_LIVE"
+                        try:
+                            vix_extra = _get_cached_or_fetch(
+                                ("YAHOO", "INDIAVIX", earliest_topup.isoformat(), eff_end.isoformat()),
+                                force_refresh,
+                                lambda s=earliest_topup, e=eff_end: _fetch_yahoo_5m("INDIAVIX", s, e),
+                            )
+                            for vb in vix_extra or []:
+                                if vb.close > 0:
+                                    vix_map[vb.timestamp] = float(vb.close)
+                        except Exception:
+                            pass
+                return candles_by_idx, vix_map, _coverage_metadata(source_lbl, candles_by_idx, vix_map)
         except FileNotFoundError:
             if src_pref == "CACHE":
                 raise
