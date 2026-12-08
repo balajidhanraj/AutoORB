@@ -1,0 +1,393 @@
+"""Unit tests verifying live-broker order safety, 401 re-auth urgency, SL retry, and two-way reconciliation."""
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from datetime import date, datetime, time as dt_time, timedelta
+from pathlib import Path
+from typing import Any, Dict, List
+from unittest.mock import MagicMock
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from broker.instrument_mapper import InstrumentContract, InstrumentMapper
+from broker.shoonya_client import ShoonyaClient
+from config.settings import IST, AppSettings
+from engine.risk_manager import ActivePosition, PositionState, RiskManager
+from engine.strategy_orb import ORBSignal
+from main import TradingSystemOrchestrator
+
+
+def _ist_dt(year: int, month: int, day: int, hour: int, minute: int, second: int = 0) -> datetime:
+    return IST.localize(datetime(year, month, day, hour, minute, second))
+
+
+def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
+    defaults: Dict[str, Any] = {
+        "mode": "LIVE",
+        "strategy_profile": "NIFTY_04011_ST",
+        "token_file_path": str(tmp_path / "daily_token.json"),
+        "data_dir": str(tmp_path / "data"),
+        "log_dir": str(tmp_path / "logs"),
+        "sebi_algo_id": "ALGO_TEST_2026",
+        "shoonya_user_id": "TESTUSER",
+        "shoonya_account_id": "TESTUSER",
+        "enable_nifty_trading": True,
+        "enable_banknifty_trading": True,
+        "enable_sensex_trading": True,
+        "use_weekday_schedule": False,
+        "capital": 100000.0,
+        "max_daily_loss": 5000.0,
+        "nifty_04011_be_trigger_mtm": 5000.0,
+        "nifty_04011_be_lock_mtm": 300.0,
+        "nifty_04011_be_after_time": dt_time(12, 0, 0),
+        "entry_cancel_timeout_sec": 20.0,
+        "entry_modify_timeout_sec": 10.0,
+    }
+    defaults.update(overrides)
+    return AppSettings(**defaults)
+
+
+def _sample_contract(index_name: str = "NIFTY", tsym: str = "NIFTY08DEC26C26050", qty: int = 65) -> InstrumentContract:
+    return InstrumentContract(
+        index_name=index_name,
+        tradingsymbol=tsym,
+        token="42458",
+        exchange="BFO" if index_name == "SENSEX" else "NFO",
+        lot_size=qty,
+        strike=26050,
+        option_type="CE",
+        expiry=date(2026, 12, 8),
+    )
+
+
+def _sample_live_pos(
+    index_name: str = "NIFTY",
+    tsym: str = "NIFTY08DEC26C26050",
+    qty: int = 65,
+    entry_px: float = 64.10,
+    sl_oid: str | None = "SL_100",
+    sl_trig: float = 0.5,
+) -> ActivePosition:
+    c = _sample_contract(index_name=index_name, tsym=tsym, qty=qty)
+    return ActivePosition(
+        trade_id="TRD-TEST0001",
+        index_name=index_name,
+        contract=c,
+        signal_type="CE",
+        state=PositionState.OPEN_FULL,
+        initial_qty=qty,
+        remaining_qty=qty,
+        entry_order_id="ENT_100",
+        entry_limit_price=entry_px + 2.0,
+        entry_submitted_monotonic=time.monotonic() - 120.0,
+        entry_avg_price=entry_px,
+        entry_time=datetime.now(IST) - timedelta(minutes=10),
+        sl_order_id=sl_oid,
+        sl_trigger_price=sl_trig,
+        sl_limit_price=max(0.05, sl_trig - 5.0),
+        last_ltp=entry_px + 2.0,
+        highest_ltp=entry_px + 65.0,
+        product_type="M",
+        position_key=index_name,
+        strategy_mode="NIFTY_04011_ST",
+        pure_supertrend_trail=True,
+        highest_mtm=4186.0,
+        signal_entry_ltp=entry_px - 1.0,
+    )
+
+
+def test_live_exit_failure_keeps_position_exiting_and_retries_to_close(tmp_path: Path) -> None:
+    """LIVE exit on 401/failed place_order MUST keep position open in EXITING, raise alert, and retry cleanly."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.return_value = {"stat": "Ok", "result": "SL_100"}
+    mock_api.place_order.return_value = None  # Simulate 401/None failure
+    mock_api.get_order_book.return_value = [{"norenordno": "SL_100", "status": "CANCELED"}]
+    mock_api.get_positions.return_value = [{"tsym": "NIFTY08DEC26C26050", "netqty": "65"}]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    notifier = MagicMock()
+    rm = RiskManager(settings, client, InstrumentMapper(client), notifier=notifier)
+    pos = _sample_live_pos()
+    rm.positions["NIFTY"] = pos
+
+    closed = rm.exit_position("NIFTY", reason="BE_PROFIT_LOCK")
+    assert closed is False
+    assert "NIFTY" in rm.positions
+    assert rm.positions["NIFTY"].state == PositionState.EXITING
+    assert len(rm.completed_trades) == 0
+    alerts = rm.get_execution_alerts()
+    assert len(alerts) == 1
+    assert alerts[0]["code"] == "LIVE_EXIT_PLACE_FAILED"
+    assert notifier.send_async.called
+
+    # Session recovers -> pending exit retry succeeds and closes cleanly
+    mock_api.place_order.return_value = {"stat": "Ok", "norenordno": "SELL_200"}
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_100", "status": "CANCELED"},
+        {"norenordno": "SELL_200", "status": "COMPLETE", "avgprc": "65.50"},
+    ]
+    retried = rm.check_pending_exits(now_monotonic=pos.last_exit_attempt_monotonic + 6.0)
+    assert retried is True
+    assert "NIFTY" not in rm.positions
+    assert len(rm.completed_trades) == 1
+    assert rm.completed_trades[0].exit_price == 65.50
+    assert rm.completed_trades[0].exit_reason == "BE_PROFIT_LOCK"
+    assert rm.get_execution_alerts() == []
+
+
+def test_live_exit_does_not_sell_twice_when_sl_already_complete(tmp_path: Path) -> None:
+    """If resting SL already filled COMPLETE right before manual/BE exit, do NOT place duplicate SELL."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.return_value = {"stat": "Not_Ok", "emsg": "Cannot cancel completed order"}
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_100", "status": "COMPLETE", "avgprc": "66.00"},
+    ]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    pos = _sample_live_pos()
+    pos.state = PositionState.OPEN_FULL_BREAKEVEN
+    pos.be_profit_locked = True
+    rm.positions["NIFTY"] = pos
+
+    closed = rm.exit_position("NIFTY", reason="UI_MANUAL_EXIT")
+    assert closed is True
+    assert mock_api.place_order.call_count == 0
+    assert "NIFTY" not in rm.positions
+    assert len(rm.completed_trades) == 1
+    assert rm.completed_trades[0].exit_price == 66.00
+    assert rm.completed_trades[0].exit_reason == "BE_PROFIT_LOCK"
+
+
+def test_live_exit_blocks_sell_when_sl_still_open_preventing_margin_shortfall(tmp_path: Path) -> None:
+    """If CancelOrder fails (401) and SL-LMT stays OPEN on Shoonya, do NOT send SELL (prevents short margin rej)."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.side_effect = RuntimeError("401 Unauthorized")
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_100", "status": "TRIGGER_PENDING"},
+    ]
+    mock_api.get_positions.return_value = [{"tsym": "NIFTY08DEC26C26050", "netqty": "65"}]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    rm.positions["NIFTY"] = _sample_live_pos()
+
+    closed = rm.exit_position("NIFTY", reason="BE_PROFIT_LOCK")
+    assert closed is False
+    assert mock_api.place_order.call_count == 0
+    assert "NIFTY" in rm.positions
+    assert rm.positions["NIFTY"].state == PositionState.EXITING
+    alerts = rm.get_execution_alerts()
+    assert alerts[0]["code"] == "LIVE_SL_CANCEL_FAILED"
+    assert "SL_100" in alerts[0]["action"]
+
+
+def test_live_exit_rejected_sell_order_keeps_position_open(tmp_path: Path) -> None:
+    """Even when place_order returns Ok, if Shoonya immediately marks SELL REJECTED, do NOT mark closed."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.return_value = {"stat": "Ok", "result": "SL_100"}
+    mock_api.place_order.return_value = {"stat": "Ok", "norenordno": "SELL_REJ"}
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_100", "status": "CANCELED"},
+        {"norenordno": "SELL_REJ", "status": "REJECTED", "rejreason": "RMS:Margin Shortfall"},
+    ]
+    mock_api.get_positions.return_value = [{"tsym": "NIFTY08DEC26C26050", "netqty": "65"}]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    rm.positions["NIFTY"] = _sample_live_pos()
+
+    closed = rm.exit_position("NIFTY", reason="EOD_1515_SQUAREOFF")
+    assert closed is False
+    assert "NIFTY" in rm.positions
+    assert rm.positions["NIFTY"].state == PositionState.EXITING
+    assert len(rm.completed_trades) == 0
+    alerts = rm.get_execution_alerts()
+    assert alerts[0]["code"] == "LIVE_EXIT_REJECTED"
+    assert "Margin Shortfall" in alerts[0]["detail"]
+
+
+def test_live_be_modify_failure_does_not_claim_success_and_retries(tmp_path: Path) -> None:
+    """Failed 12:00 BE SL modify keeps original exchange sl_trigger_price, sends warning, and retries."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.modify_order.return_value = None  # 401 failure
+    mock_api.get_order_book.return_value = [{"norenordno": "SL_100", "status": "TRIGGER_PENDING"}]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    notifier = MagicMock()
+    rm = RiskManager(settings, client, InstrumentMapper(client), notifier=notifier)
+    pos = _sample_live_pos()
+    rm.positions["NIFTY"] = pos
+
+    client.update_ltp("NFO|42458", 75.0)
+    rm.on_option_tick("NIFTY", 75.0, tick_time=_ist_dt(2026, 12, 8, 12, 0, 2))
+
+    assert pos.be_profit_locked is True
+    assert pos.be_sl_modify_retry_needed is True
+    assert pos.sl_trigger_price == 0.5  # NOT falsely updated to 66.4!
+    sent_text = notifier.send_async.call_args[0][0]
+    assert "FAILED" in sent_text
+    assert "SL moved" not in sent_text
+
+    # Auth recovers -> check_pending_exits retries ModifyOrder after 10s
+    mock_api.modify_order.return_value = {"stat": "Ok", "result": "SL_100"}
+    retried = rm.check_pending_exits(now_monotonic=pos.last_be_modify_retry_monotonic + 11.0)
+    assert retried is True
+    assert pos.be_sl_modify_retry_needed is False
+    assert pos.sl_trigger_price == 66.4
+    assert rm.get_execution_alerts() == []
+
+
+def test_live_initial_sl_failure_sets_retry_flag_and_attaches_on_retry(tmp_path: Path) -> None:
+    """Failed initial SL placement sets needs_sl_retry + critical alert, then attaches on check_pending_exits."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.place_order.return_value = None  # SL placement fails
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    pos = _sample_live_pos(sl_oid=None, sl_trig=0.0)
+    rm.positions["NIFTY"] = pos
+
+    rm._place_initial_sl_locked(pos)
+    assert pos.sl_order_id is None
+    assert pos.needs_sl_retry is True
+    alerts = rm.get_execution_alerts()
+    assert len(alerts) == 1 and alerts[0]["code"] == "INITIAL_SL_FAILED"
+
+    mock_api.place_order.return_value = {"stat": "Ok", "norenordno": "SL_NEW_99"}
+    retried = rm.check_pending_exits(now_monotonic=pos.last_sl_retry_monotonic + 6.0)
+    assert retried is True
+    assert pos.sl_order_id == "SL_NEW_99"
+    assert pos.needs_sl_retry is False
+    assert rm.get_execution_alerts() == []
+
+
+def test_live_pending_entry_timeout_transitions_if_filled_before_cancel(tmp_path: Path) -> None:
+    """If an entry filled on Shoonya right as cancel timeout fired, promote to OPEN_FULL + place SL."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.place_order.return_value = {"stat": "Ok", "norenordno": "SL_AFTER_FILL"}
+    mock_api.cancel_order.return_value = {"stat": "Not_Ok", "emsg": "Order already filled"}
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "ENT_100", "status": "COMPLETE", "avgprc": "64.10"},
+    ]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    pos = _sample_live_pos(sl_oid=None, sl_trig=0.0)
+    pos.state = PositionState.ENTERING
+    pos.entry_submitted_monotonic = 1000.0
+    rm.positions["NIFTY"] = pos
+
+    # First mock get_order_book returning COMPLETE only when checking after cancel
+    mock_api.get_order_book.side_effect = [
+        [{"norenordno": "ENT_100", "status": "OPEN"}],  # _check_entry_fill_locked initial poll
+        [{"norenordno": "ENT_100", "status": "COMPLETE", "avgprc": "64.10"}],  # post-cancel check
+        [{"norenordno": "ENT_100", "status": "COMPLETE", "avgprc": "64.10"}],  # _check_entry_fill_locked promote
+    ]
+    rm.check_pending_entries(now_monotonic=1025.0)
+    assert "NIFTY" in rm.positions
+    assert rm.positions["NIFTY"].state == PositionState.OPEN_FULL
+    assert rm.positions["NIFTY"].sl_order_id == "SL_AFTER_FILL"
+
+
+def test_reconcile_detects_orphan_position_and_manual_broker_exit(tmp_path: Path) -> None:
+    """Two-way reconciliation detects both Shoonya orphan netqty and manual broker closes."""
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.return_value = {"stat": "Ok"}
+    mock_api.get_order_book.return_value = []
+    # Part A: Internal is empty, broker holds orphan 65 qty NIFTY option
+    mock_api.get_positions.return_value = [
+        {"tsym": "NIFTY08DEC26C26050", "exch": "NFO", "netqty": "65", "urmtom": "-1200.0"}
+    ]
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+
+    disc = rm.reconcile_positions(check_broker_orphans=True)
+    assert len(disc) == 1
+    assert "ORPHAN BROKER POSITION" in disc[0]
+    assert rm.get_execution_alerts()[0]["code"] == "ORPHAN_BROKER_POSITION"
+
+    # Once user exits manually on Shoonya terminal -> alert auto-clears
+    mock_api.get_positions.return_value = []
+    disc2 = rm.reconcile_positions(check_broker_orphans=True)
+    assert disc2 == []
+    assert rm.get_execution_alerts() == []
+
+    # Part B: Internal has open BNF pos, user closes manually on Shoonya -> 2 misses close cleanly & cancel SL
+    bnf_pos = _sample_live_pos("BANKNIFTY", "BANKNIFTY29DEC26P64200", qty=30, entry_px=861.6, sl_oid="SL_BNF")
+    rm.positions["BANKNIFTY"] = bnf_pos
+    mock_api.get_positions.return_value = [{"tsym": "BANKNIFTY29DEC26P64200", "netqty": "0", "daysellavgprc": "834.75"}]
+    rm.reconcile_positions()
+    assert "BANKNIFTY" in rm.positions  # First miss waits for confirmation
+    rm.reconcile_positions()
+    assert "BANKNIFTY" not in rm.positions  # Confirmed closed, dangling SL cancelled
+    mock_api.cancel_order.assert_called_with(orderno="SL_BNF")
+    assert rm.completed_trades[-1].exit_reason == "MANUAL_BROKER_EXIT"
+    assert rm.completed_trades[-1].exit_price == 834.75
+
+
+def test_toggle_mode_blocks_live_positions_without_liquidating(tmp_path: Path) -> None:
+    """Switching LIVE -> PAPER when an open LIVE position exists must fail instead of exiting."""
+    s = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="")
+    orch = TradingSystemOrchestrator(settings=s)
+    orch.risk_manager.positions["NIFTY"] = _sample_live_pos()
+    orch.risk_manager.exit_position = MagicMock()  # type: ignore[method-assign]
+
+    ok, msg = orch.toggle_mode()
+    assert ok is False
+    assert "LIVE" in msg
+    assert s.mode == "LIVE"
+    assert orch.risk_manager.exit_position.call_count == 0
+
+
+def test_reauth_urgent_bypasses_cooldown_and_never_returns_true_on_same_dead_token(tmp_path: Path) -> None:
+    """Urgent 401 re-auth on PlaceOrder/CancelOrder works immediately, reuses concurrent refresh, and avoids stale True."""
+    s = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="")
+    orch = TradingSystemOrchestrator(settings=s)
+    orch.client.api.access_token = "OLD_DEAD_TOK"
+
+    # Simulate failed auth -> _last_reauth_ok = False
+    orch.auth.ensure_authenticated = MagicMock(return_value=None)  # type: ignore[method-assign]
+    assert orch._handle_reauth(urgent=False, failed_token="OLD_DEAD_TOK") is False
+
+    # Within normal cooldown, urgent=True (>5s or after backoff) still attempts, never waits 120s
+    orch._last_reauth_time = time.monotonic() - 6.0
+    def _succeed_refresh(force_refresh: bool = True) -> str:
+        s.shoonya_access_token = "FRESH_TOK"
+        orch.client.api.access_token = "FRESH_TOK"
+        return "FRESH_TOK"
+
+    orch.auth.ensure_authenticated = MagicMock(side_effect=_succeed_refresh)  # type: ignore[method-assign]
+    assert orch._handle_reauth(urgent=True, failed_token="OLD_DEAD_TOK") is True
+    assert orch._token_generation == 1
+
+    # Concurrent second caller arriving with failed_token="OLD_DEAD_TOK" reuses FRESH_TOK without re-logging in
+    orch.auth.ensure_authenticated.reset_mock()
+    assert orch._handle_reauth(urgent=True, failed_token="OLD_DEAD_TOK") is True
+    assert orch.auth.ensure_authenticated.call_count == 0
+
+    # Caller with same current live token within 5s cooldown must NOT falsely return True (prevents retry loop confusion)
+    orch._last_reauth_time = time.monotonic()
+    assert orch._handle_reauth(urgent=True, failed_token="FRESH_TOK") is False

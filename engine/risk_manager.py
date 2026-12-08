@@ -93,6 +93,17 @@ class ActivePosition:
     highest_mtm: float = 0.0
     be_profit_locked: bool = False
     signal_entry_ltp: float = 0.0
+    exit_order_id: Optional[str] = None
+    exit_pending_reason: Optional[str] = None
+    exit_retry_count: int = 0
+    last_exit_attempt_monotonic: float = 0.0
+    last_exit_error: str = ""
+    needs_sl_retry: bool = False
+    sl_retry_count: int = 0
+    last_sl_retry_monotonic: float = 0.0
+    be_sl_modify_retry_needed: bool = False
+    last_be_modify_retry_monotonic: float = 0.0
+    missing_broker_reconcile_hits: int = 0
 
 
 @dataclass
@@ -154,8 +165,86 @@ class RiskManager:
         self.custom_max_daily_loss: Optional[float] = None
         self._default_max_daily_loss: float = float(settings.max_daily_loss or 10000.0)
         self.weekly_losses: Dict[Tuple[int, int], int] = {}
+        self._execution_alerts: Dict[str, Dict[str, Any]] = {}
+        self._alert_last_sent_monotonic: Dict[str, float] = {}
         self._state_change_callback: Optional[Callable[[], None]] = None
         self._load_slippage_ledger_from_disk()
+
+    def _set_execution_alert_locked(
+        self,
+        key: str,
+        code: str,
+        severity: str,
+        title: str,
+        detail: str,
+        action: str = "",
+        tradingsymbol: str = "",
+        order_id: str = "",
+    ) -> None:
+        self._execution_alerts[str(key)] = {
+            "key": str(key),
+            "code": str(code),
+            "severity": str(severity).upper(),
+            "title": str(title),
+            "detail": str(detail),
+            "action": str(action),
+            "tradingsymbol": str(tradingsymbol),
+            "order_id": str(order_id),
+            "updated_at": datetime.now(IST).strftime("%H:%M:%S IST"),
+        }
+
+    def _clear_execution_alert_locked(self, key: str) -> None:
+        self._execution_alerts.pop(str(key), None)
+
+    def _send_throttled_alert_locked(
+        self,
+        key: str,
+        message: str,
+        min_interval_sec: float = 30.0,
+    ) -> None:
+        now_m = time.monotonic()
+        last_m = self._alert_last_sent_monotonic.get(str(key), 0.0)
+        if last_m > 0.0 and (now_m - last_m) < float(min_interval_sec):
+            return
+        self._alert_last_sent_monotonic[str(key)] = now_m
+        if self.notifier:
+            self.notifier.send_async(message)
+
+    def get_execution_alerts(self) -> List[Dict[str, Any]]:
+        """Return active live-execution/reconciliation alerts (newest first)."""
+        with self._lock:
+            alerts = [dict(v) for v in self._execution_alerts.values()]
+        return sorted(alerts, key=lambda a: str(a.get("updated_at") or ""), reverse=True)
+
+    def get_last_exit_error(self, index_name: str) -> str:
+        """Return most recent pending/failed exit error for an index or position key."""
+        idx = index_name.strip().upper()
+        with self._lock:
+            for k, pos in self.positions.items():
+                if k == idx or pos.index_name == idx:
+                    if pos.last_exit_error:
+                        return str(pos.last_exit_error)
+        return ""
+
+    def _get_broker_netqty_locked(self, tradingsymbol: str) -> Optional[int]:
+        """Query Shoonya PositionBook and return netqty for tradingsymbol (None if query failed)."""
+        tsym = str(tradingsymbol or "").strip()
+        if not tsym or self.settings.mode != "LIVE":
+            return None
+        try:
+            rows = self.client.get_positions()
+        except Exception as exc:
+            logger.warning("Failed querying broker PositionBook for %s: %s", tsym, exc)
+            return None
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("tsym") or "").strip() == tsym:
+                try:
+                    return int(float(row.get("netqty") or 0))
+                except (TypeError, ValueError):
+                    return None
+        return 0
 
     def register_state_change_callback(self, callback: Callable[[], None]) -> None:
         """Register callback invoked whenever open positions or daily risk state changes."""
@@ -812,18 +901,22 @@ class RiskManager:
             limit_px = round(float(ltp) + self.settings.entry_slippage_buffer, 1)
 
             prd_type = self.custom_product_types.get(signal.index_name) or getattr(spec, "product_type", "M")
-            resp = self.client.place_order(
-                buy_or_sell="B",
-                exchange=contract.exchange,
-                tradingsymbol=contract.tradingsymbol,
-                quantity=qty,
-                price_type="LMT",
-                price=limit_px,
-                product_type=prd_type,
-                retention="DAY",
-                discloseqty=0,
-                remarks=self.settings.sebi_algo_id,
-            )
+            try:
+                resp = self.client.place_order(
+                    buy_or_sell="B",
+                    exchange=contract.exchange,
+                    tradingsymbol=contract.tradingsymbol,
+                    quantity=qty,
+                    price_type="LMT",
+                    price=limit_px,
+                    product_type=prd_type,
+                    retention="DAY",
+                    discloseqty=0,
+                    remarks=self.settings.sebi_algo_id,
+                )
+            except Exception as exc:
+                logger.error("Entry order placement exception for %s: %s", contract.tradingsymbol, exc)
+                return None
             if not isinstance(resp, dict) or resp.get("stat") != "Ok":
                 logger.error("Entry order placement failed for %s: %s", contract.tradingsymbol, resp)
                 return None
@@ -876,7 +969,11 @@ class RiskManager:
     def _check_entry_fill_locked(self, pos: ActivePosition) -> None:
         if pos.state != PositionState.ENTERING:
             return
-        order_info = self.client.get_order_status(pos.entry_order_id)
+        try:
+            order_info = self.client.get_order_status(pos.entry_order_id)
+        except Exception as exc:
+            logger.warning("Entry status check failed for %s: %s", pos.entry_order_id, exc)
+            return
         if not order_info:
             return
         status = str(order_info.get("status", "")).upper()
@@ -941,29 +1038,69 @@ class RiskManager:
             trig_px = round(max(0.1, pos.entry_avg_price - sl_pts), 1)
             limit_px = round(max(0.05, trig_px - spec.sl_buffer_pts), 1)
         prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
-        resp = self.client.place_order(
-            buy_or_sell="S",
-            exchange=pos.contract.exchange,
-            tradingsymbol=pos.contract.tradingsymbol,
-            quantity=pos.remaining_qty,
-            price_type="SL-LMT",
-            price=limit_px,
-            trigger_price=trig_px,
-            product_type=prd_type,
-            retention="DAY",
-            discloseqty=0,
-            remarks=self.settings.sebi_algo_id,
-        )
+        resp: Any = None
+        last_err = ""
+        attempts = 2 if self.settings.mode == "LIVE" else 1
+        for attempt in range(attempts):
+            try:
+                resp = self.client.place_order(
+                    buy_or_sell="S",
+                    exchange=pos.contract.exchange,
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    quantity=pos.remaining_qty,
+                    price_type="SL-LMT",
+                    price=limit_px,
+                    trigger_price=trig_px,
+                    product_type=prd_type,
+                    retention="DAY",
+                    discloseqty=0,
+                    remarks=self.settings.sebi_algo_id,
+                )
+            except Exception as exc:
+                resp = None
+                last_err = str(exc)
+            if isinstance(resp, dict) and resp.get("stat") == "Ok":
+                break
+            last_err = str(resp) if resp is not None else last_err
+            if attempt + 1 < attempts:
+                time.sleep(0.35)
+
         if isinstance(resp, dict) and resp.get("stat") == "Ok":
             pos.sl_order_id = str(resp.get("norenordno"))
             pos.sl_trigger_price = trig_px
             pos.sl_limit_price = limit_px
+            pos.needs_sl_retry = False
+            pos.sl_retry_count = 0
+            self._clear_execution_alert_locked(f"sl:{pos.trade_id}")
             logger.info(
                 "Initial SL-LMT placed for %s: order=%s trig=%.2f prc=%.2f",
                 pos.contract.tradingsymbol,
                 pos.sl_order_id,
                 trig_px,
                 limit_px,
+            )
+        elif self.settings.mode == "LIVE":
+            pos.needs_sl_retry = True
+            pos.sl_retry_count = int(getattr(pos, "sl_retry_count", 0) or 0) + 1
+            pos.last_sl_retry_monotonic = time.monotonic()
+            detail = (
+                f"Initial SL-LMT placement FAILED for {pos.contract.tradingsymbol} "
+                f"({pos.remaining_qty} qty, trig=₹{trig_px:.1f}): {last_err}"
+            )
+            logger.critical("🚨 [LIVE] %s", detail)
+            self._set_execution_alert_locked(
+                key=f"sl:{pos.trade_id}",
+                code="INITIAL_SL_FAILED",
+                severity="CRITICAL",
+                title=f"NO EXCHANGE SL FOR {pos.contract.tradingsymbol}",
+                detail=detail,
+                action="AutoORB is retrying SL placement every 5s. Verify/place SL-LMT manually in Shoonya if alert persists.",
+                tradingsymbol=pos.contract.tradingsymbol,
+            )
+            self._send_throttled_alert_locked(
+                f"sl:{pos.trade_id}",
+                f"🚨 <b>[LIVE] INITIAL SL PLACEMENT FAILED</b>\n{pos.contract.tradingsymbol} ({pos.remaining_qty} qty)\nError: <code>{last_err}</code>\nAuto-retrying every 5s. Check Shoonya terminal if urgent!",
+                min_interval_sec=30.0,
             )
 
     def check_pending_entries(self, now_monotonic: Optional[float] = None) -> None:
@@ -982,7 +1119,43 @@ class RiskManager:
                 elapsed = now_m - pos.entry_submitted_monotonic
                 if elapsed >= self.settings.entry_cancel_timeout_sec:
                     logger.warning("Entry order %s unfilled after %.1fs; canceling", pos.entry_order_id, elapsed)
-                    self.client.cancel_order(pos.entry_order_id)
+                    cancel_ok = True
+                    cancel_err = ""
+                    try:
+                        c_resp = self.client.cancel_order(pos.entry_order_id)
+                        if self.settings.mode == "LIVE" and isinstance(c_resp, dict) and c_resp.get("stat") not in (None, "Ok"):
+                            cancel_ok = False
+                            cancel_err = str(c_resp)
+                    except Exception as exc:
+                        cancel_ok = False
+                        cancel_err = str(exc)
+
+                    if self.settings.mode == "LIVE":
+                        try:
+                            o_info = self.client.get_order_status(pos.entry_order_id)
+                        except Exception:
+                            o_info = None
+                        o_st = str((o_info or {}).get("status") or "").upper()
+                        if o_st == "COMPLETE":
+                            self._check_entry_fill_locked(pos)
+                            changed = True
+                            continue
+                        if o_st not in {"CANCELED", "REJECTED"} and not cancel_ok:
+                            pos.last_exit_error = f"Entry cancel failed ({cancel_err or o_st})"
+                            logger.warning(
+                                "[LIVE] Pending entry cancel unconfirmed for %s (%s): %s — retaining for retry",
+                                pos.contract.tradingsymbol,
+                                pos.entry_order_id,
+                                pos.last_exit_error,
+                            )
+                            self._send_throttled_alert_locked(
+                                f"entry_cancel:{pos.entry_order_id}",
+                                f"⚠️ <b>[LIVE] Entry Cancel Pending</b>\n{pos.contract.tradingsymbol} (order <code>{pos.entry_order_id}</code>)\nError: <code>{pos.last_exit_error}</code>\nRetrying automatically.",
+                                min_interval_sec=30.0,
+                            )
+                            changed = True
+                            continue
+
                     self.positions.pop(index_name, None)
                     changed = True
                 elif elapsed >= self.settings.entry_modify_timeout_sec and not pos.entry_modified_once:
@@ -1059,15 +1232,14 @@ class RiskManager:
 
         # Check if SL-LMT order executed
         if pos.sl_order_id:
-            sl_status = self.client.get_order_status(pos.sl_order_id)
+            try:
+                sl_status = self.client.get_order_status(pos.sl_order_id)
+            except Exception as exc:
+                logger.warning("SL order status check failed for %s: %s", pos.sl_order_id, exc)
+                sl_status = None
             if sl_status and str(sl_status.get("status", "")).upper() == "COMPLETE":
                 exit_px = float(sl_status.get("avgprc") or pos.sl_trigger_price)
-                if pos.state == PositionState.OPEN_PARTIAL_TRAILING:
-                    reason = "TRAILING_SL"
-                elif pos.state == PositionState.OPEN_FULL_BREAKEVEN:
-                    reason = "BE_PROFIT_LOCK" if getattr(pos, "be_profit_locked", False) else "BREAKEVEN_SL"
-                else:
-                    reason = "INITIAL_SL"
+                reason = self._resolve_sl_exit_reason_locked(pos)
                 self._close_position_record_locked(
                     pos,
                     exit_px,
@@ -1078,16 +1250,16 @@ class RiskManager:
                 )
                 return True
 
+        pos.unrealized_pnl = round((ltp - pos.entry_avg_price) * pos.remaining_qty, 2)
+        cur_total_mtm = round(float(pos.realized_pnl) + float(pos.unrealized_pnl), 2)
+        pos.highest_mtm = max(float(getattr(pos, "highest_mtm", 0.0) or 0.0), cur_total_mtm)
+
         if pos.state not in {
             PositionState.OPEN_FULL,
             PositionState.OPEN_FULL_BREAKEVEN,
             PositionState.OPEN_PARTIAL_TRAILING,
         }:
             return False
-
-        pos.unrealized_pnl = round((ltp - pos.entry_avg_price) * pos.remaining_qty, 2)
-        cur_total_mtm = round(float(pos.realized_pnl) + float(pos.unrealized_pnl), 2)
-        pos.highest_mtm = max(float(getattr(pos, "highest_mtm", 0.0) or 0.0), cur_total_mtm)
 
         if getattr(pos, "pure_supertrend_trail", False):
             if getattr(pos, "strategy_mode", "ORB_5GATE") == "NIFTY_04011_ST":
@@ -1168,28 +1340,77 @@ class RiskManager:
                 return True
 
             be_lim_px = round(max(0.05, be_trig_px - spec.sl_buffer_pts), 1)
+            sl_modified = False
+            mod_err = ""
             if pos.sl_order_id and be_trig_px > pos.sl_trigger_price:
-                resp = self.client.modify_order(
-                    orderno=pos.sl_order_id,
-                    exchange=pos.contract.exchange,
-                    tradingsymbol=pos.contract.tradingsymbol,
-                    newquantity=pos.remaining_qty,
-                    newprice_type="SL-LMT",
-                    newprice=be_lim_px,
-                    newtrigger_price=be_trig_px,
-                )
+                try:
+                    resp = self.client.modify_order(
+                        orderno=pos.sl_order_id,
+                        exchange=pos.contract.exchange,
+                        tradingsymbol=pos.contract.tradingsymbol,
+                        newquantity=pos.remaining_qty,
+                        newprice_type="SL-LMT",
+                        newprice=be_lim_px,
+                        newtrigger_price=be_trig_px,
+                    )
+                except Exception as exc:
+                    resp = None
+                    mod_err = str(exc)
                 if isinstance(resp, dict) and resp.get("stat") == "Ok":
                     pos.sl_trigger_price = be_trig_px
                     pos.sl_limit_price = be_lim_px
+                    pos.be_sl_modify_retry_needed = False
+                    sl_modified = True
+                else:
+                    mod_err = str(resp) if resp is not None else mod_err
+                    if self.settings.mode == "LIVE":
+                        try:
+                            sl_st_info = self.client.get_order_status(pos.sl_order_id)
+                        except Exception:
+                            sl_st_info = None
+                        if sl_st_info and str(sl_st_info.get("status", "")).upper() == "COMPLETE":
+                            exit_px = float(sl_st_info.get("avgprc") or pos.sl_trigger_price or ltp)
+                            self._close_position_record_locked(
+                                pos,
+                                exit_px,
+                                "INITIAL_SL" if pos.state == PositionState.OPEN_FULL else "BE_PROFIT_LOCK",
+                                signal_exit_ltp=float(ltp),
+                            )
+                            return True
+            else:
+                sl_modified = True
+
             pos.be_profit_locked = True
             pos.state = PositionState.OPEN_FULL_BREAKEVEN
-            msg = (
-                f"[{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
-                f"(after {be_after.strftime('%H:%M')} IST) -> SL moved to Cost+Lock ₹{be_trig_px:.1f} (+₹{eff_lock:,.0f})"
-            )
-            logger.info(msg)
-            if self.notifier:
-                self.notifier.send_async(msg)
+            if sl_modified or self.settings.mode != "LIVE":
+                self._clear_execution_alert_locked(f"be_mod:{pos.trade_id}")
+                msg = (
+                    f"[{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
+                    f"(after {be_after.strftime('%H:%M')} IST) -> SL moved to Cost+Lock ₹{be_trig_px:.1f} (+₹{eff_lock:,.0f})"
+                )
+                logger.info(msg)
+                if self.notifier:
+                    self.notifier.send_async(msg)
+            else:
+                pos.be_sl_modify_retry_needed = True
+                pos.last_be_modify_retry_monotonic = time.monotonic()
+                msg = (
+                    f"⚠️ [{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
+                    f"-> Exchange SL modify to Cost+Lock ₹{be_trig_px:.1f} FAILED ({mod_err}). "
+                    f"Software BE guard active, auto-retrying every 10s."
+                )
+                logger.warning(msg)
+                self._set_execution_alert_locked(
+                    key=f"be_mod:{pos.trade_id}",
+                    code="BE_SL_MODIFY_FAILED",
+                    severity="WARNING",
+                    title=f"EXCHANGE BE SL MODIFY FAILED ({pos.contract.tradingsymbol})",
+                    detail=f"Exchange SL still at ₹{pos.sl_trigger_price:.1f} instead of ₹{be_trig_px:.1f} ({mod_err}).",
+                    action="Software BE exit guard is active and AutoORB will retry ModifyOrder every 10s.",
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    order_id=str(pos.sl_order_id or ""),
+                )
+                self._send_throttled_alert_locked(f"be_mod:{pos.trade_id}", msg, min_interval_sec=30.0)
             return True
 
         # Fallback software guard if exchange SL-LMT did not reflect updated trigger or no sl_order_id
@@ -1202,18 +1423,28 @@ class RiskManager:
         new_trig = round(pos.entry_avg_price, 1)
         new_lim = round(max(0.05, new_trig - spec.sl_buffer_pts), 1)
         if pos.sl_order_id and new_trig > pos.sl_trigger_price:
-            resp = self.client.modify_order(
-                orderno=pos.sl_order_id,
-                exchange=pos.contract.exchange,
-                tradingsymbol=pos.contract.tradingsymbol,
-                newquantity=pos.remaining_qty,
-                newprice_type="SL-LMT",
-                newprice=new_lim,
-                newtrigger_price=new_trig,
-            )
+            try:
+                resp = self.client.modify_order(
+                    orderno=pos.sl_order_id,
+                    exchange=pos.contract.exchange,
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    newquantity=pos.remaining_qty,
+                    newprice_type="SL-LMT",
+                    newprice=new_lim,
+                    newtrigger_price=new_trig,
+                )
+            except Exception as exc:
+                resp = {"stat": "Not_Ok", "emsg": str(exc)}
             if isinstance(resp, dict) and resp.get("stat") == "Ok":
                 pos.sl_trigger_price = new_trig
                 pos.sl_limit_price = new_lim
+            elif self.settings.mode == "LIVE":
+                logger.warning(
+                    "[LIVE] Failed moving SL to BREAKEVEN for %s: %s",
+                    pos.contract.tradingsymbol,
+                    resp,
+                )
+                return
         pos.state = PositionState.OPEN_FULL_BREAKEVEN
         logger.info("SL moved to BREAKEVEN for %s: trig=%.2f", pos.contract.tradingsymbol, pos.sl_trigger_price)
 
@@ -1222,13 +1453,44 @@ class RiskManager:
         rem_qty = pos.remaining_qty - partial_qty
 
         if rem_qty <= 0:
-            if pos.sl_order_id:
-                try:
-                    self.client.cancel_order(pos.sl_order_id)
-                except Exception as exc:
-                    logger.warning("Error cancelling SL order %s at Target 1 close: %s", pos.sl_order_id, exc)
-            exit_lmt = round(max(0.05, ltp - 1.0), 1)
-            prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
+            self._exit_position_locked(pos, "TARGET_1")
+            return
+
+        # Step A: Reduce resting SL-LMT quantity FIRST (and lift SL at least to breakeven) to avoid margin lock
+        new_trig = round(max(pos.sl_trigger_price, pos.entry_avg_price), 1)
+        new_lim = round(max(0.05, new_trig - spec.sl_buffer_pts), 1)
+        if pos.sl_order_id and rem_qty > 0:
+            try:
+                mod_resp = self.client.modify_order(
+                    orderno=pos.sl_order_id,
+                    exchange=pos.contract.exchange,
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    newquantity=rem_qty,
+                    newprice_type="SL-LMT",
+                    newprice=new_lim,
+                    newtrigger_price=new_trig,
+                )
+            except Exception as exc:
+                mod_resp = {"stat": "Not_Ok", "emsg": str(exc)}
+            if self.settings.mode == "LIVE" and (not isinstance(mod_resp, dict) or mod_resp.get("stat") != "Ok"):
+                logger.warning(
+                    "[LIVE] Aborting Target 1 partial exit for %s — SL qty modify failed (%s)",
+                    pos.contract.tradingsymbol,
+                    mod_resp,
+                )
+                self._send_throttled_alert_locked(
+                    f"t1_mod:{pos.trade_id}",
+                    f"⚠️ <b>[LIVE] Target 1 Partial Deferred</b>\n{pos.contract.tradingsymbol}: SL modify failed (<code>{mod_resp}</code>)",
+                    min_interval_sec=30.0,
+                )
+                return
+            pos.sl_trigger_price = new_trig
+            pos.sl_limit_price = new_lim
+
+        # Step B: Book 50% Target 1 via marketable LMT sell order
+        exit_lmt = round(max(0.05, ltp - 1.0), 1)
+        prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
+        try:
             resp = self.client.place_order(
                 buy_or_sell="S",
                 exchange=pos.contract.exchange,
@@ -1241,46 +1503,15 @@ class RiskManager:
                 discloseqty=0,
                 remarks=self.settings.sebi_algo_id,
             )
-            fill_px = float(ltp)
-            if isinstance(resp, dict) and resp.get("stat") == "Ok":
-                pos.target1_order_id = str(resp.get("norenordno"))
-                status_info = self.client.get_order_status(pos.target1_order_id)
-                if status_info and float(status_info.get("avgprc") or 0) > 0:
-                    fill_px = float(status_info["avgprc"])
-            self._close_position_record_locked(pos, fill_px, "TARGET_1", signal_exit_ltp=float(ltp))
-            return
-
-        # Step A: Reduce resting SL-LMT quantity FIRST (and lift SL at least to breakeven) to avoid margin lock
-        new_trig = round(max(pos.sl_trigger_price, pos.entry_avg_price), 1)
-        new_lim = round(max(0.05, new_trig - spec.sl_buffer_pts), 1)
-        if pos.sl_order_id and rem_qty > 0:
-            self.client.modify_order(
-                orderno=pos.sl_order_id,
-                exchange=pos.contract.exchange,
-                tradingsymbol=pos.contract.tradingsymbol,
-                newquantity=rem_qty,
-                newprice_type="SL-LMT",
-                newprice=new_lim,
-                newtrigger_price=new_trig,
+        except Exception as exc:
+            resp = {"stat": "Not_Ok", "emsg": str(exc)}
+        if self.settings.mode == "LIVE" and (not isinstance(resp, dict) or resp.get("stat") != "Ok"):
+            logger.error(
+                "[LIVE] Target 1 partial sell failed for %s: %s",
+                pos.contract.tradingsymbol,
+                resp,
             )
-            pos.sl_trigger_price = new_trig
-            pos.sl_limit_price = new_lim
-
-        # Step B: Book 50% Target 1 via marketable LMT sell order
-        exit_lmt = round(max(0.05, ltp - 1.0), 1)
-        prd_type = getattr(pos, "product_type", getattr(INDEX_SPECS.get(pos.index_name), "product_type", "M"))
-        resp = self.client.place_order(
-            buy_or_sell="S",
-            exchange=pos.contract.exchange,
-            tradingsymbol=pos.contract.tradingsymbol,
-            quantity=partial_qty,
-            price_type="LMT",
-            price=exit_lmt,
-            product_type=prd_type,
-            retention="DAY",
-            discloseqty=0,
-            remarks=self.settings.sebi_algo_id,
-        )
+            return
         fill_px = ltp
         if isinstance(resp, dict) and resp.get("stat") == "Ok":
             pos.target1_order_id = str(resp.get("norenordno"))
@@ -1317,15 +1548,19 @@ class RiskManager:
 
         new_lim = round(max(0.05, new_trig - spec.sl_buffer_pts), 1)
         if pos.sl_order_id:
-            resp = self.client.modify_order(
-                orderno=pos.sl_order_id,
-                exchange=pos.contract.exchange,
-                tradingsymbol=pos.contract.tradingsymbol,
-                newquantity=pos.remaining_qty,
-                newprice_type="SL-LMT",
-                newprice=new_lim,
-                newtrigger_price=new_trig,
-            )
+            try:
+                resp = self.client.modify_order(
+                    orderno=pos.sl_order_id,
+                    exchange=pos.contract.exchange,
+                    tradingsymbol=pos.contract.tradingsymbol,
+                    newquantity=pos.remaining_qty,
+                    newprice_type="SL-LMT",
+                    newprice=new_lim,
+                    newtrigger_price=new_trig,
+                )
+            except Exception as exc:
+                logger.warning("Step trailing modify failed for %s: %s", pos.contract.tradingsymbol, exc)
+                resp = None
             if isinstance(resp, dict) and resp.get("stat") == "Ok":
                 pos.sl_trigger_price = new_trig
                 pos.sl_limit_price = new_lim
@@ -1398,6 +1633,11 @@ class RiskManager:
         self.completed_trades.append(record)
         self._append_slippage_ledger_locked(record)
         self.positions.pop(pos.position_key or pos.index_name, None)
+        self._clear_execution_alert_locked(f"exit:{pos.trade_id}")
+        self._clear_execution_alert_locked(f"sl:{pos.trade_id}")
+        self._clear_execution_alert_locked(f"be_mod:{pos.trade_id}")
+        self._clear_execution_alert_locked(f"mismatch:{pos.contract.tradingsymbol}")
+        self._clear_execution_alert_locked(f"orphan:{pos.contract.tradingsymbol}")
         if exit_reason in {"INITIAL_SL", "STOP_LOSS"}:
             self.sl_hit_today_by_index[pos.index_name] = True
 
@@ -1556,12 +1796,417 @@ class RiskManager:
             status_info = self.client.get_order_status(oid)
             if status_info and float(status_info.get("avgprc") or 0) > 0:
                 exit_px = float(status_info["avgprc"])
-        self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
+    @staticmethod
+    def _resolve_sl_exit_reason_locked(pos: ActivePosition) -> str:
+        if pos.state == PositionState.OPEN_PARTIAL_TRAILING:
+            return "TRAILING_SL"
+        if pos.state == PositionState.OPEN_FULL_BREAKEVEN:
+            return "BE_PROFIT_LOCK" if getattr(pos, "be_profit_locked", False) else "BREAKEVEN_SL"
+        return "INITIAL_SL"
+
+    def _mark_exit_pending_locked(
+        self,
+        pos: ActivePosition,
+        reason: str,
+        code: str,
+        title: str,
+        detail: str,
+        action: str,
+        order_id: str = "",
+    ) -> None:
+        pos.state = PositionState.EXITING
+        pos.exit_pending_reason = reason
+        pos.exit_retry_count = int(getattr(pos, "exit_retry_count", 0) or 0) + 1
+        pos.last_exit_error = detail
+        logger.critical("🚨 [LIVE] %s: %s | %s", title, detail, action)
+        self._set_execution_alert_locked(
+            key=f"exit:{pos.trade_id}",
+            code=code,
+            severity="CRITICAL",
+            title=title,
+            detail=detail,
+            action=action,
+            tradingsymbol=pos.contract.tradingsymbol,
+            order_id=order_id,
+        )
+        tg_msg = (
+            f"🚨 <b>[LIVE] {title}</b>\n"
+            f"Symbol: <code>{pos.contract.tradingsymbol}</code> ({pos.remaining_qty} qty) | Reason: {reason}\n"
+            f"Detail: <code>{detail}</code>\n"
+            f"<b>Action:</b> {action}"
+        )
+        self._send_throttled_alert_locked(f"exit:{pos.trade_id}", tg_msg, min_interval_sec=30.0)
+
+    def _exit_position_locked(self, pos: ActivePosition, reason: str) -> bool:
+        """Cancel working SL order and execute verified market exit for remaining quantity."""
+        is_live = self.settings.mode == "LIVE"
+
+        if pos.state == PositionState.ENTERING:
+            cancel_ok = True
+            cancel_err = ""
+            try:
+                c_resp = self.client.cancel_order(pos.entry_order_id)
+                if is_live and isinstance(c_resp, dict) and c_resp.get("stat") not in (None, "Ok"):
+                    cancel_ok = False
+                    cancel_err = str(c_resp)
+            except Exception as exc:
+                cancel_ok = False
+                cancel_err = str(exc)
+
+            if not is_live:
+                self.positions.pop(pos.position_key or pos.index_name, None)
+                return True
+
+            try:
+                entry_info = self.client.get_order_status(pos.entry_order_id)
+            except Exception:
+                entry_info = None
+            est = str((entry_info or {}).get("status") or "").upper()
+            if est == "COMPLETE":
+                self._check_entry_fill_locked(pos)
+                if pos.state == PositionState.ENTERING:
+                    pos.state = PositionState.OPEN_FULL
+            elif est in {"CANCELED", "REJECTED"} or (cancel_ok and entry_info is None):
+                self.positions.pop(pos.position_key or pos.index_name, None)
+                self._clear_execution_alert_locked(f"exit:{pos.trade_id}")
+                return True
+            else:
+                self._mark_exit_pending_locked(
+                    pos,
+                    reason=reason,
+                    code="LIVE_ENTRY_CANCEL_FAILED",
+                    title=f"ENTRY CANCEL UNCONFIRMED ({pos.contract.tradingsymbol})",
+                    detail=f"Entry {pos.entry_order_id} status={est or 'UNKNOWN'} ({cancel_err or 'not canceled'})",
+                    action=f"Check Shoonya Order Book for entry {pos.entry_order_id}; AutoORB is retrying every 5s.",
+                    order_id=str(pos.entry_order_id),
+                )
+                return False
+
+        token_key = f"{pos.contract.exchange}|{pos.contract.token}"
+        spec_for_exit = INDEX_SPECS.get(pos.index_name)
+        spot_px = self.client.get_ltp(spec_for_exit.spot_key) if spec_for_exit else None
+        cached_ltp = self.client.get_ltp(token_key)
+        if cached_ltp is not None and is_sane_option_ltp(
+            cached_ltp, pos.contract.strike, pos.contract.option_type, spot_price=spot_px
+        ):
+            ltp = float(cached_ltp)
+        elif pos.last_ltp > 0 and is_sane_option_ltp(
+            pos.last_ltp, pos.contract.strike, pos.contract.option_type, spot_price=spot_px
+        ):
+            ltp = float(pos.last_ltp)
+        else:
+            ltp = float(pos.entry_avg_price)
+
+        if not is_live:
+            if pos.sl_order_id:
+                try:
+                    self.client.cancel_order(pos.sl_order_id)
+                except Exception as e:
+                    logger.warning("Error cancelling SL order %s: %s", pos.sl_order_id, e)
+            aggr_limit = round(max(0.05, float(ltp) - 5.0), 1)
+            prd_type = getattr(pos, "product_type", getattr(spec_for_exit, "product_type", "M"))
+            resp = self.client.place_order(
+                buy_or_sell="S",
+                exchange=pos.contract.exchange,
+                tradingsymbol=pos.contract.tradingsymbol,
+                quantity=pos.remaining_qty,
+                price_type="LMT",
+                price=aggr_limit,
+                product_type=prd_type,
+                retention="DAY",
+                discloseqty=0,
+                remarks=self.settings.sebi_algo_id,
+            )
+            exit_px = float(ltp)
+            if isinstance(resp, dict) and resp.get("stat") == "Ok":
+                oid = str(resp.get("norenordno"))
+                status_info = self.client.get_order_status(oid)
+                if status_info and float(status_info.get("avgprc") or 0) > 0:
+                    exit_px = float(status_info["avgprc"])
+            self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
+            return True
+
+        # LIVE mode: verified multi-step exit — never drop an open live position on broker/auth failure
+        pos.last_exit_attempt_monotonic = time.monotonic()
+
+        # Step A: If an earlier live SELL exit order was already submitted, check/chase it first
+        if pos.exit_order_id:
+            try:
+                prev_info = self.client.get_order_status(pos.exit_order_id)
+            except Exception:
+                prev_info = None
+            pst = str((prev_info or {}).get("status") or "").upper()
+            if pst == "COMPLETE":
+                exit_px = float((prev_info or {}).get("avgprc") or ltp)
+                self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
+                return True
+            if pst in {"OPEN", "PENDING", "TRIGGER_PENDING"}:
+                chase_buf = max(10.0, min(80.0, round(float(ltp) * 0.10, 1)))
+                chase_px = round(max(0.05, float(ltp) - chase_buf), 1)
+                try:
+                    self.client.modify_order(
+                        orderno=pos.exit_order_id,
+                        exchange=pos.contract.exchange,
+                        tradingsymbol=pos.contract.tradingsymbol,
+                        newquantity=pos.remaining_qty,
+                        newprice_type="LMT",
+                        newprice=chase_px,
+                    )
+                except Exception as exc:
+                    logger.warning("Failed chasing open SELL %s: %s", pos.exit_order_id, exc)
+                time.sleep(0.35)
+                try:
+                    prev_info2 = self.client.get_order_status(pos.exit_order_id)
+                except Exception:
+                    prev_info2 = None
+                pst2 = str((prev_info2 or {}).get("status") or "").upper()
+                if pst2 == "COMPLETE":
+                    exit_px = float((prev_info2 or {}).get("avgprc") or ltp)
+                    self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
+                    return True
+                if pst2 not in {"REJECTED", "CANCELED"}:
+                    self._mark_exit_pending_locked(
+                        pos,
+                        reason=reason,
+                        code="LIVE_EXIT_OPEN",
+                        title=f"LIVE EXIT ORDER STILL OPEN ({pos.contract.tradingsymbol})",
+                        detail=f"SELL order {pos.exit_order_id} status={pst2 or pst or 'UNKNOWN'} @ LMT ₹{chase_px:.1f}",
+                        action="AutoORB is chasing this limit order every 5s. Modify/market-exit in Shoonya if illiquid.",
+                        order_id=str(pos.exit_order_id),
+                    )
+                    return False
+                pos.exit_order_id = None
+            elif pst in {"REJECTED", "CANCELED"}:
+                pos.exit_order_id = None
+            else:
+                netqty_check = self._get_broker_netqty_locked(pos.contract.tradingsymbol)
+                if netqty_check == 0:
+                    self._close_position_record_locked(pos, float(ltp), reason, signal_exit_ltp=float(ltp))
+                    return True
+                pos.exit_order_id = None
+
+        # Step B: Cancel & verify resting SL order BEFORE placing SELL (prevents margin shortfall + double short)
+        if pos.sl_order_id:
+            cancel_ok = False
+            cancel_err = ""
+            for attempt in range(2):
+                try:
+                    c_resp = self.client.cancel_order(pos.sl_order_id)
+                    if isinstance(c_resp, dict) and c_resp.get("stat") == "Ok":
+                        cancel_ok = True
+                        break
+                    cancel_err = str(c_resp)
+                except Exception as exc:
+                    cancel_err = str(exc)
+                if attempt == 0:
+                    time.sleep(0.3)
+
+            try:
+                sl_info = self.client.get_order_status(pos.sl_order_id)
+            except Exception:
+                sl_info = None
+            sl_st = str((sl_info or {}).get("status") or "").upper()
+
+            if sl_st == "COMPLETE":
+                exit_px = float((sl_info or {}).get("avgprc") or pos.sl_trigger_price or ltp)
+                sl_reason = self._resolve_sl_exit_reason_locked(pos)
+                self._close_position_record_locked(
+                    pos,
+                    exit_px,
+                    sl_reason,
+                    signal_exit_ltp=float(pos.sl_trigger_price or ltp),
+                )
+                return True
+
+            if sl_st in {"OPEN", "TRIGGER_PENDING", "PENDING"} or (not cancel_ok and sl_st not in {"CANCELED", "REJECTED"}):
+                netqty_now = self._get_broker_netqty_locked(pos.contract.tradingsymbol)
+                if netqty_now == 0:
+                    self._close_position_record_locked(pos, float(ltp), "BROKER_ALREADY_FLAT", signal_exit_ltp=float(ltp))
+                    return True
+                sl_oid = str(pos.sl_order_id)
+                self._mark_exit_pending_locked(
+                    pos,
+                    reason=reason,
+                    code="LIVE_SL_CANCEL_FAILED",
+                    title=f"LIVE EXIT BLOCKED — SL CANCEL FAILED ({pos.contract.tradingsymbol})",
+                    detail=f"Resting SL {sl_oid} status={sl_st or 'UNKNOWN'} ({cancel_err or 'cancel failed'})",
+                    action=(
+                        f"AutoORB retrying every 5s. If urgent in Shoonya: 1) Cancel SL order {sl_oid} in Order Book FIRST, "
+                        f"2) Exit {pos.contract.tradingsymbol} in Positions tab."
+                    ),
+                    order_id=sl_oid,
+                )
+                return False
+
+            pos.sl_order_id = None
+
+        # Step C: Place marketable SELL LMT order
+        mkt_buf = max(5.0, min(50.0, round(float(ltp) * 0.05, 1)))
+        aggr_limit = round(max(0.05, float(ltp) - mkt_buf), 1)
+        prd_type = getattr(pos, "product_type", getattr(spec_for_exit, "product_type", "M"))
+        place_err = ""
+        try:
+            resp = self.client.place_order(
+                buy_or_sell="S",
+                exchange=pos.contract.exchange,
+                tradingsymbol=pos.contract.tradingsymbol,
+                quantity=pos.remaining_qty,
+                price_type="LMT",
+                price=aggr_limit,
+                product_type=prd_type,
+                retention="DAY",
+                discloseqty=0,
+                remarks=self.settings.sebi_algo_id,
+            )
+        except Exception as exc:
+            resp = None
+            place_err = str(exc)
+
+        if not isinstance(resp, dict) or resp.get("stat") != "Ok":
+            netqty_now = self._get_broker_netqty_locked(pos.contract.tradingsymbol)
+            if netqty_now == 0:
+                self._close_position_record_locked(pos, float(ltp), "BROKER_ALREADY_FLAT", signal_exit_ltp=float(ltp))
+                return True
+            err_txt = str(resp) if resp is not None else place_err
+            self._mark_exit_pending_locked(
+                pos,
+                reason=reason,
+                code="LIVE_EXIT_PLACE_FAILED",
+                title=f"LIVE EXIT FAILED ({pos.contract.tradingsymbol})",
+                detail=f"PlaceOrder SELL failed: {err_txt}",
+                action=(
+                    f"Position STILL OPEN on Shoonya! AutoORB retrying every 5s. "
+                    f"If urgent: check Order Book for any open SL and Exit {pos.contract.tradingsymbol} in Shoonya Positions."
+                ),
+            )
+            return False
+
+        # Step D: Verify SELL order fill status before closing internal record
+        oid = str(resp.get("norenordno"))
+        pos.exit_order_id = oid
+        status_info: Optional[Dict[str, Any]] = None
+        ost = ""
+        for poll_idx in range(3):
+            try:
+                status_info = self.client.get_order_status(oid)
+            except Exception:
+                status_info = None
+            ost = str((status_info or {}).get("status") or "").upper()
+            if ost in {"COMPLETE", "REJECTED", "CANCELED"}:
+                break
+            if poll_idx < 2:
+                time.sleep(0.35)
+
+        if ost == "COMPLETE":
+            exit_px = float((status_info or {}).get("avgprc") or ltp)
+            self._close_position_record_locked(pos, exit_px, reason, signal_exit_ltp=float(ltp))
+            return True
+
+        if ost in {"REJECTED", "CANCELED"}:
+            rej_msg = str((status_info or {}).get("rejreason") or ost)
+            pos.exit_order_id = None
+            netqty_now = self._get_broker_netqty_locked(pos.contract.tradingsymbol)
+            if netqty_now == 0:
+                self._close_position_record_locked(pos, float(ltp), "BROKER_ALREADY_FLAT", signal_exit_ltp=float(ltp))
+                return True
+            self._mark_exit_pending_locked(
+                pos,
+                reason=reason,
+                code="LIVE_EXIT_REJECTED",
+                title=f"LIVE EXIT REJECTED ({pos.contract.tradingsymbol})",
+                detail=f"SELL order {oid} {ost}: {rej_msg}",
+                action=(
+                    f"AutoORB retrying every 5s. If Margin Shortfall / Urgent: cancel any resting SL in Shoonya Order Book first, "
+                    f"then Exit {pos.contract.tradingsymbol} in Positions."
+                ),
+                order_id=oid,
+            )
+            return False
+
+        # Order submitted (OPEN / PENDING / NO_STATUS): keep position in EXITING until confirmed COMPLETE
+        self._mark_exit_pending_locked(
+            pos,
+            reason=reason,
+            code="LIVE_EXIT_UNCONFIRMED",
+            title=f"LIVE EXIT UNCONFIRMED ({pos.contract.tradingsymbol})",
+            detail=f"SELL order {oid} status={ost or 'NO_STATUS'} (qty={pos.remaining_qty}, LMT=₹{aggr_limit:.1f})",
+            action="AutoORB is monitoring & chasing this exit every 5s. Verify in Shoonya Order Book / Positions.",
+            order_id=oid,
+        )
+        return False
 
     _exit_position_market = _exit_position_locked
 
+    def check_pending_exits(self, now_monotonic: Optional[float] = None) -> bool:
+        """Retry stalled live exits, initial SL placements, and failed BE SL modifies every scheduler tick."""
+        now_m = now_monotonic if now_monotonic is not None else time.monotonic()
+        changed = False
+        with self._lock:
+            for pos in list(self.positions.values()):
+                if pos.state == PositionState.EXITING:
+                    if (now_m - float(getattr(pos, "last_exit_attempt_monotonic", 0.0) or 0.0)) >= 5.0:
+                        self._exit_position_locked(pos, pos.exit_pending_reason or "RETRY_EXIT")
+                        changed = True
+                    continue
+
+                if self.settings.mode != "LIVE":
+                    continue
+
+                if (
+                    getattr(pos, "needs_sl_retry", False)
+                    and not pos.sl_order_id
+                    and int(getattr(pos, "sl_retry_count", 0) or 0) < 6
+                    and (now_m - float(getattr(pos, "last_sl_retry_monotonic", 0.0) or 0.0)) >= 5.0
+                ):
+                    self._place_initial_sl_locked(pos)
+                    changed = True
+
+                if (
+                    getattr(pos, "be_sl_modify_retry_needed", False)
+                    and pos.sl_order_id
+                    and pos.state in {PositionState.OPEN_FULL_BREAKEVEN, PositionState.OPEN_FULL}
+                    and (now_m - float(getattr(pos, "last_be_modify_retry_monotonic", 0.0) or 0.0)) >= 10.0
+                ):
+                    spec = INDEX_SPECS.get(pos.index_name)
+                    if spec and pos.remaining_qty > 0 and pos.entry_avg_price > 0:
+                        pos.last_be_modify_retry_monotonic = now_m
+                        be_lock_base = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
+                        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+                        eff_lock = be_lock_base * (ref_lots / 2.0)
+                        be_trig_px = round(pos.entry_avg_price + (eff_lock / max(1, pos.remaining_qty)), 1)
+                        be_lim_px = round(max(0.05, be_trig_px - spec.sl_buffer_pts), 1)
+                        try:
+                            resp = self.client.modify_order(
+                                orderno=pos.sl_order_id,
+                                exchange=pos.contract.exchange,
+                                tradingsymbol=pos.contract.tradingsymbol,
+                                newquantity=pos.remaining_qty,
+                                newprice_type="SL-LMT",
+                                newprice=be_lim_px,
+                                newtrigger_price=be_trig_px,
+                            )
+                        except Exception:
+                            resp = None
+                        if isinstance(resp, dict) and resp.get("stat") == "Ok":
+                            pos.sl_trigger_price = be_trig_px
+                            pos.sl_limit_price = be_lim_px
+                            pos.be_sl_modify_retry_needed = False
+                            self._clear_execution_alert_locked(f"be_mod:{pos.trade_id}")
+                            msg = (
+                                f"✅ [{self.settings.mode}] {pos.contract.tradingsymbol}: "
+                                f"Exchange BE SL Modify Succeeded -> Cost+Lock ₹{be_trig_px:.1f}"
+                            )
+                            logger.info(msg)
+                            if self.notifier:
+                                self.notifier.send_async(msg)
+                            changed = True
+        if changed:
+            self._notify_state_changed()
+        return changed
+
     def exit_position(self, index_name: str, reason: str = "MANUAL_EXIT") -> bool:
         """Exit active position(s) for a specific index or position key."""
+        all_closed = True
         with self._lock:
             matching = [
                 p for k, p in list(self.positions.items())
@@ -1570,10 +2215,17 @@ class RiskManager:
             if not matching:
                 return False
             for pos in matching:
-                self._exit_position_locked(pos, reason)
-            logger.info("Manually exited %d position(s) for %s (%s)", len(matching), index_name, reason)
+                if not self._exit_position_locked(pos, reason):
+                    all_closed = False
+            logger.info(
+                "Manual exit processed %d position(s) for %s (%s, all_closed=%s)",
+                len(matching),
+                index_name,
+                reason,
+                all_closed,
+            )
         self._notify_state_changed()
-        return True
+        return all_closed
 
     def check_spot_atr_stop_exit(
         self,
@@ -1736,11 +2388,18 @@ class RiskManager:
         for index_name, pos in list(self.positions.items()):
             self._exit_position_locked(pos, exit_reason)
 
-    def reconcile_positions(self) -> List[str]:
-        """Reconcile broker netqty against internal positions every 10 seconds."""
+    def reconcile_positions(self, check_broker_orphans: bool = False) -> List[str]:
+        """Two-way reconcile of internal positions against broker PositionBook (handles manual exits & orphans)."""
         discrepancies: List[str] = []
+        changed = False
         with self._lock:
-            if not self.positions:
+            has_live_history = any(
+                str(t.mode or "").upper() == "LIVE" for t in self.completed_trades
+            )
+            should_check = bool(self.positions) or bool(self._execution_alerts) or (
+                self.settings.mode == "LIVE" and (check_broker_orphans or has_live_history)
+            )
+            if not should_check:
                 return discrepancies
         if self.settings.mode == "LIVE" and not (
             getattr(self.client.api, "access_token", "")
@@ -1754,6 +2413,7 @@ class RiskManager:
             return discrepancies
 
         broker_qty_map: Dict[str, int] = {}
+        broker_row_map: Dict[str, Dict[str, Any]] = {}
         for row in broker_positions or []:
             if not isinstance(row, dict):
                 continue
@@ -1762,21 +2422,151 @@ class RiskManager:
                 continue
             try:
                 broker_qty_map[tsym] = int(float(row.get("netqty") or 0))
+                broker_row_map[tsym] = row
             except ValueError:
                 continue
 
+        now_ist = datetime.now(IST)
         with self._lock:
-            for pos in self.positions.values():
+            for pos in list(self.positions.values()):
                 if pos.state == PositionState.ENTERING:
                     continue
-                actual = broker_qty_map.get(pos.contract.tradingsymbol, 0)
-                if actual != pos.remaining_qty:
-                    msg = (
-                        f"Reconcile mismatch for {pos.contract.tradingsymbol}: "
-                        f"internal={pos.remaining_qty}, broker={actual}"
+                tsym = pos.contract.tradingsymbol
+                actual = broker_qty_map.get(tsym, 0)
+                if actual == pos.remaining_qty:
+                    pos.missing_broker_reconcile_hits = 0
+                    self._clear_execution_alert_locked(f"mismatch:{tsym}")
+                    continue
+
+                if actual == 0 and self.settings.mode == "LIVE":
+                    if pos.entry_time:
+                        entry_dt = pos.entry_time if pos.entry_time.tzinfo else IST.localize(pos.entry_time)
+                        if (now_ist - entry_dt).total_seconds() < 15.0:
+                            continue
+
+                    # Check if SL or pending EXIT order actually filled first
+                    if pos.sl_order_id:
+                        try:
+                            sl_info = self.client.get_order_status(pos.sl_order_id)
+                        except Exception:
+                            sl_info = None
+                        if sl_info and str(sl_info.get("status") or "").upper() == "COMPLETE":
+                            exit_px = float(sl_info.get("avgprc") or pos.sl_trigger_price or pos.last_ltp or pos.entry_avg_price)
+                            self._close_position_record_locked(
+                                pos,
+                                exit_px,
+                                self._resolve_sl_exit_reason_locked(pos),
+                                signal_exit_ltp=float(pos.sl_trigger_price or pos.last_ltp or exit_px),
+                            )
+                            changed = True
+                            continue
+
+                    if pos.exit_order_id:
+                        try:
+                            ex_info = self.client.get_order_status(pos.exit_order_id)
+                        except Exception:
+                            ex_info = None
+                        if ex_info and str(ex_info.get("status") or "").upper() == "COMPLETE":
+                            exit_px = float(ex_info.get("avgprc") or pos.last_ltp or pos.entry_avg_price)
+                            self._close_position_record_locked(
+                                pos,
+                                exit_px,
+                                pos.exit_pending_reason or "LIVE_EXIT_COMPLETE",
+                                signal_exit_ltp=float(pos.last_ltp or exit_px),
+                            )
+                            changed = True
+                            continue
+
+                    pos.missing_broker_reconcile_hits = int(getattr(pos, "missing_broker_reconcile_hits", 0) or 0) + 1
+                    if pos.missing_broker_reconcile_hits >= 2 or pos.state == PositionState.EXITING:
+                        if pos.sl_order_id:
+                            try:
+                                self.client.cancel_order(pos.sl_order_id)
+                            except Exception as exc:
+                                logger.warning("Best-effort cancel of dangling SL %s failed: %s", pos.sl_order_id, exc)
+                        b_row = broker_row_map.get(tsym) or {}
+                        try:
+                            row_sell_px = float(b_row.get("daysellavgprc") or b_row.get("sellavgprc") or 0.0)
+                        except (TypeError, ValueError):
+                            row_sell_px = 0.0
+                        exit_px = row_sell_px if row_sell_px > 0 else float(pos.last_ltp or pos.entry_avg_price)
+                        close_rsn = pos.exit_pending_reason or "MANUAL_BROKER_EXIT"
+                        self._close_position_record_locked(pos, exit_px, close_rsn, signal_exit_ltp=float(pos.last_ltp or exit_px))
+                        changed = True
+                        continue
+
+                msg = (
+                    f"Reconcile mismatch for {tsym}: "
+                    f"internal={pos.remaining_qty}, broker={actual}"
+                )
+                logger.warning(msg)
+                discrepancies.append(msg)
+                if self.settings.mode == "LIVE":
+                    self._set_execution_alert_locked(
+                        key=f"mismatch:{tsym}",
+                        code="POSITION_QTY_MISMATCH",
+                        severity="WARNING",
+                        title=f"QTY MISMATCH ({tsym})",
+                        detail=msg,
+                        action="Verify open qty and orders in Shoonya Positions & Order Book.",
+                        tradingsymbol=tsym,
                     )
-                    logger.warning(msg)
-                    discrepancies.append(msg)
+                    self._send_throttled_alert_locked(
+                        f"mismatch:{tsym}",
+                        f"⚠️ <b>[LIVE] {msg}</b>",
+                        min_interval_sec=60.0,
+                    )
+
+            # Check 2: Orphan live broker positions (Shoonya netqty != 0, AutoORB tracks 0)
+            if self.settings.mode == "LIVE":
+                active_tsyms = {p.contract.tradingsymbol for p in self.positions.values()}
+                known_live_syms = {
+                    t.tradingsymbol for t in self.completed_trades if str(t.mode or "").upper() == "LIVE"
+                }
+                for tsym, netqty in broker_qty_map.items():
+                    if netqty != 0 and tsym not in active_tsyms:
+                        b_row = broker_row_map.get(tsym) or {}
+                        exch = str(b_row.get("exch") or "").upper()
+                        if tsym in known_live_syms or exch in {"NFO", "BFO"}:
+                            urmtom = str(b_row.get("urmtom") or "0")
+                            omsg = (
+                                f"ORPHAN BROKER POSITION: Shoonya holds {netqty} qty of {tsym} "
+                                f"(URMTOM ₹{urmtom}) while AutoORB tracks 0 qty!"
+                            )
+                            logger.critical("🚨 [LIVE] %s", omsg)
+                            discrepancies.append(omsg)
+                            self._set_execution_alert_locked(
+                                key=f"orphan:{tsym}",
+                                code="ORPHAN_BROKER_POSITION",
+                                severity="CRITICAL",
+                                title=f"ORPHAN BROKER POSITION ({tsym})",
+                                detail=omsg,
+                                action=(
+                                    f"Open Shoonya Mobile/Web → Cancel any open SL for {tsym} in Order Book FIRST → "
+                                    f"Exit {tsym} ({netqty} qty) in Positions tab immediately!"
+                                ),
+                                tradingsymbol=tsym,
+                            )
+                            self._send_throttled_alert_locked(
+                                f"orphan:{tsym}",
+                                (
+                                    f"🚨 <b>[LIVE] ORPHAN BROKER POSITION DETECTED</b>\n"
+                                    f"Symbol: <code>{tsym}</code> | Shoonya NetQty: <b>{netqty}</b> | URMTOM: ₹{urmtom}\n"
+                                    f"AutoORB has <b>0</b> tracked position for this symbol!\n"
+                                    f"<b>Action:</b> In Shoonya Order Book cancel any open SL first, then Exit in Positions."
+                                ),
+                                min_interval_sec=60.0,
+                            )
+
+                # Clear stale orphan alerts once broker netqty reaches 0 or position is re-tracked
+                for akey in list(self._execution_alerts.keys()):
+                    if akey.startswith("orphan:"):
+                        o_sym = akey.split(":", 1)[1]
+                        if broker_qty_map.get(o_sym, 0) == 0 or o_sym in active_tsyms:
+                            self._execution_alerts.pop(akey, None)
+
+        if changed:
+            self._notify_state_changed()
         return discrepancies
 
     def export_daily_trades_csv(self, output_dir: Optional[str | Path] = None) -> Path:
@@ -2052,6 +2842,8 @@ class RiskManager:
             self.sl_hit_today_by_index.clear()
             self.halted = False
             self.halt_reason = None
+            self._execution_alerts.clear()
+            self._alert_last_sent_monotonic.clear()
             logger.info("Risk manager trades counter reset to 0; halt cleared.")
         self._notify_state_changed()
 
@@ -2066,6 +2858,8 @@ class RiskManager:
             self.realized_pnl_by_index.clear()
             self.halted = False
             self.halt_reason = None
+            self._execution_alerts.clear()
+            self._alert_last_sent_monotonic.clear()
 
     def export_session_state(self) -> Dict[str, Any]:
         """Serialize open positions, today's completed trades, and weekly losses."""
@@ -2104,6 +2898,12 @@ class RiskManager:
                     "highest_mtm": float(getattr(pos, "highest_mtm", 0.0) or 0.0),
                     "be_profit_locked": bool(getattr(pos, "be_profit_locked", False)),
                     "signal_entry_ltp": float(getattr(pos, "signal_entry_ltp", 0.0) or 0.0),
+                    "exit_order_id": pos.exit_order_id,
+                    "exit_pending_reason": pos.exit_pending_reason,
+                    "exit_retry_count": int(getattr(pos, "exit_retry_count", 0) or 0),
+                    "last_exit_error": str(getattr(pos, "last_exit_error", "") or ""),
+                    "needs_sl_retry": bool(getattr(pos, "needs_sl_retry", False)),
+                    "be_sl_modify_retry_needed": bool(getattr(pos, "be_sl_modify_retry_needed", False)),
                     "contract": {
                         "index_name": c.index_name,
                         "tradingsymbol": c.tradingsymbol,
@@ -2259,6 +3059,12 @@ class RiskManager:
                             highest_mtm=float(p.get("highest_mtm") or 0.0),
                             be_profit_locked=bool(p.get("be_profit_locked", False)),
                             signal_entry_ltp=float(p.get("signal_entry_ltp") or p.get("entry_avg_price") or 0.0),
+                            exit_order_id=str(p.get("exit_order_id")) if p.get("exit_order_id") else None,
+                            exit_pending_reason=str(p.get("exit_pending_reason")) if p.get("exit_pending_reason") else None,
+                            exit_retry_count=int(p.get("exit_retry_count") or 0),
+                            last_exit_error=str(p.get("last_exit_error") or ""),
+                            needs_sl_retry=bool(p.get("needs_sl_retry", False)),
+                            be_sl_modify_retry_needed=bool(p.get("be_sl_modify_retry_needed", False)),
                         )
                         self.positions[key_name] = pos
                         restored_positions += 1

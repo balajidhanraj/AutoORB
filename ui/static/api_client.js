@@ -1333,6 +1333,19 @@
           false
         );
       }
+
+      // 6. Detect Newly Raised Live Execution Alerts
+      const prevAlertKeys = new Set((prev.execution_alerts || []).map(a => a && a.key).filter(Boolean));
+      (snap.execution_alerts || []).forEach(al => {
+        if (al && al.key && !prevAlertKeys.has(al.key)) {
+          this.notify(
+            `🚨 ${al.title || 'LIVE EXECUTION ALERT'}`,
+            `${al.detail || ''}${al.action ? ' | Action: ' + al.action : ''}`,
+            `exec-alert-${al.key}`,
+            true
+          );
+        }
+      });
     }
   };
 

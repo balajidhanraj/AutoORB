@@ -57,6 +57,8 @@ def is_sane_option_ltp(
 class CompatibleNorenApi:
     """Lightweight REST + WebSocket compatible Shoonya OAuth API client fallback."""
 
+    ORDER_CRITICAL_ENDPOINTS = frozenset({"PlaceOrder", "ModifyOrder", "CancelOrder"})
+
     def __init__(
         self,
         host: str = "https://api.shoonya.com/NorenWClientAPI/",
@@ -82,7 +84,20 @@ class CompatibleNorenApi:
         self._ws_app: Optional[websocket.WebSocketApp] = None
         self._ws_thread: Optional[threading.Thread] = None
         self._ws_connected = False
-        self._reauth_callback: Optional[Callable[[], bool]] = None
+        self._reauth_callback: Optional[Callable[..., bool]] = None
+
+    def _invoke_reauth(self, urgent: bool = False, failed_token: str = "") -> bool:
+        """Invoke the registered re-auth callback, passing urgency & failed token safely."""
+        cb = self._reauth_callback
+        if cb is None:
+            return False
+        try:
+            return bool(cb(urgent=urgent, failed_token=failed_token))
+        except TypeError:
+            try:
+                return bool(cb(urgent=urgent))
+            except TypeError:
+                return bool(cb())
 
     def _resolve_client_id(self) -> str:
         """Resolve Shoonya OAuth client_id (typically <USER_ID>_U, not the 64-char secret)."""
@@ -190,10 +205,13 @@ class CompatibleNorenApi:
         _allow_jkey_fallback: bool = True,
     ) -> Any:
         res: Any = None
+        is_order_critical = endpoint in self.ORDER_CRITICAL_ENDPOINTS
+        used_token = ""
         try:
             with self._http_lock:
                 use_bearer = bool(getattr(self, "_use_bearer", False) and getattr(self, "access_token", ""))
                 token_to_send = getattr(self, "susertoken", "") or getattr(self, "access_token", "")
+                used_token = str(getattr(self, "access_token", "") or getattr(self, "susertoken", "") or "")
                 if use_bearer:
                     data = f"jData={json.dumps(body)}"
                 elif token_to_send:
@@ -268,11 +286,12 @@ class CompatibleNorenApi:
 
             if resp.status_code == 401 and _retry and self._reauth_callback:
                 logger.warning(
-                    "Shoonya API returned 401 on %s (body=%s); attempting automatic re-auth...",
+                    "Shoonya API returned 401 on %s (body=%s, urgent=%s); attempting automatic re-auth...",
                     endpoint,
                     resp_snippet or "<empty>",
+                    is_order_critical,
                 )
-                if self._reauth_callback():
+                if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
                     return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
 
             if res is None:
@@ -287,14 +306,23 @@ class CompatibleNorenApi:
                     return []
                 if _retry and self._reauth_callback:
                     if any(err in emsg for err in ("session", "invalid session", "not logged in", "expired")):
-                        logger.warning("Shoonya API session invalid on %s (%s); triggering re-auth...", endpoint, emsg)
-                        if self._reauth_callback():
+                        logger.warning(
+                            "Shoonya API session invalid on %s (%s, urgent=%s); triggering re-auth...",
+                            endpoint,
+                            emsg,
+                            is_order_critical,
+                        )
+                        if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
                             return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
             return res
         except requests.HTTPError as exc:
             if exc.response is not None and exc.response.status_code == 401 and _retry and self._reauth_callback:
-                logger.warning("Shoonya API 401 HTTPError on %s; triggering re-auth...", endpoint)
-                if self._reauth_callback():
+                logger.warning(
+                    "Shoonya API 401 HTTPError on %s (urgent=%s); triggering re-auth...",
+                    endpoint,
+                    is_order_critical,
+                )
+                if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
                     return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
             raise
 

@@ -77,6 +77,10 @@ class TradingSystemOrchestrator:
         self.client.register_tick_listener(self._on_raw_tick)
         self.client.register_reconnect_callback(self._backfill_all_indices)
         self._reauth_lock = threading.Lock()
+        self._last_reauth_time: float = 0.0
+        self._last_reauth_success_time: float = 0.0
+        self._last_reauth_ok: bool = False
+        self._token_generation: int = 0
         self.client.register_reauth_callback(self._handle_reauth)
         self.client.subscribe([spec.spot_key for spec in INDEX_SPECS.values()] + [INDIA_VIX_KEY])
 
@@ -1394,26 +1398,64 @@ class TradingSystemOrchestrator:
             f"<b>📡 WS Feed &amp; 7D Backfill Ready</b>\nVIX: {vix_txt}{htf_txt}"
         )
 
-    def _handle_reauth(self) -> bool:
+    def _handle_reauth(self, urgent: bool = False, failed_token: str = "") -> bool:
         """Triggered automatically when a 401 Unauthorized or WebSocket auth rejection occurs."""
-        now_m = time.monotonic()
-        last_t = getattr(self, "_last_reauth_time", 0.0)
-        last_ok = getattr(self, "_last_reauth_ok", False)
-        is_invalid_ip = "INVALID_IP" in str(getattr(self.auth, "last_login_status", "") or "")
-        cooldown = 120.0 if last_ok else (180.0 if is_invalid_ip else 90.0)
-        if last_t > 0.0 and (now_m - last_t) < cooldown:
-            logger.debug("Shoonya re-auth skipped within %.0fs cooldown (last_ok=%s)", cooldown, last_ok)
-            return last_ok
-        if not self._reauth_lock.acquire(blocking=False):
-            logger.debug("Shoonya re-auth already in progress; skipping duplicate trigger")
+        wait_timeout = 20.0 if urgent else 5.0
+        if not self._reauth_lock.acquire(timeout=wait_timeout):
+            logger.warning(
+                "Timed out waiting %.0fs for Shoonya re-auth lock (urgent=%s)",
+                wait_timeout,
+                urgent,
+            )
             return False
         try:
-            self._last_reauth_time = now_m
-            logger.warning("Shoonya session invalid or expired; executing automatic token renewal...")
+            current_tok = str(
+                getattr(self.client.api, "access_token", "")
+                or getattr(self.client.api, "susertoken", "")
+                or ""
+            )
+            if (
+                failed_token
+                and current_tok
+                and current_tok != failed_token
+                and self._last_reauth_ok
+            ):
+                logger.info(
+                    "Reusing fresh Shoonya session renewed by concurrent thread (gen=%d)",
+                    self._token_generation,
+                )
+                return True
+
+            now_m = time.monotonic()
+            is_invalid_ip = "INVALID_IP" in str(getattr(self.auth, "last_login_status", "") or "")
+            if urgent:
+                cooldown = 30.0 if is_invalid_ip else 5.0
+            else:
+                cooldown = 180.0 if is_invalid_ip else (15.0 if self._last_reauth_ok else 30.0)
+
+            if self._last_reauth_time > 0.0 and (now_m - self._last_reauth_time) < cooldown:
+                logger.warning(
+                    "Shoonya re-auth skipped within %.0fs cooldown (urgent=%s, last_ok=%s)",
+                    cooldown,
+                    urgent,
+                    self._last_reauth_ok,
+                )
+                return False
+
+            logger.warning(
+                "Shoonya session invalid or expired (urgent=%s); executing automatic token renewal...",
+                urgent,
+            )
             token = self.auth.ensure_authenticated(force_refresh=True)
             if token:
+                self._token_generation += 1
                 self._last_reauth_ok = True
-                logger.info("Shoonya OAuth session successfully renewed (%s)", self.settings.shoonya_user_id)
+                self._last_reauth_success_time = time.monotonic()
+                logger.info(
+                    "Shoonya OAuth session successfully renewed (%s, gen=%d)",
+                    self.settings.shoonya_user_id,
+                    self._token_generation,
+                )
                 self.client.update_credentials(self.settings)
                 raw_ub = getattr(self.client.api, "_use_bearer", True)
                 use_bearer = (raw_ub if isinstance(raw_ub, bool) else True) and (
@@ -1441,15 +1483,15 @@ class TradingSystemOrchestrator:
                     self._backfill_all_indices()
                 self._persist_runtime_state(sync=False)
                 return True
-            else:
-                self._last_reauth_ok = False
-                logger.error("Automated Shoonya re-login failed to return a valid access token")
-                return False
+            self._last_reauth_ok = False
+            logger.error("Automated Shoonya re-login failed to return a valid access token")
+            return False
         except Exception as exc:
             self._last_reauth_ok = False
             logger.error("Exception during automated Shoonya re-authentication: %s", exc)
             return False
         finally:
+            self._last_reauth_time = time.monotonic()
             self._reauth_lock.release()
 
     def set_orb_anchor(self, start_time: str, minutes: int) -> Tuple[bool, str]:
@@ -2051,15 +2093,26 @@ class TradingSystemOrchestrator:
     def exit_position(self, index_name: str) -> Tuple[bool, str]:
         """Manually exit / square off an active position for an index or commodity."""
         idx = index_name.strip().upper()
+        with self.risk_manager._lock:
+            has_match = any(
+                k == idx or p.index_name == idx
+                for k, p in self.risk_manager.positions.items()
+            )
+        if not has_match:
+            return False, f"No active position found for '{idx}'."
+
         ok = self.risk_manager.exit_position(idx, reason="UI_MANUAL_EXIT")
+        self._persist_runtime_state(sync=True, force_remote=True)
+        if self.settings.mode == "LIVE":
+            self.sync_live_broker_archive(trigger_event="MANUAL_EXIT", force_refresh=True, sync=False)
         if ok:
-            self._persist_runtime_state(sync=True, force_remote=True)
-            if self.settings.mode == "LIVE":
-                self.sync_live_broker_archive(trigger_event="MANUAL_EXIT", force_refresh=True, sync=False)
             msg = f"Successfully squared off {idx} position."
             logger.info(msg)
             return True, msg
-        return False, f"No active position found for '{idx}'."
+        err = self.risk_manager.get_last_exit_error(idx) or "Broker exit order did not complete yet"
+        msg = f"LIVE exit pending/failed for {idx}: {err} — AutoORB is retrying every 5s. Check Shoonya terminal if urgent."
+        logger.warning(msg)
+        return False, msg
 
     def modify_position_sl(self, index_name: str, new_sl_price: float) -> Tuple[bool, str]:
         """Manually modify the stop-loss trigger price for an active position."""
@@ -2073,7 +2126,7 @@ class TradingSystemOrchestrator:
     def toggle_mode(self, force_clear_paper: bool = True) -> Tuple[bool, str]:
         with self._lock:
             if self.risk_manager.positions:
-                if self.settings.mode == "PAPER" or force_clear_paper:
+                if self.settings.mode == "PAPER" and force_clear_paper:
                     logger.info("Auto-clearing %d simulated PAPER position(s) to switch MODE", len(self.risk_manager.positions))
                     for idx_name in list(self.risk_manager.positions.keys()):
                         self.risk_manager.exit_position(idx_name, reason="MODE_SWITCH_CLEANUP")
@@ -2359,6 +2412,7 @@ class TradingSystemOrchestrator:
                 for builder in self.candle_builders.values():
                     builder.flush_due_candles(dt)
                 self.risk_manager.check_pending_entries()
+                self.risk_manager.check_pending_exits()
                 self.risk_manager.check_mtm_kill_switch()
                 if self.settings.mode == "LIVE" or self.client.ws_connected:
                     self.client.check_ws_watchdog(dt)
@@ -2369,7 +2423,7 @@ class TradingSystemOrchestrator:
                     self.run_minute_signal_check(dt)
 
                 if now_m - self._last_reconcile_monotonic >= self.settings.reconcile_interval_sec:
-                    self.risk_manager.reconcile_positions()
+                    self.risk_manager.reconcile_positions(check_broker_orphans=(self.settings.mode == "LIVE"))
                     self._last_reconcile_monotonic = now_m
 
                 if (
@@ -3098,6 +3152,11 @@ class TradingSystemOrchestrator:
                     "target1_price": round(pos.entry_avg_price + spec.target1_pts, 2),
                     "unrealized_pnl": pos.unrealized_pnl,
                     "realized_pnl": pos.realized_pnl,
+                    "exit_order_id": pos.exit_order_id,
+                    "exit_pending_reason": pos.exit_pending_reason,
+                    "last_exit_error": str(getattr(pos, "last_exit_error", "") or ""),
+                    "needs_sl_retry": bool(getattr(pos, "needs_sl_retry", False)),
+                    "be_sl_modify_retry_needed": bool(getattr(pos, "be_sl_modify_retry_needed", False)),
                 }
             )
 
@@ -3144,6 +3203,7 @@ class TradingSystemOrchestrator:
             },
             "halted": self.risk_manager.halted,
             "halt_reason": self.risk_manager.halt_reason,
+            "execution_alerts": self.risk_manager.get_execution_alerts(),
             "cached_contracts": self.mapper.cached_count,
             "indices": indices_data,
             "schedule": self._build_schedule_status(now_ist),
