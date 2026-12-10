@@ -142,6 +142,7 @@ class StrategyConfigRequest(BaseModel):
     nifty_04011_be_after_time: Optional[str] = None
     nifty_04011_be_trigger_mtm: Optional[float] = None
     nifty_04011_be_lock_mtm: Optional[float] = None
+    nifty_04011_profit_lock_tiers: Optional[str] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None
@@ -200,6 +201,7 @@ class BacktestRunRequest(BaseModel):
     nifty_04011_be_after_time: Optional[str] = None
     nifty_04011_be_trigger_mtm: Optional[float] = None
     nifty_04011_be_lock_mtm: Optional[float] = None
+    nifty_04011_profit_lock_tiers: Optional[str] = None
     gann_box_mode: Optional[str] = None
     gann_confirm_candles: Optional[int] = None
     gann_hold_candles: Optional[int] = None
@@ -681,6 +683,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 nifty_04011_be_after_time=pick("nifty_04011_be_after_time", "12:00"),
                 nifty_04011_be_trigger_mtm=float(pick("nifty_04011_be_trigger_mtm", 5000.0)),
                 nifty_04011_be_lock_mtm=float(pick("nifty_04011_be_lock_mtm", 300.0)),
+                nifty_04011_profit_lock_tiers=pick("nifty_04011_profit_lock_tiers", cfg.get("nifty_04011_profit_lock_tiers")),
                 max_trades_per_day=max_tr_val,
                 orb_start_time=orb_start_val,
                 orb_window_minutes=orb_min_val,
@@ -734,6 +737,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "nifty_04011_be_after_time": str(pick("nifty_04011_be_after_time", "12:00")),
                 "nifty_04011_be_trigger_mtm": float(pick("nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(pick("nifty_04011_be_lock_mtm", 300.0)),
+                "nifty_04011_profit_lock_tiers": str(pick("nifty_04011_profit_lock_tiers", cfg.get("nifty_04011_profit_lock_tiers") or "") or ""),
                 "start_date": req.start_date or (trades[0]["date"] if trades else data_meta.get("coverage_start", "")),
                 "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
                 "data_source": data_meta["source"],

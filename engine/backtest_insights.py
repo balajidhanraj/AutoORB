@@ -16,6 +16,7 @@ from config.settings import (
     BACKTEST_INDEX_SPECS,
     DEFAULT_INDEX_WEEKDAY_BAND_PCT,
     DEFAULT_INDEX_WEEKDAYS,
+    DEFAULT_PROFIT_LOCK_TIERS_STR,
     INDIA_VIX_EXCHANGE,
     INDIA_VIX_TOKEN,
     INDEX_SPECS,
@@ -23,6 +24,7 @@ from config.settings import (
     WEEKDAY_CODES,
     normalize_weekday_band_pct,
     normalize_weekdays,
+    parse_profit_lock_tiers,
 )
 from scripts.backtest_orb import Candle, parse_shoonya_candle_row
 
@@ -431,6 +433,7 @@ def run_strategy_backtest(
     nifty_04011_be_after_time: Any = time(12, 0, 0),
     nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
+    nifty_04011_profit_lock_tiers: Any = DEFAULT_PROFIT_LOCK_TIERS_STR,
     banknifty_uncapped: bool = True,
     sensex_uncapped: bool = False,
     use_weekday_schedule: bool = False,
@@ -465,6 +468,8 @@ def run_strategy_backtest(
         sqoff_t = _parse_hhmm(dual_kwargs.get("auto_squareoff_time"), time(15, 20, 0))
         be_after_t = _parse_hhmm(nifty_04011_be_after_time, time(12, 0, 0)) if nifty_04011_be_after_time else None
         pct_mult = max(0.0005, float(nifty_04011_pct or 0.4011) / 100.0)
+        parsed_tiers = parse_profit_lock_tiers(nifty_04011_profit_lock_tiers)
+        eff_profit_tiers = parsed_tiers if parsed_tiers else None
         eff_band_overrides = (
             normalize_weekday_band_pct(index_weekday_band_pct)
             if index_weekday_band_pct is not None
@@ -497,6 +502,7 @@ def run_strategy_backtest(
                     be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
                     index_weekday_band_pct=eff_band_overrides,
                     squareoff_time=sqoff_t,
+                    profit_lock_tiers=eff_profit_tiers,
                 )
                 merged_raw.extend(idx_trades)
             raw_trades = sorted(merged_raw, key=lambda r: (r["sort_ts"], r["index_name"]))
@@ -521,6 +527,7 @@ def run_strategy_backtest(
                 be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
                 index_weekday_band_pct=eff_band_overrides,
                 squareoff_time=sqoff_t,
+                profit_lock_tiers=eff_profit_tiers,
             )
         allowed_wd_map: Optional[Dict[str, set[str]]] = None
         if use_weekday_schedule:

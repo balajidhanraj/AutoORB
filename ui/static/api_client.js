@@ -2724,6 +2724,35 @@
     };
   }
 
+  function formatProfitLockTiers(tiers) {
+    let pairs = [];
+    if (Array.isArray(tiers)) {
+      pairs = tiers
+        .filter((it) => Array.isArray(it) && it.length >= 2 && Number(it[0]) > 0)
+        .map((it) => [Number(it[0]), Number(it[1])]);
+    } else if (typeof tiers === 'string' && tiers.trim()) {
+      tiers.split(',').forEach((chunk) => {
+        const parts = chunk.trim().split(':');
+        if (parts.length >= 2) {
+          const t = Number(parts[0].trim());
+          const l = Number(parts[1].trim());
+          if (Number.isFinite(t) && Number.isFinite(l) && t > 0 && l < t) pairs.push([t, l]);
+        }
+      });
+    }
+    if (!pairs.length) return '';
+    const fmtK = (v) => {
+      const av = Math.abs(v);
+      const sign = v < 0 ? '-' : '';
+      if (av >= 1000) {
+        const k = av / 1000;
+        return `${sign}${Number.isInteger(k) ? k : Number(k.toFixed(1))}k`;
+      }
+      return `${sign}${Math.round(av)}`;
+    };
+    return pairs.map(([t, l]) => `${fmtK(t)}→${fmtK(l)}`).join(' | ');
+  }
+
   function formatTrailingEngineLabel(snap) {
     const s = snap || {};
     const cfg = s.strategy_config || {};
@@ -2733,9 +2762,10 @@
     const beTime = String(cfg.nifty_04011_be_after_time || '12:00');
     const sqTime = String(cfg.auto_squareoff_time || '15:20');
     if (prof === 'NIFTY_04011_ST') {
+      const tiersLbl = formatProfitLockTiers(cfg.nifty_04011_profit_lock_tiers);
       return {
         headline: `ST (${period}, ${mult}) TRAIL`,
-        subline: `${beTime} BE • ${sqTime} EOD`
+        subline: tiersLbl ? `${beTime}+ ${tiersLbl} • ${sqTime} EOD` : `${beTime} BE • ${sqTime} EOD`
       };
     }
     return {
@@ -3074,6 +3104,7 @@
     setLotCapitalState,
     renderLotCapitalPanel,
     formatMaxDailyLossSummary,
+    formatProfitLockTiers,
     formatTrailingEngineLabel,
     renderSlippageAuditCard,
     renderDailyEodSummaryCard,

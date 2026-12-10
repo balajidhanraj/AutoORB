@@ -227,7 +227,7 @@ def test_live_be_modify_failure_does_not_claim_success_and_retries(tmp_path: Pat
     mock_api.modify_order.return_value = None  # 401 failure
     mock_api.get_order_book.return_value = [{"norenordno": "SL_100", "status": "TRIGGER_PENDING"}]
 
-    settings = _make_settings(tmp_path)
+    settings = _make_settings(tmp_path, nifty_04011_profit_lock_tiers="")
     client = ShoonyaClient(settings, raw_api=mock_api)
     notifier = MagicMock()
     rm = RiskManager(settings, client, InstrumentMapper(client), notifier=notifier)
@@ -473,3 +473,132 @@ def test_fetch_oauth_code_and_genacstok_strip_stale_bearer_header() -> None:
     tok_resp = api.getAccessToken(code)
     assert tok_resp["access_token"] == "NEW_BEARER_TOK"
     assert seen_auth_headers == [None, None]
+
+
+def test_stepped_profit_lock_tiers_escalate_live_and_backtest(tmp_path: Path) -> None:
+    """Per-index 12:00+ stepped profit-lock tiers (4k->300, 7.5k->3k, 12k->6k) ratchet SL, scale by lots, and persist."""
+    default_cfg = AppSettings()
+    assert default_cfg.nifty_04011_profit_lock_tiers == "4000:300,7500:3000,12000:6000"
+
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.modify_order.return_value = {"stat": "Ok", "result": "SL_100"}
+
+    settings = _make_settings(tmp_path)
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client), notifier=MagicMock())
+    # 1 lot NIFTY (65 qty) @ entry 100.0 -> SL starts at 0.50
+    pos = _sample_live_pos(index_name="NIFTY", tsym="NIFTY10DEC26C25800", qty=65, entry_px=100.0, sl_oid="SL_100", sl_trig=0.5)
+    pos.highest_mtm = 0.0
+    pos.last_ltp = 100.0
+    pos.highest_ltp = 100.0
+    rm.positions["NIFTY"] = pos
+
+    # Before 12:00 with +5,200 MTM -> stays unlocked
+    client.update_ltp("NFO|42458", 180.0)
+    rm.on_option_tick("NIFTY", 180.0, tick_time=_ist_dt(2026, 12, 10, 11, 30, 0))
+    assert pos.be_profit_locked is False
+
+    # Reset peak to < 4,000 (+3,575) after 12:00 -> stays unlocked
+    pos.highest_mtm = 0.0
+    pos.highest_ltp = 100.0
+    client.update_ltp("NFO|42458", 155.0)
+    rm.on_option_tick("NIFTY", 155.0, tick_time=_ist_dt(2026, 12, 10, 12, 1, 0))
+    assert pos.be_profit_locked is False
+    assert mock_api.modify_order.call_count == 0
+
+    # Cross Tier 1 (>= +4,000): 100 + 62 = 162 (+4,030 MTM) -> locks +300 (SL = round(100 + 300/65, 1) = 104.6)
+    client.update_ltp("NFO|42458", 162.0)
+    rm.on_option_tick("NIFTY", 162.0, tick_time=_ist_dt(2026, 12, 10, 12, 5, 0))
+    assert pos.be_profit_locked is True
+    assert pos.profit_lock_level_mtm == 300.0
+    assert pos.profit_lock_tier_trigger == 4000.0
+    assert pos.sl_trigger_price == 104.6
+
+    # Cross Tier 2 (>= +7,500): 100 + 116 = 216 (+7,540 MTM) -> ratchets UP to +3,000 (SL = round(100 + 3000/65, 1) = 146.2)
+    client.update_ltp("NFO|42458", 216.0)
+    rm.on_option_tick("NIFTY", 216.0, tick_time=_ist_dt(2026, 12, 10, 12, 30, 0))
+    assert pos.profit_lock_level_mtm == 3000.0
+    assert pos.profit_lock_tier_trigger == 7500.0
+    assert pos.sl_trigger_price == 146.2
+
+    # Cross Tier 3 (>= +12,000): 100 + 185 = 285 (+12,025 MTM) -> ratchets UP to +6,000 (SL = round(100 + 6000/65, 1) = 192.3)
+    client.update_ltp("NFO|42458", 285.0)
+    rm.on_option_tick("NIFTY", 285.0, tick_time=_ist_dt(2026, 12, 10, 13, 0, 0))
+    assert pos.profit_lock_level_mtm == 6000.0
+    assert pos.profit_lock_tier_trigger == 12000.0
+    assert pos.sl_trigger_price == 192.3
+    assert mock_api.modify_order.call_count == 3
+
+    # Persist & restore preserves locked tier fields across restart
+    saved = rm.export_session_state()
+    rm2 = RiskManager(settings, ShoonyaClient(settings, raw_api=mock_api), InstrumentMapper(client))
+    assert rm2.restore_session_state(saved) == 1
+    restored = rm2.positions["NIFTY"]
+    assert restored.profit_lock_level_mtm == 6000.0
+    assert restored.profit_lock_tier_trigger == 12000.0
+
+    # In LIVE mode, exchange SL-LMT SL_100 is sitting at 192.3 -> once exchange fills SL_100, reconcile closes as BE_PROFIT_LOCK!
+    mock_api.get_positions.return_value = [{"tsym": "NIFTY10DEC26C25800", "netqty": "0"}]
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_100", "status": "COMPLETE", "avgprc": "192.1"},
+    ]
+    client.update_ltp("NFO|42458", 192.0)
+    rm.on_option_tick("NIFTY", 192.0, tick_time=_ist_dt(2026, 12, 10, 13, 15, 0))
+    rm.reconcile_positions()
+    assert "NIFTY" not in rm.positions
+    assert rm.completed_trades[-1].exit_reason == "BE_PROFIT_LOCK"
+    assert rm.completed_trades[-1].exit_price == 192.1
+
+    # 2-lot scaling in RiskManager + Radar
+    pos_2l = _sample_live_pos(index_name="NIFTY", tsym="NIFTY10DEC26C25800", qty=130, entry_px=100.0, sl_oid="SL_2L", sl_trig=0.5)
+    pos_2l.initial_qty = 130
+    pos_2l.highest_mtm = 8100.0  # >= 8,000 (2-lot Tier 1)
+    mock_api.modify_order.reset_mock()
+    rm.positions["NIFTY"] = pos_2l
+    client.update_ltp("NFO|42458", 160.0)
+    rm.on_option_tick("NIFTY", 160.0, tick_time=_ist_dt(2026, 12, 10, 13, 20, 0))
+    assert pos_2l.profit_lock_level_mtm == 600.0
+    assert pos_2l.profit_lock_tier_trigger == 8000.0
+    assert pos_2l.sl_trigger_price == 104.6
+
+    orch = TradingSystemOrchestrator(settings=_make_settings(tmp_path / "orch_tiers", mode="PAPER", shoonya_user_id=""))
+    orch.set_index_lots("NIFTY", 2)
+    snap2 = orch.get_status_snapshot()
+    assert snap2["indices"]["NIFTY"]["radar"]["effective_profit_lock_tiers"] == [
+        [8000.0, 600.0],
+        [15000.0, 6000.0],
+        [24000.0, 12000.0],
+    ]
+    assert snap2["strategy_config"]["nifty_04011_profit_lock_tiers"] == "4000:300,7500:3000,12000:6000"
+
+    # Backtest engine honors stepped profit_lock_tiers ((4000,300), (7500,3000), (12000,6000))
+    from scripts.backtest_nifty_04011 import _build_supertrend_series, run_portfolio_daily_cap_backtest
+    from scripts.backtest_orb import Candle
+
+    # Strong CE breakout day: 09:15 c0=25000, 09:20 rally, 12:00+ hits >=7.5k MTM then pulls back to Tier 2 floor (+3k)
+    bars: List[Candle] = []
+    spot_vals = [
+        (dt_time(9, 15), 25000.0, 25010.0, 24990.0),
+        (dt_time(9, 20), 25120.0, 25130.0, 25005.0),
+        (dt_time(10, 0), 25200.0, 25220.0, 25115.0),
+        (dt_time(11, 0), 25280.0, 25300.0, 25200.0),
+        (dt_time(12, 0), 25420.0, 25460.0, 25320.0),  # peak >= 7,500
+        (dt_time(12, 5), 25110.0, 25200.0, 25080.0),  # pulls back through +3,000 floor -> BE_PROFIT_LOCK!
+    ]
+    d_bt = date(2026, 12, 10)
+    for t_bar, cls, hi, lo in spot_vals:
+        bars.append(Candle(timestamp=IST.localize(datetime.combine(d_bt, t_bar)), open=cls, high=hi, low=lo, close=cls, volume=100, is_closed=True))
+    st_map = _build_supertrend_series(bars, period=10, multiplier=4.0)
+    bt_trades, _ = run_portfolio_daily_cap_backtest(
+        indices=["NIFTY"],
+        lots=1,
+        daily_loss_cap=5000.0,
+        candles_by_idx={"NIFTY": bars},
+        st10_4_by_idx={"NIFTY": st_map},
+        vix_map={},
+        profit_lock_tiers=((4000.0, 300.0), (7500.0, 3000.0), (12000.0, 6000.0)),
+    )
+    assert len(bt_trades) == 1
+    assert bt_trades[0]["reason"] == "BE_PROFIT_LOCK"
+    assert bt_trades[0]["gross"] >= 2500.0  # locked Tier 2 (+3,000 minus 1pt exit slippage = ~2,935), NOT +150!

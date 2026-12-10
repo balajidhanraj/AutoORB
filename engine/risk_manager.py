@@ -27,6 +27,7 @@ from config.settings import (
     IndexSpec,
     normalize_weekday_band_pct,
     normalize_weekdays,
+    parse_profit_lock_tiers,
     resolve_band_pct,
 )
 from engine.strategy_orb import ORBSignal
@@ -92,6 +93,8 @@ class ActivePosition:
     st_aligned: bool = True
     highest_mtm: float = 0.0
     be_profit_locked: bool = False
+    profit_lock_level_mtm: float = 0.0
+    profit_lock_tier_trigger: float = 0.0
     signal_entry_ltp: float = 0.0
     exit_order_id: Optional[str] = None
     exit_pending_reason: Optional[str] = None
@@ -1294,6 +1297,23 @@ class RiskManager:
 
         return state_changed
 
+    def _resolve_profit_lock_tiers_locked(
+        self,
+        pos: ActivePosition,
+        spec: IndexSpec,
+    ) -> List[Tuple[float, float]]:
+        """Return lot-scaled ascending (trigger_mtm, lock_mtm) profit-lock tiers."""
+        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+        parsed = parse_profit_lock_tiers(getattr(self.settings, "nifty_04011_profit_lock_tiers", ""))
+        if parsed:
+            return [(round(trig * ref_lots, 2), round(lock * ref_lots, 2)) for trig, lock in parsed]
+        be_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 5000.0) or 0.0)
+        if be_trig <= 0:
+            return []
+        scale = ref_lots / 2.0
+        be_lock = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
+        return [(round(be_trig * scale, 2), round(be_lock * scale, 2))]
+
     def _apply_afternoon_profit_lock_locked(
         self,
         pos: ActivePosition,
@@ -1301,16 +1321,12 @@ class RiskManager:
         tick_time: Optional[datetime],
         spec: IndexSpec,
     ) -> bool:
-        """Option 1 profit protection: after cutoff time (12:00 IST), if peak MTM >= +5k (2L) / +2.5k (1L), lock SL at Cost +300."""
-        be_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 5000.0) or 0.0)
-        if be_trig <= 0 or pos.remaining_qty <= 0 or pos.entry_avg_price <= 0:
+        """Option 1 stepped profit protection: after 12:00 IST, ratchet exchange SL-LMT through profit tiers."""
+        if pos.remaining_qty <= 0 or pos.entry_avg_price <= 0:
             return False
-
-        # Scale trigger & lock proportionally when trading N lots vs 2-lot baseline (5k/300 -> 2.5k/150 for 1 lot)
-        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
-        scale = ref_lots / 2.0
-        eff_trig = be_trig * scale
-        eff_lock = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0) * scale
+        tiers = self._resolve_profit_lock_tiers_locked(pos, spec)
+        if not tiers:
+            return False
 
         be_after = getattr(self.settings, "nifty_04011_be_after_time", dt_time(12, 0, 0))
         if not isinstance(be_after, dt_time):
@@ -1323,11 +1339,24 @@ class RiskManager:
         if now_dt.time() < be_after:
             return False
 
-        if float(getattr(pos, "highest_mtm", 0.0) or 0.0) < eff_trig:
+        peak_mtm = float(getattr(pos, "highest_mtm", 0.0) or 0.0)
+        matched_trig = 0.0
+        matched_lock = 0.0
+        has_match = False
+        for trig, lock in tiers:
+            if peak_mtm >= trig:
+                matched_trig = trig
+                matched_lock = lock
+                has_match = True
+        if not has_match:
             return False
 
-        be_trig_px = round(pos.entry_avg_price + (eff_lock / max(1, pos.remaining_qty)), 1)
-        if not getattr(pos, "be_profit_locked", False):
+        was_locked = bool(getattr(pos, "be_profit_locked", False))
+        prev_locked_mtm = float(getattr(pos, "profit_lock_level_mtm", 0.0) or 0.0)
+        needs_lock_or_escalate = (not was_locked) or (matched_lock > prev_locked_mtm)
+        be_trig_px = round(pos.entry_avg_price + (matched_lock / max(1, pos.remaining_qty)), 1)
+
+        if needs_lock_or_escalate:
             if ltp <= be_trig_px:
                 logger.info(
                     "Option 1 Afternoon BE instant exit for %s: ltp=%.2f <= lock_px=%.2f (peak_mtm=%.0f)",
@@ -1381,12 +1410,16 @@ class RiskManager:
                 sl_modified = True
 
             pos.be_profit_locked = True
+            pos.profit_lock_level_mtm = matched_lock
+            pos.profit_lock_tier_trigger = matched_trig
             pos.state = PositionState.OPEN_FULL_BREAKEVEN
             if sl_modified or self.settings.mode != "LIVE":
                 self._clear_execution_alert_locked(f"be_mod:{pos.trade_id}")
+                action_lbl = "Tier UP SL moved" if was_locked else "SL moved"
                 msg = (
                     f"[{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
-                    f"(after {be_after.strftime('%H:%M')} IST) -> SL moved to Cost+Lock ₹{be_trig_px:.1f} (+₹{eff_lock:,.0f})"
+                    f"(Tier +₹{matched_trig:,.0f}, after {be_after.strftime('%H:%M')} IST) -> "
+                    f"{action_lbl} to ₹{be_trig_px:.1f} (+₹{matched_lock:,.0f} locked)"
                 )
                 logger.info(msg)
                 if self.notifier:
@@ -1396,7 +1429,7 @@ class RiskManager:
                 pos.last_be_modify_retry_monotonic = time.monotonic()
                 msg = (
                     f"⚠️ [{self.settings.mode}] {pos.contract.tradingsymbol}: Peak MTM +₹{pos.highest_mtm:,.0f} "
-                    f"-> Exchange SL modify to Cost+Lock ₹{be_trig_px:.1f} FAILED ({mod_err}). "
+                    f"-> Exchange SL modify to Lock ₹{be_trig_px:.1f} (+₹{matched_lock:,.0f}) FAILED ({mod_err}). "
                     f"Software BE guard active, auto-retrying every 10s."
                 )
                 logger.warning(msg)
@@ -1414,7 +1447,9 @@ class RiskManager:
             return True
 
         # Fallback software guard if exchange SL-LMT did not reflect updated trigger or no sl_order_id
-        if ltp <= be_trig_px and (not pos.sl_order_id or pos.sl_trigger_price < be_trig_px):
+        eff_locked = max(matched_lock, prev_locked_mtm)
+        guard_trig_px = round(pos.entry_avg_price + (eff_locked / max(1, pos.remaining_qty)), 1)
+        if ltp <= guard_trig_px and (not pos.sl_order_id or pos.sl_trigger_price < guard_trig_px):
             self._exit_position_locked(pos, "BE_PROFIT_LOCK")
             return True
         return False
@@ -2170,9 +2205,13 @@ class RiskManager:
                     spec = INDEX_SPECS.get(pos.index_name)
                     if spec and pos.remaining_qty > 0 and pos.entry_avg_price > 0:
                         pos.last_be_modify_retry_monotonic = now_m
-                        be_lock_base = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
-                        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
-                        eff_lock = be_lock_base * (ref_lots / 2.0)
+                        locked_tier = float(getattr(pos, "profit_lock_level_mtm", 0.0) or 0.0)
+                        if locked_tier > 0.0:
+                            eff_lock = locked_tier
+                        else:
+                            be_lock_base = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
+                            ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+                            eff_lock = be_lock_base * (ref_lots / 2.0)
                         be_trig_px = round(pos.entry_avg_price + (eff_lock / max(1, pos.remaining_qty)), 1)
                         be_lim_px = round(max(0.05, be_trig_px - spec.sl_buffer_pts), 1)
                         try:
@@ -2897,6 +2936,8 @@ class RiskManager:
                     "st_aligned": bool(getattr(pos, "st_aligned", True)),
                     "highest_mtm": float(getattr(pos, "highest_mtm", 0.0) or 0.0),
                     "be_profit_locked": bool(getattr(pos, "be_profit_locked", False)),
+                    "profit_lock_level_mtm": float(getattr(pos, "profit_lock_level_mtm", 0.0) or 0.0),
+                    "profit_lock_tier_trigger": float(getattr(pos, "profit_lock_tier_trigger", 0.0) or 0.0),
                     "signal_entry_ltp": float(getattr(pos, "signal_entry_ltp", 0.0) or 0.0),
                     "exit_order_id": pos.exit_order_id,
                     "exit_pending_reason": pos.exit_pending_reason,
@@ -3058,6 +3099,8 @@ class RiskManager:
                             st_aligned=bool(p.get("st_aligned", True)),
                             highest_mtm=float(p.get("highest_mtm") or 0.0),
                             be_profit_locked=bool(p.get("be_profit_locked", False)),
+                            profit_lock_level_mtm=float(p.get("profit_lock_level_mtm", 0.0) or 0.0),
+                            profit_lock_tier_trigger=float(p.get("profit_lock_tier_trigger", 0.0) or 0.0),
                             signal_entry_ltp=float(p.get("signal_entry_ltp") or p.get("entry_avg_price") or 0.0),
                             exit_order_id=str(p.get("exit_order_id")) if p.get("exit_order_id") else None,
                             exit_pending_reason=str(p.get("exit_pending_reason")) if p.get("exit_pending_reason") else None,

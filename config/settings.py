@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from datetime import date, time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import pytz
 from dotenv import load_dotenv
@@ -44,6 +44,47 @@ DEFAULT_INDEX_WEEKDAY_BAND_PCT: Dict[str, Dict[str, float]] = {
     "BANKNIFTY": {"Wed": 0.75},
     "SENSEX": {},
 }
+DEFAULT_PROFIT_LOCK_TIERS_STR: str = "4000:300,7500:3000,12000:6000"
+
+
+def parse_profit_lock_tiers(raw: Any) -> Tuple[Tuple[float, float], ...]:
+    """Parse stepped 1-lot MTM profit-lock tiers (e.g. '4000:300,7500:3000,12000:6000')."""
+    if raw is None or raw == "" or raw == []:
+        return ()
+    pairs: List[Tuple[float, float]] = []
+    if isinstance(raw, str):
+        for chunk in raw.split(","):
+            part = chunk.strip()
+            if not part:
+                continue
+            sep = ":" if ":" in part else ("=" if "=" in part else ("->" if "->" in part else ""))
+            if not sep:
+                continue
+            lhs, rhs = part.split(sep, 1)
+            try:
+                trig = float(lhs.strip())
+                lock = float(rhs.strip())
+            except (TypeError, ValueError):
+                continue
+            if trig > 0.0 and lock < trig:
+                pairs.append((round(trig, 2), round(lock, 2)))
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if not isinstance(item, (list, tuple)) or len(item) < 2:
+                continue
+            try:
+                trig = float(item[0])
+                lock = float(item[1])
+            except (TypeError, ValueError):
+                continue
+            if trig > 0.0 and lock < trig:
+                pairs.append((round(trig, 2), round(lock, 2)))
+    if not pairs:
+        return ()
+    dedup: Dict[float, float] = {}
+    for trig, lock in sorted(pairs, key=lambda x: x[0]):
+        dedup[trig] = lock
+    return tuple(sorted(dedup.items(), key=lambda x: x[0]))
 
 
 def normalize_weekday_band_pct(raw: Any) -> Dict[str, Dict[str, float]]:
@@ -290,6 +331,7 @@ class AppSettings(BaseModel):
     nifty_04011_be_after_time: time = Field(default=time(12, 0, 0))
     nifty_04011_be_trigger_mtm: float = Field(default=5000.0)
     nifty_04011_be_lock_mtm: float = Field(default=300.0)
+    nifty_04011_profit_lock_tiers: str = Field(default=DEFAULT_PROFIT_LOCK_TIERS_STR)
     gann_box_mode: str = Field(default="BREAKOUT")            # BREAKOUT | BOUNCE
     gann_confirm_candles: int = Field(default=1)
     gann_hold_candles: int = Field(default=2)
@@ -455,6 +497,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_04011_be_after_time=_parse_hhmm(os.getenv("NIFTY_04011_BE_AFTER_TIME"), time(12, 0, 0)),
         nifty_04011_be_trigger_mtm=float(os.getenv("NIFTY_04011_BE_TRIGGER_MTM", "5000") or 5000.0),
         nifty_04011_be_lock_mtm=float(os.getenv("NIFTY_04011_BE_LOCK_MTM", "300") or 300.0),
+        nifty_04011_profit_lock_tiers=os.getenv("NIFTY_04011_PROFIT_LOCK_TIERS", DEFAULT_PROFIT_LOCK_TIERS_STR).strip(),
         entry_start_time=_parse_hhmm(os.getenv("ENTRY_START_TIME"), time(9, 20, 0)),
         entry_cutoff_time=_parse_hhmm(os.getenv("ENTRY_CUTOFF_TIME"), time(14, 0, 0)),
         auto_squareoff_time=_parse_hhmm(os.getenv("AUTO_SQUAREOFF_TIME"), time(15, 20, 0)),

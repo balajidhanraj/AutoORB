@@ -1,8 +1,6 @@
 name: Test & Deploy AutoORB to VPS (Prod / Dev)
 
 on:
-  push:
-    branches: [ main, dev ]
   workflow_dispatch:
     inputs:
       target_env:

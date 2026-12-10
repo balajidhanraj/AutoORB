@@ -31,6 +31,7 @@ from config.settings import (
     load_settings,
     normalize_weekday_band_pct,
     normalize_weekdays,
+    parse_profit_lock_tiers,
     resolve_band_pct,
 )
 from engine.candle_builder import Candle, CandleBuilder
@@ -1613,6 +1614,7 @@ class TradingSystemOrchestrator:
                 "nifty_04011_be_after_time": getattr(s, "nifty_04011_be_after_time", dt_time(12, 0)).strftime("%H:%M"),
                 "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(getattr(s, "nifty_04011_be_lock_mtm", 300.0)),
+                "nifty_04011_profit_lock_tiers": str(getattr(s, "nifty_04011_profit_lock_tiers", "") or ""),
                 "gann_box_mode": str(getattr(s, "gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 "gann_confirm_candles": int(getattr(s, "gann_confirm_candles", 1)),
                 "gann_hold_candles": int(getattr(s, "gann_hold_candles", 2)),
@@ -1714,6 +1716,22 @@ class TradingSystemOrchestrator:
         new_gann_mode = str(clean.get("gann_box_mode", getattr(s, "gann_box_mode", "BREAKOUT")) or "BREAKOUT").strip().upper()
         if new_gann_mode not in {"BREAKOUT", "BOUNCE"}:
             raise ValueError(f"Unsupported gann_box_mode '{new_gann_mode}'. Choose BREAKOUT or BOUNCE.")
+
+        new_lock_tiers: Optional[str] = None
+        if "nifty_04011_profit_lock_tiers" in clean:
+            raw_tiers_str = str(clean["nifty_04011_profit_lock_tiers"] or "").strip()
+            if raw_tiers_str == "":
+                new_lock_tiers = ""
+            else:
+                parsed_t = parse_profit_lock_tiers(raw_tiers_str)
+                if not parsed_t:
+                    raise ValueError(
+                        "Invalid profit lock tiers format. Use trig:lock pairs like '4000:300,7500:3000,12000:6000'."
+                    )
+                new_lock_tiers = ",".join(
+                    f"{int(t) if t.is_integer() else t}:{int(l) if l.is_integer() else l}"
+                    for t, l in parsed_t
+                )
 
         num_specs = {
             "min_india_vix": (0.0, 40.0, float),
@@ -1848,6 +1866,8 @@ class TradingSystemOrchestrator:
             s.index_weekdays = parsed_weekdays
         if parsed_band_overrides is not None:
             s.index_weekday_band_pct = parsed_band_overrides
+        if new_lock_tiers is not None:
+            s.nifty_04011_profit_lock_tiers = new_lock_tiers
 
         if any(
             k in parsed_nums
@@ -2869,13 +2889,22 @@ class TradingSystemOrchestrator:
             orl_txt = f"{dist_to_orl:+.2f}" if dist_to_orl is not None else "--"
             radar_summary = f"Inside range: {orh_txt} pts to ORH (CE) | {orl_txt} pts above ORL (PE)."
 
-        be_scale = max(1, int(lots)) / 2.0
         be_base_trig = float(getattr(self.settings, "nifty_04011_be_trigger_mtm", 5000.0) or 0.0)
         be_base_lock = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
         be_after_t = getattr(self.settings, "nifty_04011_be_after_time", dt_time(12, 0, 0))
         be_after_str = (
             be_after_t.strftime("%H:%M") if isinstance(be_after_t, dt_time) else str(be_after_t or "12:00")[:5]
         )
+        lot_mult = max(1, int(lots))
+        parsed_tiers = parse_profit_lock_tiers(getattr(self.settings, "nifty_04011_profit_lock_tiers", ""))
+        if parsed_tiers:
+            eff_tiers = [[round(t * lot_mult, 2), round(l * lot_mult, 2)] for t, l in parsed_tiers]
+            eff_be_trig, eff_be_lock = eff_tiers[0][0], eff_tiers[0][1]
+        else:
+            be_scale = lot_mult / 2.0
+            eff_be_trig = round(be_base_trig * be_scale, 2)
+            eff_be_lock = round(be_base_lock * be_scale, 2)
+            eff_tiers = [[eff_be_trig, eff_be_lock]] if eff_be_trig > 0 else []
 
         return {
             "strategy_mode": strategy_mode,
@@ -2922,8 +2951,9 @@ class TradingSystemOrchestrator:
             "dynamic_lots": dynamic_lots,
             "is_custom_lots": is_custom,
             "be_after_time": be_after_str,
-            "effective_be_trigger_mtm": round(be_base_trig * be_scale, 2),
-            "effective_be_lock_mtm": round(be_base_lock * be_scale, 2),
+            "effective_be_trigger_mtm": eff_be_trig,
+            "effective_be_lock_mtm": eff_be_lock,
+            "effective_profit_lock_tiers": eff_tiers,
             "avail_fund": round(avail_fund, 2),
             "alloc_pct": alloc_pct,
             "alloc_fund": alloc_fund,
@@ -3184,6 +3214,8 @@ class TradingSystemOrchestrator:
                     "target1_price": round(pos.entry_avg_price + spec.target1_pts, 2),
                     "unrealized_pnl": pos.unrealized_pnl,
                     "realized_pnl": pos.realized_pnl,
+                    "profit_lock_level_mtm": float(getattr(pos, "profit_lock_level_mtm", 0.0) or 0.0),
+                    "profit_lock_tier_trigger": float(getattr(pos, "profit_lock_tier_trigger", 0.0) or 0.0),
                     "exit_order_id": pos.exit_order_id,
                     "exit_pending_reason": pos.exit_pending_reason,
                     "last_exit_error": str(getattr(pos, "last_exit_error", "") or ""),

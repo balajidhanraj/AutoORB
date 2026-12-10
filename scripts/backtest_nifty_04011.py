@@ -558,6 +558,7 @@ def run_portfolio_daily_cap_backtest(
     be_lock_mtm: float = 300.0,
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
     squareoff_time: time = SQUAREOFF_TIME,
+    profit_lock_tiers: Optional[Sequence[Tuple[float, float]]] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""
     holidays = set(NSE_HOLIDAYS_2026)
@@ -662,8 +663,17 @@ def run_portfolio_daily_cap_backtest(
                     continue
 
                 scale_lots = lots / 2.0
-                eff_be_trig = float(be_trigger_mtm or 0.0) * scale_lots
-                eff_be_lock = float(be_lock_mtm or 0.0) * scale_lots
+                eff_tiers: List[Tuple[float, float]] = []
+                if profit_lock_tiers:
+                    eff_tiers = sorted(
+                        [(float(t) * lots, float(l) * lots) for t, l in profit_lock_tiers if float(t) > 0],
+                        key=lambda x: x[0],
+                    )
+                else:
+                    eff_be_trig = float(be_trigger_mtm or 0.0) * scale_lots
+                    eff_be_lock = float(be_lock_mtm or 0.0) * scale_lots
+                    if eff_be_trig > 0:
+                        eff_tiers = [(eff_be_trig, eff_be_lock)]
 
                 for idx in list(open_pos.keys()):
                     pos = open_pos[idx]
@@ -680,17 +690,16 @@ def run_portfolio_daily_cap_backtest(
                     exit_reason: Optional[str] = None
                     exit_px = o_close
 
-                    if (
-                        eff_be_trig > 0
-                        and be_after_time is not None
-                        and ts.time() >= be_after_time
-                        and prev_peak >= eff_be_trig
-                        and worst_mtm <= eff_be_lock
-                    ):
-                        raw_exit = pos["p0"] + (eff_be_lock / max(1, pos["qty"]))
-                        raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
-                        exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
-                        exit_reason = "BE_PROFIT_LOCK"
+                    if eff_tiers and be_after_time is not None and ts.time() >= be_after_time:
+                        matched_lock: Optional[float] = None
+                        for t_trig, t_lock in eff_tiers:
+                            if prev_peak >= t_trig:
+                                matched_lock = t_lock
+                        if matched_lock is not None and worst_mtm <= matched_lock:
+                            raw_exit = pos["p0"] + (matched_lock / max(1, pos["qty"]))
+                            raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
+                            exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
+                            exit_reason = "BE_PROFIT_LOCK"
 
                     if exit_reason is None and st_val is not None and st_dir != 0 and pos["st_aligned"]:
                         st_crossed = (

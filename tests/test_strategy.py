@@ -3052,6 +3052,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         nifty_04011_be_after_time=time(12, 0, 0),
         nifty_04011_be_trigger_mtm=5000.0,
         nifty_04011_be_lock_mtm=300.0,
+        nifty_04011_profit_lock_tiers="",
     )
     paper_client = ShoonyaClient(paper_settings)
     paper_mapper = InstrumentMapper(paper_client)
@@ -3250,6 +3251,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         strategy_profile="NIFTY_04011_ST",
         nifty_04011_be_trigger_mtm=5000.0,
         nifty_04011_be_lock_mtm=300.0,
+        nifty_04011_profit_lock_tiers="",
     ))
     app = create_app(orch)
     app.dependency_overrides[get_db] = lambda: None
@@ -3277,6 +3279,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         nifty_04011_be_after_time=time(12, 0, 0),
         nifty_04011_be_trigger_mtm=5000.0,
         nifty_04011_be_lock_mtm=300.0,
+        nifty_04011_profit_lock_tiers="",
     )
     bnf_client = ShoonyaClient(bnf_settings)
     bnf_mapper = InstrumentMapper(bnf_client)

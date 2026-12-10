@@ -384,7 +384,7 @@
               <div class="p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 min-w-0">
                 <span class="font-label-caps text-on-surface-variant block">TRAILING ENGINE</span>
                 <b id="tt-sum-trail-eng" class="text-[12px] text-profit block leading-tight whitespace-nowrap">ST (10, 4) TRAIL</b>
-                <span id="tt-sum-trail-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00 BE &bull; 15:20 EOD</span>
+                <span id="tt-sum-trail-sub" class="text-[8.5px] font-label-caps text-on-surface-variant block mt-0.5 leading-tight">12:00+ 4k→300 | 7.5k→3k | 12k→6k &bull; 15:20 EOD</span>
               </div>
             </div>
           </div>
@@ -1196,6 +1196,7 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE After IST</label><input id="cfg-04011-be-after" type="time" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Trig 2L (₹)</label><input id="cfg-04011-be-trig" type="number" step="500" min="0" max="50000" placeholder="5000 (1L=2500, 0=Off)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Lock 2L (₹)</label><input id="cfg-04011-be-lock" type="number" step="50" min="-5000" max="20000" placeholder="300 (1L=150)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div class="sm:col-span-2"><label class="font-label-caps text-on-surface-variant block mb-1">12:00+ Stepped Tiers 1L (Trig:Lock)</label><input id="cfg-04011-lock-tiers" type="text" placeholder="4000:300,7500:3000,12000:6000 (blank=Single BE)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
@@ -2038,7 +2039,9 @@
               </div>
               <div class="flex items-center justify-between text-[10px] font-data-mono-sm text-on-surface-variant">
                 <span>${(idx === 'BANKNIFTY' || lossCap === 0) ? '<b class="text-profit">Uncapped (ST Trail)</b>' : `Cap: <b class="text-on-surface">${A.fmtINR(lossCap, 0)}</b>`}</span>
-                <span>${Number(r.effective_be_trigger_mtm) > 0 ? `BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : `Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b>`}</span>
+                <span>${(Array.isArray(r.effective_profit_lock_tiers) && r.effective_profit_lock_tiers.length > 1)
+                  ? `Step &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">${esc(A.formatProfitLockTiers(r.effective_profit_lock_tiers))}</b>`
+                  : (Number(r.effective_be_trigger_mtm) > 0 ? `BE &ge;${esc(r.be_after_time || '12:00')}: <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)} &rarr; +${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : `Margin: <b class="text-on-surface">${A.fmtINR(r.est_margin || 0, 0)}</b>`)}</span>
               </div>
             </div>
 
@@ -2048,7 +2051,7 @@
               return `<div class="p-2.5 rounded-xl bg-primary-container/10 border border-primary-container/35 flex items-center justify-between gap-2 font-data-mono-sm">
                 <div class="min-w-0">
                   <div class="font-bold text-on-surface truncate">${esc(p.tradingsymbol)}</div>
-                  <div class="text-[10px] text-on-surface-variant">Entry ₹${Number(p.entry_avg_price).toFixed(1)} &bull; LTP ₹${Number(p.last_ltp).toFixed(1)} &bull; SL ₹${Number(p.sl_trigger_price).toFixed(1)}</div>
+                  <div class="text-[10px] text-on-surface-variant">Entry ₹${Number(p.entry_avg_price).toFixed(1)} &bull; LTP ₹${Number(p.last_ltp).toFixed(1)} &bull; SL ₹${Number(p.sl_trigger_price).toFixed(1)}${Number(p.profit_lock_level_mtm) > 0 ? ` &bull; <b class="text-profit">Lock +${A.fmtINR(p.profit_lock_level_mtm, 0)}</b>` : ''}</div>
                 </div>
                 <div class="text-right shrink-0">
                   <div class="font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm, 0)}</div>
@@ -2326,8 +2329,11 @@
             const startShow = uiFrom || meta.start_date || '';
             const endShow = uiTo || meta.end_date || 'Today';
             const cov = (startShow || uiTo) ? `${startShow || 'Start'} → ${endShow}` : 'Past 1Y';
+            const tierFmt = A.formatProfitLockTiers ? A.formatProfitLockTiers(meta.nifty_04011_profit_lock_tiers) : '';
             const beTxt = prof === 'NIFTY_04011_ST'
-              ? ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 5000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`
+              ? (tierFmt
+                ? ` • ${meta.nifty_04011_be_after_time || '12:00'}+ Step (${tierFmt})`
+                : ` • ${meta.nifty_04011_be_after_time || '12:00'} BE (+₹${Number(meta.nifty_04011_be_trigger_mtm ?? 5000) / 1000}k → +₹${Number(meta.nifty_04011_be_lock_mtm ?? 300)})`)
               : '';
             const idxList = meta.indices || ['NIFTY'];
             const lotN = meta.lots || 2;
@@ -3070,6 +3076,7 @@
         setV('cfg-04011-be-after', cfg.nifty_04011_be_after_time || '12:00');
         setV('cfg-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 5000);
         setV('cfg-04011-be-lock', cfg.nifty_04011_be_lock_mtm ?? 300);
+        setV('cfg-04011-lock-tiers', cfg.nifty_04011_profit_lock_tiers ?? '4000:300,7500:3000,12000:6000');
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
         setC('cfg-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -3103,6 +3110,7 @@
             nifty_04011_be_after_time: '12:00',
             nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
+            nifty_04011_profit_lock_tiers: '4000:300,7500:3000,12000:6000',
           });
         } else if (preset === 'gann_5m') {
           fillDesktopStrategyModal({
@@ -3178,6 +3186,7 @@
             nifty_04011_be_after_time: document.getElementById('cfg-04011-be-after').value.trim() || '12:00',
             nifty_04011_be_trigger_mtm: Number(document.getElementById('cfg-04011-be-trig').value),
             nifty_04011_be_lock_mtm: Number(document.getElementById('cfg-04011-be-lock').value),
+            nifty_04011_profit_lock_tiers: document.getElementById('cfg-04011-lock-tiers').value.trim(),
             use_supertrend_filter: document.getElementById('cfg-use-st').checked,
             use_ema_filter: document.getElementById('cfg-use-ema').checked,
             daily_bias_filter: document.getElementById('cfg-daily-bias').checked,
