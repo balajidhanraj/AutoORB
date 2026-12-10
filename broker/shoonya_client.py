@@ -11,6 +11,7 @@ from datetime import datetime, time as dt_time
 from typing import Any, Callable, Dict, List, Optional
 
 import requests
+from requests.adapters import HTTPAdapter
 import websocket
 
 from config.settings import IST, AppSettings, is_nse_trading_day
@@ -80,6 +81,9 @@ class CompatibleNorenApi:
         self.username: str = user_id.strip().upper()
         self.account_id: str = user_id.strip().upper()
         self._session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=1, pool_maxsize=1)
+        self._session.mount("https://", adapter)
+        self._session.mount("http://", adapter)
         self._http_lock = threading.RLock()
         self._ws_app: Optional[websocket.WebSocketApp] = None
         self._ws_thread: Optional[threading.Thread] = None
@@ -143,11 +147,13 @@ class CompatibleNorenApi:
             "source": "API",
             "vc": "NOREN_API",
         }
-        resp = self._session.post(
-            f"{self.host}QuickAuth",
-            data=f"jData={json.dumps(payload)}",
-            timeout=15,
-        )
+        with self._http_lock:
+            self._session.headers.pop("Authorization", None)
+            resp = self._session.post(
+                f"{self.host}QuickAuth",
+                data=f"jData={json.dumps(payload)}",
+                timeout=15,
+            )
         data = resp.json()
         if data.get("stat") == "Ok":
             if data.get("susertoken"):
@@ -166,11 +172,13 @@ class CompatibleNorenApi:
             "checksum": checksum,
             "uid": uid,
         }
-        resp = self._session.post(
-            f"{self.host}GenAcsTok",
-            data=f"jData={json.dumps(payload)}",
-            timeout=15,
-        )
+        with self._http_lock:
+            self._session.headers.pop("Authorization", None)
+            resp = self._session.post(
+                f"{self.host}GenAcsTok",
+                data=f"jData={json.dumps(payload)}",
+                timeout=15,
+            )
         data = resp.json()
         if isinstance(data, dict) and data.get("susertoken") and not data.get("access_token"):
             data["access_token"] = data["susertoken"]
@@ -184,18 +192,19 @@ class CompatibleNorenApi:
         susertoken: str = "",
         use_bearer: bool = True,
     ) -> None:  # noqa: N802
-        self._use_bearer = bool(use_bearer and access_token)
-        self.access_token = access_token if use_bearer else ""
-        if susertoken:
-            self.susertoken = susertoken
-        else:
-            self.susertoken = access_token
-        self.username = user_id
-        self.account_id = account_id or user_id
-        if use_bearer and access_token:
-            self._session.headers.update({"Authorization": f"Bearer {access_token}"})
-        else:
-            self._session.headers.pop("Authorization", None)
+        with self._http_lock:
+            self._use_bearer = bool(use_bearer and access_token)
+            self.access_token = access_token if use_bearer else ""
+            if susertoken:
+                self.susertoken = susertoken
+            else:
+                self.susertoken = access_token
+            self.username = user_id
+            self.account_id = account_id or user_id
+            if use_bearer and access_token:
+                self._session.headers.update({"Authorization": f"Bearer {access_token}"})
+            else:
+                self._session.headers.pop("Authorization", None)
 
     def _post(
         self,
@@ -207,6 +216,7 @@ class CompatibleNorenApi:
         res: Any = None
         is_order_critical = endpoint in self.ORDER_CRITICAL_ENDPOINTS
         used_token = ""
+        reauth_attempted = False
         try:
             with self._http_lock:
                 use_bearer = bool(getattr(self, "_use_bearer", False) and getattr(self, "access_token", ""))
@@ -279,7 +289,7 @@ class CompatibleNorenApi:
                                 self.susertoken = alt_tok
                                 resp = fb_resp
                                 res = fb_res
-                            elif orig_auth:
+                            elif orig_auth and getattr(self, "_use_bearer", False) and getattr(self, "access_token", "") == used_token:
                                 self._session.headers["Authorization"] = orig_auth
                 else:
                     resp_snippet = ""
@@ -291,6 +301,7 @@ class CompatibleNorenApi:
                     resp_snippet or "<empty>",
                     is_order_critical,
                 )
+                reauth_attempted = True
                 if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
                     return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
 
@@ -304,7 +315,7 @@ class CompatibleNorenApi:
                 emsg = str(res.get("emsg") or "").lower()
                 if endpoint in ("PositionBook", "OrderBook", "TradeBook", "Holdings") and "no data" in emsg:
                     return []
-                if _retry and self._reauth_callback:
+                if _retry and not reauth_attempted and self._reauth_callback:
                     if any(err in emsg for err in ("session", "invalid session", "not logged in", "expired")):
                         logger.warning(
                             "Shoonya API session invalid on %s (%s, urgent=%s); triggering re-auth...",
@@ -312,11 +323,18 @@ class CompatibleNorenApi:
                             emsg,
                             is_order_critical,
                         )
+                        reauth_attempted = True
                         if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
                             return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
             return res
         except requests.HTTPError as exc:
-            if exc.response is not None and exc.response.status_code == 401 and _retry and self._reauth_callback:
+            if (
+                exc.response is not None
+                and exc.response.status_code == 401
+                and _retry
+                and not reauth_attempted
+                and self._reauth_callback
+            ):
                 logger.warning(
                     "Shoonya API 401 HTTPError on %s (urgent=%s); triggering re-auth...",
                     endpoint,

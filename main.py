@@ -79,6 +79,7 @@ class TradingSystemOrchestrator:
         self._reauth_lock = threading.Lock()
         self._last_reauth_time: float = 0.0
         self._last_reauth_success_time: float = 0.0
+        self._last_reauth_ip_probe: float = 0.0
         self._last_reauth_ok: bool = False
         self._token_generation: int = 0
         self.client.register_reauth_callback(self._handle_reauth)
@@ -468,14 +469,21 @@ class TradingSystemOrchestrator:
             self.auth.last_synced_backup_ip = new_ip
             self.auth.last_ip_sync_status = f"ACTIVE ({new_ip})"
 
-        if auto_sync_on_change and old_ip not in ("", "detecting...", "unknown") and new_ip != old_ip:
+        if old_ip not in ("", "detecting...", "unknown") and new_ip != old_ip:
             self.previous_public_ip = old_ip
-            logger.warning(
-                "Outbound Public IP changed (%s -> %s); triggering automatic Shoonya Backup IP sync...",
-                old_ip,
-                new_ip,
-            )
-            self.sync_shoonya_backup_ip(target_ip=new_ip)
+            if auto_sync_on_change:
+                logger.warning(
+                    "Outbound Public IP changed (%s -> %s); triggering automatic Shoonya Backup IP sync...",
+                    old_ip,
+                    new_ip,
+                )
+                self.sync_shoonya_backup_ip(target_ip=new_ip)
+            else:
+                logger.warning(
+                    "Outbound Public IP rotated on host (%s -> %s)",
+                    old_ip,
+                    new_ip,
+                )
 
     def sync_shoonya_backup_ip(self, target_ip: str = "") -> Tuple[bool, str]:
         """Detect or use target_ip and sync it as the Shoonya Backup IP + refresh session."""
@@ -1408,6 +1416,7 @@ class TradingSystemOrchestrator:
                 urgent,
             )
             return False
+        attempted_auth = False
         try:
             current_tok = str(
                 getattr(self.client.api, "access_token", "")
@@ -1446,7 +1455,11 @@ class TradingSystemOrchestrator:
                 "Shoonya session invalid or expired (urgent=%s); executing automatic token renewal...",
                 urgent,
             )
-            token = self.auth.ensure_authenticated(force_refresh=True)
+            attempted_auth = True
+            try:
+                token = self.auth.ensure_authenticated(force_refresh=True, notify_on_success=False)
+            except TypeError:
+                token = self.auth.ensure_authenticated(force_refresh=True)
             if token:
                 self._token_generation += 1
                 self._last_reauth_ok = True
@@ -1482,6 +1495,15 @@ class TradingSystemOrchestrator:
                     self.client.reconnect_websocket()
                     self._backfill_all_indices()
                 self._persist_runtime_state(sync=False)
+                now_probe = time.monotonic()
+                if (now_probe - self._last_reauth_ip_probe) >= 120.0:
+                    self._last_reauth_ip_probe = now_probe
+                    threading.Thread(
+                        target=self._detect_public_ip,
+                        kwargs={"auto_sync_on_change": False},
+                        name="reauth-ip-probe",
+                        daemon=True,
+                    ).start()
                 return True
             self._last_reauth_ok = False
             logger.error("Automated Shoonya re-login failed to return a valid access token")
@@ -1491,7 +1513,8 @@ class TradingSystemOrchestrator:
             logger.error("Exception during automated Shoonya re-authentication: %s", exc)
             return False
         finally:
-            self._last_reauth_time = time.monotonic()
+            if attempted_auth:
+                self._last_reauth_time = time.monotonic()
             self._reauth_lock.release()
 
     def set_orb_anchor(self, start_time: str, minutes: int) -> Tuple[bool, str]:
@@ -2422,7 +2445,16 @@ class TradingSystemOrchestrator:
                     self._last_signal_check_monotonic = now_m
                     self.run_minute_signal_check(dt)
 
-                if now_m - self._last_reconcile_monotonic >= self.settings.reconcile_interval_sec:
+                with self.risk_manager._lock:
+                    has_active_risk = bool(self.risk_manager.positions) or bool(
+                        self.risk_manager.get_execution_alerts()
+                    )
+                reconcile_interval = (
+                    float(self.settings.reconcile_interval_sec)
+                    if has_active_risk
+                    else max(30.0, float(self.settings.reconcile_interval_sec))
+                )
+                if now_m - self._last_reconcile_monotonic >= reconcile_interval:
                     self.risk_manager.reconcile_positions(check_broker_orphans=(self.settings.mode == "LIVE"))
                     self._last_reconcile_monotonic = now_m
 

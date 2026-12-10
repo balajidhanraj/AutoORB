@@ -610,7 +610,11 @@ class ShoonyaAuthenticator:
                 logger.error("Interactive OAuth login failed (%s): %s", self.settings.shoonya_user_id, exc)
                 return False, str(exc)
 
-    def ensure_authenticated(self, force_refresh: bool = False) -> Optional[str]:
+    def ensure_authenticated(
+        self,
+        force_refresh: bool = False,
+        notify_on_success: bool = True,
+    ) -> Optional[str]:
         """Ensure a valid OAuth session exists, using cache or single-flight 3-attempt Selenium retry."""
         if not force_refresh:
             cached = self.load_cached_token()
@@ -637,7 +641,7 @@ class ShoonyaAuthenticator:
                     logger.info("Starting Shoonya OAuth 2.0 login attempt %d/3", attempt)
                     token = self.login_via_selenium()
                     logger.info("Shoonya OAuth Login Successful")
-                    if self.notifier:
+                    if self.notifier and notify_on_success:
                         self.notifier.send_async("Shoonya OAuth Login Successful")
                     return token
                 except Exception as exc:

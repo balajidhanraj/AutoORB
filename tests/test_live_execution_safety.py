@@ -15,7 +15,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from broker.instrument_mapper import InstrumentContract, InstrumentMapper
-from broker.shoonya_client import ShoonyaClient
+from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
 from config.settings import IST, AppSettings
 from engine.risk_manager import ActivePosition, PositionState, RiskManager
 from engine.strategy_orb import ORBSignal
@@ -391,3 +391,85 @@ def test_reauth_urgent_bypasses_cooldown_and_never_returns_true_on_same_dead_tok
     # Caller with same current live token within 5s cooldown must NOT falsely return True (prevents retry loop confusion)
     orch._last_reauth_time = time.monotonic()
     assert orch._handle_reauth(urgent=True, failed_token="FRESH_TOK") is False
+
+
+def test_reauth_cooldown_skip_never_resets_timer_or_deadlocks(tmp_path: Path) -> None:
+    """Skipped 15s cooldown calls must NEVER bump _last_reauth_time or starve later urgent/normal re-auth."""
+    s = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="")
+    orch = TradingSystemOrchestrator(settings=s)
+    orch.client.api.access_token = "TOK1"
+    orch._last_reauth_ok = True
+    original_ts = time.monotonic() - 10.0
+    orch._last_reauth_time = original_ts
+
+    def _succeed_refresh(force_refresh: bool = True, notify_on_success: bool = True) -> str:
+        assert notify_on_success is False
+        s.shoonya_access_token = "TOK2"
+        orch.client.api.access_token = "TOK2"
+        return "TOK2"
+
+    orch.auth.ensure_authenticated = MagicMock(side_effect=_succeed_refresh)  # type: ignore[method-assign]
+
+    # Within 15s cooldown -> skipped, MUST NOT bump _last_reauth_time
+    assert orch._handle_reauth(urgent=False, failed_token="TOK1") is False
+    assert orch._last_reauth_time == original_ts
+    assert orch.auth.ensure_authenticated.call_count == 0
+
+    # Urgent PlaceOrder arrives while >5s has already elapsed since original attempt -> MUST NOT be starved!
+    assert orch._handle_reauth(urgent=True, failed_token="TOK1") is True
+    assert orch.auth.ensure_authenticated.call_count == 1
+    assert orch._token_generation == 1
+
+    # Reset back to simulate normal non-urgent polling passing 16s total after a skip at 10s
+    orch.auth.ensure_authenticated.reset_mock()
+    orch.client.api.access_token = "TOK2"
+    prev_ts = time.monotonic() - 16.0
+    orch._last_reauth_time = prev_ts
+    assert orch._handle_reauth(urgent=False, failed_token="TOK2") is True
+    assert orch.auth.ensure_authenticated.call_count == 1
+    assert orch._last_reauth_time > prev_ts
+
+
+def test_post_401_json_triggers_reauth_only_once() -> None:
+    """A single HTTP 401 JSON response whose reauth returns False must invoke _reauth_callback only once."""
+    api = CompatibleNorenApi(user_id="FA53975")
+    api.injectOAuthHeader("DEAD_TOK", "FA53975", "FA53975", use_bearer=True)
+
+    reauth_mock = MagicMock(return_value=False)
+    api._reauth_callback = reauth_mock
+
+    resp = MagicMock()
+    resp.status_code = 401
+    resp.text = '{"stat":"Not_Ok","emsg":"Session Expired :  Invalid Session Key"}'
+    resp.json.return_value = {"stat": "Not_Ok", "emsg": "Session Expired :  Invalid Session Key"}
+    api._session.post = MagicMock(return_value=resp)  # type: ignore[method-assign]
+
+    res = api._post("PositionBook", {"uid": "FA53975", "actid": "FA53975"}, _allow_jkey_fallback=False)
+    assert res == {"stat": "Not_Ok", "emsg": "Session Expired :  Invalid Session Key"}
+    assert reauth_mock.call_count == 1
+
+
+def test_fetch_oauth_code_and_genacstok_strip_stale_bearer_header() -> None:
+    """QuickAuth and GenAcsTok must clear any stale Authorization: Bearer header before posting."""
+    api = CompatibleNorenApi(user_id="FA53975", api_key="FA53975_U", secret_key="S" * 64)
+    api.injectOAuthHeader("OLD_EXPIRED_TOK", "FA53975", "FA53975", use_bearer=True)
+    assert api._session.headers.get("Authorization") == "Bearer OLD_EXPIRED_TOK"
+
+    seen_auth_headers: List[Any] = []
+
+    def _mock_post(url: str, data: str = "", timeout: int = 15) -> MagicMock:
+        seen_auth_headers.append(api._session.headers.get("Authorization"))
+        r = MagicMock()
+        if url.endswith("QuickAuth"):
+            r.json.return_value = {"stat": "Ok", "code": "AUTH_CODE_123", "susertoken": "WS_TOK"}
+        else:
+            r.json.return_value = {"stat": "Ok", "access_token": "NEW_BEARER_TOK", "susertoken": "WS_TOK"}
+        return r
+
+    api._session.post = MagicMock(side_effect=_mock_post)  # type: ignore[method-assign]
+
+    code = api.fetch_oauth_code_direct("FA53975", "pwd", "123456")
+    assert code == "AUTH_CODE_123"
+    tok_resp = api.getAccessToken(code)
+    assert tok_resp["access_token"] == "NEW_BEARER_TOK"
+    assert seen_auth_headers == [None, None]
