@@ -422,6 +422,18 @@ class CompatibleNorenApi:
     def cancel_order(self, orderno: str) -> Dict[str, Any]:
         return self._post("CancelOrder", {"ordersource": "API", "uid": self.username, "norenordno": str(orderno)})
 
+    @staticmethod
+    def _ensure_book_list(endpoint: str, resp: Any) -> List[Dict[str, Any]]:
+        """Validate book endpoints so auth/session failures raise instead of masquerading as []."""
+        if isinstance(resp, list):
+            return resp
+        if isinstance(resp, dict) and resp.get("stat") == "Not_Ok":
+            emsg = str(resp.get("emsg") or "")
+            if "no data" in emsg.lower():
+                return []
+            raise RuntimeError(f"Shoonya {endpoint} failed: {emsg or resp}")
+        raise RuntimeError(f"Shoonya {endpoint} returned unexpected payload: {type(resp).__name__}")
+
     def get_positions(self, _retry: bool = True, _allow_jkey_fallback: bool = True) -> List[Dict[str, Any]]:
         resp = self._post(
             "PositionBook",
@@ -429,7 +441,7 @@ class CompatibleNorenApi:
             _retry=_retry,
             _allow_jkey_fallback=_allow_jkey_fallback,
         )
-        return resp if isinstance(resp, list) else []
+        return self._ensure_book_list("PositionBook", resp)
 
     def get_order_book(self, _retry: bool = True, _allow_jkey_fallback: bool = True) -> List[Dict[str, Any]]:
         resp = self._post(
@@ -438,7 +450,7 @@ class CompatibleNorenApi:
             _retry=_retry,
             _allow_jkey_fallback=_allow_jkey_fallback,
         )
-        return resp if isinstance(resp, list) else []
+        return self._ensure_book_list("OrderBook", resp)
 
     def get_trade_book(self, _retry: bool = True, _allow_jkey_fallback: bool = True) -> List[Dict[str, Any]]:
         resp = self._post(
@@ -447,7 +459,7 @@ class CompatibleNorenApi:
             _retry=_retry,
             _allow_jkey_fallback=_allow_jkey_fallback,
         )
-        return resp if isinstance(resp, list) else []
+        return self._ensure_book_list("TradeBook", resp)
 
     def get_holdings(
         self,
@@ -461,7 +473,7 @@ class CompatibleNorenApi:
             _retry=_retry,
             _allow_jkey_fallback=_allow_jkey_fallback,
         )
-        return resp if isinstance(resp, list) else []
+        return self._ensure_book_list("Holdings", resp)
 
     def start_websocket(
         self,
@@ -909,7 +921,12 @@ class ShoonyaClient:
             return [dict(o) for o in self._paper_orders.values()]
 
     def get_order_status(self, orderno: str) -> Optional[Dict[str, Any]]:
-        for order in self.get_order_book():
+        try:
+            orders = self.get_order_book()
+        except Exception as exc:
+            logger.warning("OrderBook status lookup failed for %s: %s", orderno, exc)
+            return None
+        for order in orders:
             if str(order.get("norenordno")) == str(orderno):
                 return order
         return None
@@ -1021,6 +1038,7 @@ class ShoonyaClient:
             "trades": [],
             "positions": [],
             "holdings": [],
+            "books_complete": True,
             "error": "",
         }
         if not (getattr(self.api, "access_token", "") or getattr(self.api, "susertoken", "")):
@@ -1053,6 +1071,7 @@ class ShoonyaClient:
                     return cached
 
             snapshot = dict(empty_snapshot)
+            books_failed = False
             raw_payload: Dict[str, Any] = {
                 "limits": {},
                 "user_details": {},
@@ -1151,7 +1170,8 @@ class ShoonyaClient:
                     )
                 snapshot["orders"] = norm_orders
             except Exception as exc:
-                logger.debug("Live OrderBook fetch failed: %s", exc)
+                books_failed = True
+                logger.warning("Live OrderBook fetch failed during broker snapshot: %s", exc)
 
             try:
                 if hasattr(self.api, "get_trade_book"):
@@ -1181,7 +1201,8 @@ class ShoonyaClient:
                         )
                     snapshot["trades"] = norm_trades
             except Exception as exc:
-                logger.debug("Live TradeBook fetch failed: %s", exc)
+                books_failed = True
+                logger.warning("Live TradeBook fetch failed during broker snapshot: %s", exc)
 
             try:
                 try:
@@ -1214,7 +1235,8 @@ class ShoonyaClient:
                 snapshot["realized_pnl"] = round(total_rpnl, 2)
                 snapshot["unrealized_pnl"] = round(total_urmtom, 2)
             except Exception as exc:
-                logger.debug("Live PositionBook fetch failed: %s", exc)
+                books_failed = True
+                logger.warning("Live PositionBook fetch failed during broker snapshot: %s", exc)
 
             try:
                 if hasattr(self.api, "get_holdings"):
@@ -1246,10 +1268,12 @@ class ShoonyaClient:
             except Exception as exc:
                 logger.debug("Live Holdings fetch failed: %s", exc)
 
-            with self._lock:
-                self._broker_snapshot_cache = dict(snapshot)
-                self._broker_snapshot_ts = time.monotonic()
-                self._last_raw_broker_payload = raw_payload
+            snapshot["books_complete"] = not books_failed
+            if not books_failed:
+                with self._lock:
+                    self._broker_snapshot_cache = dict(snapshot)
+                    self._broker_snapshot_ts = time.monotonic()
+                    self._last_raw_broker_payload = raw_payload
             return snapshot
 
     def place_live_broker_order(

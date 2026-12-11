@@ -20,6 +20,7 @@ from config.settings import IST, AppSettings
 from engine.risk_manager import ActivePosition, PositionState, RiskManager
 from engine.strategy_orb import ORBSignal
 from main import TradingSystemOrchestrator
+from services.broker_archive_store import BrokerArchiveStore
 
 
 def _ist_dt(year: int, month: int, day: int, hour: int, minute: int, second: int = 0) -> datetime:
@@ -602,3 +603,100 @@ def test_stepped_profit_lock_tiers_escalate_live_and_backtest(tmp_path: Path) ->
     assert len(bt_trades) == 1
     assert bt_trades[0]["reason"] == "BE_PROFIT_LOCK"
     assert bt_trades[0]["gross"] >= 2500.0  # locked Tier 2 (+3,000 minus 1pt exit slippage = ~2,935), NOT +150!
+
+
+def test_book_401_raises_and_reconcile_preserves_live_position_and_skips_partial_archive(tmp_path: Path) -> None:
+    """401/Not_Ok on book endpoints raises instead of returning [], protecting live reconciliation & archives."""
+    import pytest
+
+    api = CompatibleNorenApi(user_id="FA53975")
+    api.injectOAuthHeader("TOK_LIVE", "FA53975", "FA53975", susertoken="WS_TOK", use_bearer=True)
+    reauth_cb = MagicMock(return_value=False)
+    api._reauth_callback = reauth_cb
+
+    resp_401 = MagicMock(status_code=401, text='{"stat":"Not_Ok","emsg":"Session Expired :  Invalid Session Key"}')
+    resp_401.json.return_value = {"stat": "Not_Ok", "emsg": "Session Expired :  Invalid Session Key"}
+    api._session.post = MagicMock(return_value=resp_401)  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="PositionBook"):
+        api.get_positions()
+    with pytest.raises(RuntimeError, match="OrderBook"):
+        api.get_order_book()
+
+    # Genuine "no data" must still return [] without raising
+    resp_nodata = MagicMock(status_code=200, text='{"stat":"Not_Ok","emsg":"no data"}')
+    resp_nodata.json.return_value = {"stat": "Not_Ok", "emsg": "no data"}
+    api._session.post = MagicMock(return_value=resp_nodata)  # type: ignore[method-assign]
+    assert api.get_positions() == []
+    assert api.get_order_book() == []
+
+    # ShoonyaClient.get_order_status handles book error gracefully (returns None)
+    settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975", shoonya_account_id="FA53975")
+    client = ShoonyaClient(settings, raw_api=api)
+    api._session.post = MagicMock(return_value=resp_401)  # type: ignore[method-assign]
+    assert client.get_order_status("SL_BNF") is None
+
+    # RiskManager.reconcile_positions keeps live open position intact across consecutive 401 failures
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+    bnf_pos = _sample_live_pos(
+        index_name="BANKNIFTY",
+        tsym="BANKNIFTY29DEC26P63600",
+        qty=30,
+        entry_px=848.1,
+        sl_oid="SL_BNF",
+        sl_trig=84.8,
+    )
+    rm.positions["BANKNIFTY"] = bnf_pos
+    api.cancel_order = MagicMock()  # type: ignore[method-assign]
+    for _ in range(3):
+        assert rm.reconcile_positions(check_broker_orphans=True) == []
+    assert "BANKNIFTY" in rm.positions
+    assert bnf_pos.missing_broker_reconcile_hits == 0
+    assert rm.get_execution_alerts() == []
+    api.cancel_order.assert_not_called()
+    assert rm._get_broker_netqty_locked("BANKNIFTY29DEC26P63600") is None
+
+    # Broker snapshot marks books_complete=False when books fail with 401 after Limits Ok, and archive skips it
+    api.get_limits = MagicMock(return_value={"stat": "Ok", "cash": "80000", "request_time": "15:00:00"})  # type: ignore[method-assign]
+    snap = client.get_live_broker_snapshot(force=True)
+    assert snap["connected"] is True
+    assert snap["books_complete"] is False
+
+    store = BrokerArchiveStore(tmp_path / "archive_data", db_url=f"sqlite+aiosqlite:///{(tmp_path / 'archive.db').as_posix()}")
+    arch_res = store.archive_live_snapshot(snap, sync=True)
+    assert arch_res == {"stored": False, "reason": "incomplete_books"}
+
+
+def test_live_tick_throttles_sl_orderbook_polling_away_from_sl(tmp_path: Path) -> None:
+    """LIVE option ticks away from SL trigger throttle OrderBook polling, but poll immediately near SL."""
+    mock_api = MagicMock()
+    mock_api.access_token = "TOK_LIVE"
+    mock_api.susertoken = "TOK_LIVE"
+    mock_api.get_order_book.return_value = [{"norenordno": "SL_100", "status": "TRIGGER_PENDING"}]
+
+    settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975")
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    rm = RiskManager(settings, client, InstrumentMapper(client))
+
+    pos = _sample_live_pos(
+        index_name="NIFTY",
+        tsym="NIFTY08DEC26C26050",
+        qty=65,
+        entry_px=100.0,
+        sl_oid="SL_100",
+        sl_trig=80.0,
+    )
+    rm.positions["NIFTY"] = pos
+
+    for tick_px in (150.0, 151.0, 152.0, 153.0, 154.0):
+        client.update_ltp("NFO|42458", tick_px)
+        rm.on_option_tick("NIFTY", tick_px, tick_time=_ist_dt(2026, 12, 11, 10, 30, 0))
+    assert mock_api.get_order_book.call_count == 1
+    assert "NIFTY" in rm.positions
+
+    mock_api.get_order_book.return_value = [{"norenordno": "SL_100", "status": "COMPLETE", "avgprc": "79.5"}]
+    client.update_ltp("NFO|42458", 81.0)
+    rm.on_option_tick("NIFTY", 81.0, tick_time=_ist_dt(2026, 12, 11, 10, 30, 1))
+    assert mock_api.get_order_book.call_count == 2
+    assert "NIFTY" not in rm.positions
+    assert rm.completed_trades[-1].exit_price == 79.5

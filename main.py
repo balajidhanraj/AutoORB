@@ -83,6 +83,8 @@ class TradingSystemOrchestrator:
         self._last_reauth_ip_probe: float = 0.0
         self._last_reauth_ok: bool = False
         self._token_generation: int = 0
+        self._reauth_success_timestamps: list[float] = []
+        self._last_collision_alert_mono: float = 0.0
         self.client.register_reauth_callback(self._handle_reauth)
         self.client.subscribe([spec.spot_key for spec in INDEX_SPECS.values()] + [INDIA_VIX_KEY])
 
@@ -1464,7 +1466,34 @@ class TradingSystemOrchestrator:
             if token:
                 self._token_generation += 1
                 self._last_reauth_ok = True
-                self._last_reauth_success_time = time.monotonic()
+                now_ok = time.monotonic()
+                self._last_reauth_success_time = now_ok
+                self._reauth_success_timestamps = [
+                    t for t in self._reauth_success_timestamps if (now_ok - t) <= 900.0
+                ]
+                self._reauth_success_timestamps.append(now_ok)
+                if (
+                    len(self._reauth_success_timestamps) >= 5
+                    and self.settings.mode == "LIVE"
+                    and not os.getenv("PYTEST_CURRENT_TEST")
+                    and (now_ok - self._last_collision_alert_mono) >= 3600.0
+                ):
+                    self._last_collision_alert_mono = now_ok
+                    reauth_cnt = len(self._reauth_success_timestamps)
+                    logger.warning(
+                        "Shoonya session invalidated %d times in 15m (public_ip=%s) — another external session is likely logging into %s",
+                        reauth_cnt,
+                        self.public_ip,
+                        self.settings.shoonya_user_id,
+                    )
+                    if self.notifier:
+                        self.notifier.send_async(
+                            f"⚠️ <b>Shoonya Session Collision Warning</b>\n"
+                            f"<code>{self.settings.shoonya_user_id}</code> was logged out <b>{reauth_cnt}x in 15m</b> "
+                            f"(Render IP unchanged: <code>{self.public_ip}</code>).\n"
+                            f"Another server/VPS/terminal is likely logging into Shoonya at the same time — "
+                            f"stop it to restore 0 errors."
+                        )
                 logger.info(
                     "Shoonya OAuth session successfully renewed (%s, gen=%d)",
                     self.settings.shoonya_user_id,

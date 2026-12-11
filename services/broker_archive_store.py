@@ -269,6 +269,12 @@ class BrokerArchiveStore:
         """Persist a connected LIVE Shoonya broker snapshot and all orders/trades/positions/holdings."""
         if not isinstance(snapshot, dict) or not snapshot.get("connected"):
             return {"stored": False, "reason": "not_connected"}
+        if snapshot.get("books_complete") is False:
+            logger.warning(
+                "Skipping LIVE broker archive [%s]: incomplete book fetch (401/error)",
+                trigger_event,
+            )
+            return {"stored": False, "reason": "incomplete_books"}
         if self._loop is None:
             return {"stored": False, "reason": "loop_unavailable"}
 

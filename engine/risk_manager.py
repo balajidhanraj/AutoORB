@@ -170,6 +170,7 @@ class RiskManager:
         self.weekly_losses: Dict[Tuple[int, int], int] = {}
         self._execution_alerts: Dict[str, Dict[str, Any]] = {}
         self._alert_last_sent_monotonic: Dict[str, float] = {}
+        self._last_sl_status_poll_mono: Dict[str, float] = {}
         self._state_change_callback: Optional[Callable[[], None]] = None
         self._load_slippage_ledger_from_disk()
 
@@ -1233,25 +1234,36 @@ class RiskManager:
             self._check_entry_fill_locked(pos)
             return (pos.state != PositionState.ENTERING) or ((pos.position_key or index_name) not in self.positions)
 
-        # Check if SL-LMT order executed
+        # Check if SL-LMT order executed (throttle REST OrderBook polling in LIVE unless price is near SL)
         if pos.sl_order_id:
-            try:
-                sl_status = self.client.get_order_status(pos.sl_order_id)
-            except Exception as exc:
-                logger.warning("SL order status check failed for %s: %s", pos.sl_order_id, exc)
-                sl_status = None
-            if sl_status and str(sl_status.get("status", "")).upper() == "COMPLETE":
-                exit_px = float(sl_status.get("avgprc") or pos.sl_trigger_price)
-                reason = self._resolve_sl_exit_reason_locked(pos)
-                self._close_position_record_locked(
-                    pos,
-                    exit_px,
-                    reason,
-                    signal_exit_ltp=float(pos.sl_trigger_price)
-                    if float(pos.sl_trigger_price or 0.0) > 0
-                    else float(ltp),
-                )
-                return True
+            now_mono = time.monotonic()
+            sl_trig = float(pos.sl_trigger_price or 0.0)
+            near_sl = sl_trig > 0.0 and float(ltp) <= sl_trig * 1.02
+            should_poll_sl = (
+                self.settings.mode != "LIVE"
+                or near_sl
+                or (now_mono - self._last_sl_status_poll_mono.get(pos.sl_order_id, 0.0)) >= 5.0
+            )
+            if should_poll_sl:
+                if self.settings.mode == "LIVE":
+                    self._last_sl_status_poll_mono[pos.sl_order_id] = now_mono
+                try:
+                    sl_status = self.client.get_order_status(pos.sl_order_id)
+                except Exception as exc:
+                    logger.warning("SL order status check failed for %s: %s", pos.sl_order_id, exc)
+                    sl_status = None
+                if sl_status and str(sl_status.get("status", "")).upper() == "COMPLETE":
+                    exit_px = float(sl_status.get("avgprc") or pos.sl_trigger_price)
+                    reason = self._resolve_sl_exit_reason_locked(pos)
+                    self._close_position_record_locked(
+                        pos,
+                        exit_px,
+                        reason,
+                        signal_exit_ltp=float(pos.sl_trigger_price)
+                        if float(pos.sl_trigger_price or 0.0) > 0
+                        else float(ltp),
+                    )
+                    return True
 
         pos.unrealized_pnl = round((ltp - pos.entry_avg_price) * pos.remaining_qty, 2)
         cur_total_mtm = round(float(pos.realized_pnl) + float(pos.unrealized_pnl), 2)
@@ -1687,6 +1699,9 @@ class RiskManager:
                     self.weekly_losses[cal_week],
                     cal_week,
                 )
+
+        if pos.sl_order_id:
+            self._last_sl_status_poll_mono.pop(pos.sl_order_id, None)
 
         msg = (
             f"[{self.settings.mode}] CLOSED {pos.contract.tradingsymbol} ({exit_reason}) "
