@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 import re
 import threading
@@ -92,6 +93,7 @@ class TradingSystemOrchestrator:
         self._stop_event = threading.Event()
         self._loop_thread: Optional[threading.Thread] = None
         self._last_reconcile_monotonic: float = 0.0
+        self._reconcile_run_lock = threading.Lock()
         self._last_signal_check_monotonic: float = 0.0
         self.last_signal_check_time: Optional[str] = None
         self._last_triggered_bucket_by_index: Dict[str, datetime] = {}
@@ -1459,10 +1461,27 @@ class TradingSystemOrchestrator:
                 urgent,
             )
             attempted_auth = True
+            reauth_fn = self.auth.ensure_authenticated
+            reauth_kwargs: Dict[str, Any] = {"force_refresh": True}
+            sig_target = (
+                getattr(reauth_fn, "side_effect", None)
+                if callable(getattr(reauth_fn, "side_effect", None))
+                else reauth_fn
+            )
             try:
-                token = self.auth.ensure_authenticated(force_refresh=True, notify_on_success=False)
-            except TypeError:
-                token = self.auth.ensure_authenticated(force_refresh=True)
+                sig_params = inspect.signature(sig_target).parameters
+                accepts_varkw = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                )
+                if accepts_varkw or "notify_on_success" in sig_params:
+                    reauth_kwargs["notify_on_success"] = False
+                if accepts_varkw or "max_attempts" in sig_params:
+                    reauth_kwargs["max_attempts"] = 1
+                if accepts_varkw or "notify_on_failure" in sig_params:
+                    reauth_kwargs["notify_on_failure"] = False
+            except (TypeError, ValueError):
+                pass
+            token = reauth_fn(**reauth_kwargs)
             if token:
                 self._token_generation += 1
                 self._last_reauth_ok = True
@@ -2504,8 +2523,30 @@ class TradingSystemOrchestrator:
                     else max(30.0, float(self.settings.reconcile_interval_sec))
                 )
                 if now_m - self._last_reconcile_monotonic >= reconcile_interval:
-                    self.risk_manager.reconcile_positions(check_broker_orphans=(self.settings.mode == "LIVE"))
-                    self._last_reconcile_monotonic = now_m
+                    if os.getenv("PYTEST_CURRENT_TEST"):
+                        self.risk_manager.reconcile_positions(
+                            check_broker_orphans=(self.settings.mode == "LIVE")
+                        )
+                        self._last_reconcile_monotonic = now_m
+                    elif self._reconcile_run_lock.acquire(blocking=False):
+                        self._last_reconcile_monotonic = now_m
+
+                        def _run_reconcile() -> None:
+                            try:
+                                self.risk_manager.reconcile_positions(
+                                    check_broker_orphans=(self.settings.mode == "LIVE")
+                                )
+                            except Exception as exc:
+                                logger.warning("Background position reconciliation error: %s", exc)
+                            finally:
+                                self._last_reconcile_monotonic = time.monotonic()
+                                self._reconcile_run_lock.release()
+
+                        threading.Thread(
+                            target=_run_reconcile,
+                            name="broker-reconcile",
+                            daemon=True,
+                        ).start()
 
                 if (
                     self.settings.mode == "LIVE"

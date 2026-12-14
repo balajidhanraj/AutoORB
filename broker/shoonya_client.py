@@ -148,12 +148,20 @@ class CompatibleNorenApi:
             "vc": "NOREN_API",
         }
         with self._http_lock:
-            self._session.headers.pop("Authorization", None)
-            resp = self._session.post(
-                f"{self.host}QuickAuth",
-                data=f"jData={json.dumps(payload)}",
-                timeout=15,
-            )
+            orig_auth = self._session.headers.pop("Authorization", None)
+            try:
+                resp = self._session.post(
+                    f"{self.host}QuickAuth",
+                    data=f"jData={json.dumps(payload)}",
+                    timeout=15,
+                )
+            finally:
+                if (
+                    orig_auth
+                    and getattr(self, "_use_bearer", False)
+                    and "Authorization" not in self._session.headers
+                ):
+                    self._session.headers["Authorization"] = orig_auth
         data = resp.json()
         if data.get("stat") == "Ok":
             if data.get("susertoken"):
@@ -173,12 +181,20 @@ class CompatibleNorenApi:
             "uid": uid,
         }
         with self._http_lock:
-            self._session.headers.pop("Authorization", None)
-            resp = self._session.post(
-                f"{self.host}GenAcsTok",
-                data=f"jData={json.dumps(payload)}",
-                timeout=15,
-            )
+            orig_auth = self._session.headers.pop("Authorization", None)
+            try:
+                resp = self._session.post(
+                    f"{self.host}GenAcsTok",
+                    data=f"jData={json.dumps(payload)}",
+                    timeout=15,
+                )
+            finally:
+                if (
+                    orig_auth
+                    and getattr(self, "_use_bearer", False)
+                    and "Authorization" not in self._session.headers
+                ):
+                    self._session.headers["Authorization"] = orig_auth
         data = resp.json()
         if isinstance(data, dict) and data.get("susertoken") and not data.get("access_token"):
             data["access_token"] = data["susertoken"]
@@ -1054,7 +1070,10 @@ class ShoonyaClient:
         def _fresh_cached() -> Optional[Dict[str, Any]]:
             if force or self._broker_snapshot_cache is None:
                 return None
-            ttl = ok_ttl if self._broker_snapshot_cache.get("connected") else 10.0
+            is_healthy = bool(self._broker_snapshot_cache.get("connected")) and bool(
+                self._broker_snapshot_cache.get("books_complete", True)
+            )
+            ttl = ok_ttl if is_healthy else 10.0
             if (time.monotonic() - self._broker_snapshot_ts) < ttl:
                 return dict(self._broker_snapshot_cache)
             return None
@@ -1069,9 +1088,16 @@ class ShoonyaClient:
                 cached = _fresh_cached()
                 if cached is not None:
                     return cached
+                prev_cache = (
+                    dict(self._broker_snapshot_cache)
+                    if isinstance(self._broker_snapshot_cache, dict)
+                    else None
+                )
 
             snapshot = dict(empty_snapshot)
             books_failed = False
+            session_expired_books = False
+            last_book_err = ""
             raw_payload: Dict[str, Any] = {
                 "limits": {},
                 "user_details": {},
@@ -1142,7 +1168,7 @@ class ShoonyaClient:
 
             try:
                 try:
-                    raw_orders_res = self.api.get_order_book(_retry=False, _allow_jkey_fallback=False) or []
+                    raw_orders_res = self.api.get_order_book(_retry=True, _allow_jkey_fallback=True) or []
                 except TypeError:
                     raw_orders_res = self.api.get_order_book() or []
                 raw_orders = [dict(o) for o in raw_orders_res if isinstance(o, dict)] if isinstance(raw_orders_res, list) else []
@@ -1171,105 +1197,145 @@ class ShoonyaClient:
                 snapshot["orders"] = norm_orders
             except Exception as exc:
                 books_failed = True
+                last_book_err = str(exc)
+                if any(
+                    tok in last_book_err.lower()
+                    for tok in ("session", "invalid session", "expired", "not logged in", "401")
+                ):
+                    session_expired_books = True
                 logger.warning("Live OrderBook fetch failed during broker snapshot: %s", exc)
 
-            try:
-                if hasattr(self.api, "get_trade_book"):
-                    try:
-                        raw_trades_res = self.api.get_trade_book(_retry=False, _allow_jkey_fallback=False) or []
-                    except TypeError:
-                        raw_trades_res = self.api.get_trade_book() or []
-                    raw_trades = [dict(t) for t in raw_trades_res if isinstance(t, dict)] if isinstance(raw_trades_res, list) else []
-                    raw_payload["trades"] = raw_trades
-                    norm_trades = []
-                    for t in raw_trades:
-                        norm_trades.append(
-                            {
-                                "flid": str(t.get("flid") or ""),
-                                "norenordno": str(t.get("norenordno") or ""),
-                                "exchordid": str(t.get("exchordid") or ""),
-                                "fltm": str(t.get("fltm") or t.get("norentm") or ""),
-                                "exch": str(t.get("exch") or ""),
-                                "tsym": str(t.get("tsym") or ""),
-                                "trantype": str(t.get("trantype") or ""),
-                                "prd": str(t.get("s_prdt_ali") or t.get("prd") or ""),
-                                "flqty": str(t.get("flqty") or t.get("fillshares") or "0"),
-                                "flprc": str(t.get("flprc") or t.get("prc") or "0"),
-                                "ordersource": str(t.get("ordersource") or ""),
-                                "remarks": str(t.get("remarks") or ""),
-                            }
-                        )
-                    snapshot["trades"] = norm_trades
-            except Exception as exc:
-                books_failed = True
-                logger.warning("Live TradeBook fetch failed during broker snapshot: %s", exc)
-
-            try:
+            if not session_expired_books:
                 try:
-                    raw_positions_res = self.api.get_positions(_retry=False, _allow_jkey_fallback=False) or []
-                except TypeError:
-                    raw_positions_res = self.api.get_positions() or []
-                raw_positions = [dict(p) for p in raw_positions_res if isinstance(p, dict)] if isinstance(raw_positions_res, list) else []
-                raw_payload["positions"] = raw_positions
-                norm_positions = []
-                total_rpnl = 0.0
-                total_urmtom = 0.0
-                for p in raw_positions:
-                    rp = self._to_float(p.get("rpnl"))
-                    ur = self._to_float(p.get("urmtom"))
-                    total_rpnl += rp
-                    total_urmtom += ur
-                    norm_positions.append(
-                        {
-                            "exch": str(p.get("exch") or ""),
-                            "tsym": str(p.get("tsym") or ""),
-                            "prd": str(p.get("s_prdt_ali") or p.get("prd") or ""),
-                            "netqty": str(p.get("netqty") or "0"),
-                            "netavgprc": str(p.get("netavgprc") or "0.00"),
-                            "lp": str(p.get("lp") or "0.00"),
-                            "rpnl": str(p.get("rpnl") or "0.00"),
-                            "urmtom": str(p.get("urmtom") or "0.00"),
-                        }
-                    )
-                snapshot["positions"] = norm_positions
-                snapshot["realized_pnl"] = round(total_rpnl, 2)
-                snapshot["unrealized_pnl"] = round(total_urmtom, 2)
-            except Exception as exc:
-                books_failed = True
-                logger.warning("Live PositionBook fetch failed during broker snapshot: %s", exc)
+                    if hasattr(self.api, "get_trade_book"):
+                        try:
+                            raw_trades_res = self.api.get_trade_book(_retry=False, _allow_jkey_fallback=False) or []
+                        except TypeError:
+                            raw_trades_res = self.api.get_trade_book() or []
+                        raw_trades = [dict(t) for t in raw_trades_res if isinstance(t, dict)] if isinstance(raw_trades_res, list) else []
+                        raw_payload["trades"] = raw_trades
+                        norm_trades = []
+                        for t in raw_trades:
+                            norm_trades.append(
+                                {
+                                    "flid": str(t.get("flid") or ""),
+                                    "norenordno": str(t.get("norenordno") or ""),
+                                    "exchordid": str(t.get("exchordid") or ""),
+                                    "fltm": str(t.get("fltm") or t.get("norentm") or ""),
+                                    "exch": str(t.get("exch") or ""),
+                                    "tsym": str(t.get("tsym") or ""),
+                                    "trantype": str(t.get("trantype") or ""),
+                                    "prd": str(t.get("s_prdt_ali") or t.get("prd") or ""),
+                                    "flqty": str(t.get("flqty") or t.get("fillshares") or "0"),
+                                    "flprc": str(t.get("flprc") or t.get("prc") or "0"),
+                                    "ordersource": str(t.get("ordersource") or ""),
+                                    "remarks": str(t.get("remarks") or ""),
+                                }
+                            )
+                        snapshot["trades"] = norm_trades
+                except Exception as exc:
+                    books_failed = True
+                    last_book_err = last_book_err or str(exc)
+                    if any(
+                        tok in str(exc).lower()
+                        for tok in ("session", "invalid session", "expired", "not logged in", "401")
+                    ):
+                        session_expired_books = True
+                    logger.warning("Live TradeBook fetch failed during broker snapshot: %s", exc)
 
-            try:
-                if hasattr(self.api, "get_holdings"):
+            if not session_expired_books:
+                try:
                     try:
-                        raw_holdings_res = self.api.get_holdings("C", _retry=False, _allow_jkey_fallback=False) or []
+                        raw_positions_res = self.api.get_positions(_retry=False, _allow_jkey_fallback=False) or []
                     except TypeError:
-                        raw_holdings_res = self.api.get_holdings() or []
-                    raw_holdings = [dict(h) for h in raw_holdings_res if isinstance(h, dict)] if isinstance(raw_holdings_res, list) else []
-                    raw_payload["holdings"] = raw_holdings
-                    norm_holdings = []
-                    for h in raw_holdings:
-                        exch_tsym = h.get("exch_tsym")
-                        tsym = ""
-                        exch = str(h.get("exch") or "")
-                        if isinstance(exch_tsym, list) and exch_tsym and isinstance(exch_tsym[0], dict):
-                            tsym = str(exch_tsym[0].get("tsym") or "")
-                            exch = exch or str(exch_tsym[0].get("exch") or "")
-                        tsym = tsym or str(h.get("tsym") or "")
-                        norm_holdings.append(
+                        raw_positions_res = self.api.get_positions() or []
+                    raw_positions = [dict(p) for p in raw_positions_res if isinstance(p, dict)] if isinstance(raw_positions_res, list) else []
+                    raw_payload["positions"] = raw_positions
+                    norm_positions = []
+                    total_rpnl = 0.0
+                    total_urmtom = 0.0
+                    for p in raw_positions:
+                        rp = self._to_float(p.get("rpnl"))
+                        ur = self._to_float(p.get("urmtom"))
+                        total_rpnl += rp
+                        total_urmtom += ur
+                        norm_positions.append(
                             {
-                                "exch": exch,
-                                "tsym": tsym,
-                                "holdqty": str(h.get("holdqty") or h.get("npoadqty") or "0"),
-                                "btstqty": str(h.get("btstqty") or "0"),
-                                "upldprc": str(h.get("upldprc") or "0.00"),
+                                "exch": str(p.get("exch") or ""),
+                                "tsym": str(p.get("tsym") or ""),
+                                "prd": str(p.get("s_prdt_ali") or p.get("prd") or ""),
+                                "netqty": str(p.get("netqty") or "0"),
+                                "netavgprc": str(p.get("netavgprc") or "0.00"),
+                                "lp": str(p.get("lp") or "0.00"),
+                                "rpnl": str(p.get("rpnl") or "0.00"),
+                                "urmtom": str(p.get("urmtom") or "0.00"),
                             }
                         )
-                    snapshot["holdings"] = norm_holdings
-            except Exception as exc:
-                logger.debug("Live Holdings fetch failed: %s", exc)
+                    snapshot["positions"] = norm_positions
+                    snapshot["realized_pnl"] = round(total_rpnl, 2)
+                    snapshot["unrealized_pnl"] = round(total_urmtom, 2)
+                except Exception as exc:
+                    books_failed = True
+                    last_book_err = last_book_err or str(exc)
+                    if any(
+                        tok in str(exc).lower()
+                        for tok in ("session", "invalid session", "expired", "not logged in", "401")
+                    ):
+                        session_expired_books = True
+                    logger.warning("Live PositionBook fetch failed during broker snapshot: %s", exc)
+
+            if not session_expired_books:
+                try:
+                    if hasattr(self.api, "get_holdings"):
+                        try:
+                            raw_holdings_res = self.api.get_holdings("C", _retry=False, _allow_jkey_fallback=False) or []
+                        except TypeError:
+                            raw_holdings_res = self.api.get_holdings() or []
+                        raw_holdings = [dict(h) for h in raw_holdings_res if isinstance(h, dict)] if isinstance(raw_holdings_res, list) else []
+                        raw_payload["holdings"] = raw_holdings
+                        norm_holdings = []
+                        for h in raw_holdings:
+                            exch_tsym = h.get("exch_tsym")
+                            tsym = ""
+                            exch = str(h.get("exch") or "")
+                            if isinstance(exch_tsym, list) and exch_tsym and isinstance(exch_tsym[0], dict):
+                                tsym = str(exch_tsym[0].get("tsym") or "")
+                                exch = exch or str(exch_tsym[0].get("exch") or "")
+                            tsym = tsym or str(h.get("tsym") or "")
+                            norm_holdings.append(
+                                {
+                                    "exch": exch,
+                                    "tsym": tsym,
+                                    "holdqty": str(h.get("holdqty") or h.get("npoadqty") or "0"),
+                                    "btstqty": str(h.get("btstqty") or "0"),
+                                    "upldprc": str(h.get("upldprc") or "0.00"),
+                                }
+                            )
+                        snapshot["holdings"] = norm_holdings
+                except Exception as exc:
+                    logger.debug("Live Holdings fetch failed: %s", exc)
 
             snapshot["books_complete"] = not books_failed
-            if not books_failed:
+            if books_failed:
+                snapshot["error"] = snapshot.get("error") or last_book_err
+                if (
+                    prev_cache is not None
+                    and prev_cache.get("connected")
+                    and prev_cache.get("books_complete", True)
+                ):
+                    for key in (
+                        "orders",
+                        "trades",
+                        "positions",
+                        "holdings",
+                        "realized_pnl",
+                        "unrealized_pnl",
+                    ):
+                        snapshot[key] = prev_cache[key]
+                with self._lock:
+                    self._broker_snapshot_cache = dict(snapshot)
+                    self._broker_snapshot_ts = time.monotonic()
+            else:
                 with self._lock:
                     self._broker_snapshot_cache = dict(snapshot)
                     self._broker_snapshot_ts = time.monotonic()

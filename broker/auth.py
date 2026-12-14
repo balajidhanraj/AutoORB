@@ -614,8 +614,10 @@ class ShoonyaAuthenticator:
         self,
         force_refresh: bool = False,
         notify_on_success: bool = True,
+        max_attempts: int = 3,
+        notify_on_failure: bool = True,
     ) -> Optional[str]:
-        """Ensure a valid OAuth session exists, using cache or single-flight 3-attempt Selenium retry."""
+        """Ensure a valid OAuth session exists, using cache or single-flight Selenium retry."""
         if not force_refresh:
             cached = self.load_cached_token()
             if cached:
@@ -626,6 +628,7 @@ class ShoonyaAuthenticator:
             logger.info("PAPER mode without Shoonya credentials; skipping browser OAuth login")
             return None
 
+        attempts = max(1, min(3, int(max_attempts)))
         with _AUTH_FLOW_LOCK:
             # Double-check cache after acquiring single-flight lock so concurrent callers
             # immediately reuse a token refreshed by the thread that ran first.
@@ -635,30 +638,38 @@ class ShoonyaAuthenticator:
                     logger.info("Reusing fresh Shoonya OAuth token obtained by concurrent login")
                     return cached
 
-            last_error: Optional[Exception] = None
-            for attempt in range(1, 4):
+            last_error_text = ""
+            for attempt in range(1, attempts + 1):
                 try:
-                    logger.info("Starting Shoonya OAuth 2.0 login attempt %d/3", attempt)
+                    logger.info("Starting Shoonya OAuth 2.0 login attempt %d/%d", attempt, attempts)
                     token = self.login_via_selenium()
                     logger.info("Shoonya OAuth Login Successful")
                     if self.notifier and notify_on_success:
                         self.notifier.send_async("Shoonya OAuth Login Successful")
                     return token
                 except Exception as exc:
-                    last_error = exc
-                    logger.error("OAuth login attempt %d/3 failed: %s", attempt, exc)
-                    if "INVALID_IP" in str(exc):
+                    err_txt = str(exc).strip()
+                    last_error_text = f"{type(exc).__name__}: {err_txt}" if err_txt else type(exc).__name__
+                    logger.error("OAuth login attempt %d/%d failed: %s", attempt, attempts, last_error_text)
+                    if "INVALID_IP" in err_txt:
                         break
-                    if attempt < 3:
+                    if attempt < attempts:
                         backoff = self.RETRY_BACKOFFS_SEC[attempt - 1]
                         logger.info("Retrying OAuth login in %ds...", backoff)
                         self._sleep(backoff)
 
-            self.last_login_status = f"LOGIN_FAILED: {last_error}"
-            alert_msg = f"CRITICAL: Morning Login Failed after 3 attempts: {last_error}"
-            logger.critical(alert_msg)
-            if self.notifier:
-                self.notifier.send_async(alert_msg)
+            self.last_login_status = f"LOGIN_FAILED: {last_error_text}"
+            if notify_on_failure:
+                alert_msg = f"CRITICAL: Morning Login Failed after {attempts} attempts: {last_error_text}"
+                logger.critical(alert_msg)
+                if self.notifier:
+                    self.notifier.send_async(alert_msg)
+            else:
+                logger.warning(
+                    "Intraday OAuth re-auth failed after %d attempt(s): %s",
+                    attempts,
+                    last_error_text,
+                )
             return None
 
     def sync_backup_ip_in_shoonya(self, new_ip: str) -> Tuple[bool, str]:

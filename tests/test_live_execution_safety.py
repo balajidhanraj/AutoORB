@@ -700,3 +700,102 @@ def test_live_tick_throttles_sl_orderbook_polling_away_from_sl(tmp_path: Path) -
     assert mock_api.get_order_book.call_count == 2
     assert "NIFTY" not in rm.positions
     assert rm.completed_trades[-1].exit_price == 79.5
+
+
+def test_quickauth_failure_restores_bearer_header() -> None:
+    """Failed QuickAuth handshake must restore existing Bearer header on shared requests.Session."""
+    import pytest
+
+    api = CompatibleNorenApi(user_id="FA53975", api_key="FA53975_U", secret_key="S" * 64)
+    api.injectOAuthHeader("ACTIVE_BEARER_TOK", "FA53975", "FA53975", use_bearer=True)
+    assert api._session.headers.get("Authorization") == "Bearer ACTIVE_BEARER_TOK"
+
+    fail_resp = MagicMock()
+    fail_resp.json.return_value = {"stat": "Not_Ok", "emsg": 'Error Occurred : 1 "unknown request"'}
+    api._session.post = MagicMock(return_value=fail_resp)  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="QuickAuth OAuth code request failed"):
+        api.fetch_oauth_code_direct("FA53975", "pwd", "123456")
+
+    # Session still retains its previous Bearer header instead of causing Invalid Acct Id
+    assert api._session.headers.get("Authorization") == "Bearer ACTIVE_BEARER_TOK"
+
+
+def test_snapshot_retries_orderbook_skips_cascade_preserves_books_and_throttles_401(tmp_path: Path) -> None:
+    """When Limits succeeds but OrderBook returns 401 Session Expired, retry OrderBook once, cache 10s, preserve good books."""
+    api = CompatibleNorenApi(user_id="FA53975")
+    api.injectOAuthHeader("TOK_LIVE", "FA53975", "FA53975", susertoken="WS_TOK", use_bearer=True)
+    settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975", shoonya_account_id="FA53975")
+    client = ShoonyaClient(settings, raw_api=api)
+
+    # First populate a healthy snapshot with one completed order
+    api.get_limits = MagicMock(return_value={"stat": "Ok", "cash": "80000", "request_time": "10:00:00"})  # type: ignore[method-assign]
+    api.get_user_details = MagicMock(return_value={"stat": "Ok", "uname": "BALAJI"})  # type: ignore[method-assign]
+    api.get_order_book = MagicMock(return_value=[{"norenordno": "ORD1", "status": "COMPLETE", "tsym": "NIFTY"}])  # type: ignore[method-assign]
+    api.get_trade_book = MagicMock(return_value=[{"flid": "FL1", "norenordno": "ORD1", "tsym": "NIFTY"}])  # type: ignore[method-assign]
+    api.get_positions = MagicMock(return_value=[])  # type: ignore[method-assign]
+    api.get_holdings = MagicMock(return_value=[])  # type: ignore[method-assign]
+
+    good_snap = client.get_live_broker_snapshot(force=True)
+    assert good_snap["books_complete"] is True
+    assert len(good_snap["orders"]) == 1
+
+    # Now simulate session invalidation on books while Limits still returns cached 200 Ok
+    api.get_order_book = MagicMock(side_effect=RuntimeError("Shoonya OrderBook failed: Session Expired : Invalid Session Key"))  # type: ignore[method-assign]
+    api.get_trade_book = MagicMock()  # type: ignore[method-assign]
+    api.get_positions = MagicMock()  # type: ignore[method-assign]
+    api.get_holdings = MagicMock()  # type: ignore[method-assign]
+
+    degraded = client.get_live_broker_snapshot(force=True)
+    assert degraded["connected"] is True
+    assert degraded["books_complete"] is False
+    assert "Session Expired" in degraded["error"]
+    assert len(degraded["orders"]) == 1  # preserved previous healthy book for UI stability
+    # Verify OrderBook requested _retry=True & _allow_jkey_fallback=True, and remaining books were skipped
+    api.get_order_book.assert_called_once_with(_retry=True, _allow_jkey_fallback=True)
+    api.get_trade_book.assert_not_called()
+    api.get_positions.assert_not_called()
+    api.get_holdings.assert_not_called()
+
+    # Subsequent non-forced UI /api/status polls within 10s must hit cache (no Shoonya API stampede)
+    api.get_limits.reset_mock()
+    api.get_order_book.reset_mock()
+    for _ in range(5):
+        cached = client.get_live_broker_snapshot(force=False)
+        assert cached["books_complete"] is False
+    api.get_limits.assert_not_called()
+    api.get_order_book.assert_not_called()
+
+
+def test_intraday_reauth_uses_single_attempt_and_suppresses_critical_alert(tmp_path: Path) -> None:
+    """_handle_reauth passes max_attempts=1 & notify_on_failure=False so scheduler never stalls 4m or spams CRITICAL."""
+    from broker.auth import ShoonyaAuthenticator
+
+    settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975")
+    client = ShoonyaClient(settings)
+    notifier = MagicMock()
+    auth = ShoonyaAuthenticator(settings, client.api, notifier=notifier, sleep_fn=lambda _: None)
+    auth.login_via_selenium = MagicMock(side_effect=TimeoutError(""))  # type: ignore[method-assign]
+
+    tok = auth.ensure_authenticated(
+        force_refresh=True,
+        notify_on_success=False,
+        max_attempts=1,
+        notify_on_failure=False,
+    )
+    assert tok is None
+    assert auth.login_via_selenium.call_count == 1
+    assert "TimeoutError" in auth.last_login_status
+    notifier.send_async.assert_not_called()
+
+    # Orchestrator _handle_reauth wires max_attempts=1 and notify_on_failure=False
+    orch = TradingSystemOrchestrator(settings=_make_settings(tmp_path / "orch_reauth", mode="LIVE", shoonya_user_id=""))
+    orch.client.api.access_token = "DEAD_TOK"
+    orch.auth.ensure_authenticated = MagicMock(return_value=None)  # type: ignore[method-assign]
+    assert orch._handle_reauth(urgent=False, failed_token="DEAD_TOK") is False
+    orch.auth.ensure_authenticated.assert_called_once_with(
+        force_refresh=True,
+        notify_on_success=False,
+        max_attempts=1,
+        notify_on_failure=False,
+    )
