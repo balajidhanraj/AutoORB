@@ -5,8 +5,9 @@ from __future__ import annotations
 import mimetypes
 import queue
 import threading
+import time
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Any, Callable, Optional, Tuple, Union
 
 import requests
 
@@ -18,10 +19,22 @@ logger = get_logger("notifier")
 class TelegramNotifier:
     """Dispatches Telegram alerts via a background worker thread."""
 
-    def __init__(self, bot_token: str = "", chat_id: str = "", timeout_sec: float = 5.0) -> None:
+    RETRY_BACKOFFS_SEC: Tuple[float, ...] = (0.5, 1.5)
+    TRANSIENT_HTTP_STATUSES = frozenset({429, 502, 503, 504})
+
+    def __init__(
+        self,
+        bot_token: str = "",
+        chat_id: str = "",
+        timeout_sec: float = 10.0,
+        max_attempts: int = 3,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.bot_token = bot_token.strip()
         self.chat_id = chat_id.strip()
         self.timeout_sec = timeout_sec
+        self.max_attempts = max(1, int(max_attempts))
+        self._sleep = sleep_fn
         self._queue: queue.Queue[
             Optional[Union[str, Tuple[str, Path, str, Optional[str]]]]
         ] = queue.Queue()
@@ -45,6 +58,20 @@ class TelegramNotifier:
         """Return True when both bot token and chat ID are configured."""
         return bool(self.bot_token and self.chat_id)
 
+    def _retry_delay(self, attempt: int, resp: Any = None) -> float:
+        """Return backoff delay (seconds), honoring numeric HTTP 429 Retry-After up to 5s."""
+        default_delay = self.RETRY_BACKOFFS_SEC[min(attempt - 1, len(self.RETRY_BACKOFFS_SEC) - 1)]
+        if resp is not None and getattr(resp, "status_code", None) == 429:
+            headers = getattr(resp, "headers", None)
+            if isinstance(headers, dict):
+                raw_ra = headers.get("Retry-After") or headers.get("retry-after")
+                if raw_ra is not None:
+                    try:
+                        return max(0.1, min(5.0, float(raw_ra)))
+                    except (TypeError, ValueError):
+                        pass
+        return default_delay
+
     def send_async(self, message: str, prefix: str = "") -> None:
         """Enqueue a Telegram notification without blocking the caller."""
         text = f"{prefix}{message}".strip()
@@ -56,7 +83,7 @@ class TelegramNotifier:
         self._queue.put(text)
 
     def send_sync(self, message: str) -> bool:
-        """Send a Telegram message synchronously and return success status."""
+        """Send a Telegram message synchronously with short backoff retries on transient errors."""
         if not self.enabled:
             logger.debug("Telegram disabled; sync message skipped: %s", message)
             return False
@@ -68,17 +95,42 @@ class TelegramNotifier:
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
-        try:
-            resp = requests.post(url, json=payload, timeout=self.timeout_sec)
-            if resp.status_code == 200:
-                preview = " ".join(message.split())[:60]
-                logger.info("Telegram alert delivered (%s)", preview)
-                return True
-            logger.warning("Telegram API returned %s: %s", resp.status_code, resp.text)
-            return False
-        except Exception as exc:
-            logger.warning("Telegram send error: %s", exc)
-            return False
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                resp = requests.post(url, json=payload, timeout=self.timeout_sec)
+                if resp.status_code == 200:
+                    preview = " ".join(message.split())[:60]
+                    retry_tag = f" (retry {attempt - 1})" if attempt > 1 else ""
+                    logger.info("Telegram alert delivered (%s)%s", preview, retry_tag)
+                    return True
+                if resp.status_code in self.TRANSIENT_HTTP_STATUSES and attempt < self.max_attempts:
+                    delay = self._retry_delay(attempt, resp=resp)
+                    logger.debug(
+                        "Telegram API returned %s on attempt %d/%d; retrying in %.1fs...",
+                        resp.status_code,
+                        attempt,
+                        self.max_attempts,
+                        delay,
+                    )
+                    self._sleep(delay)
+                    continue
+                logger.warning("Telegram API returned %s: %s", resp.status_code, resp.text)
+                return False
+            except Exception as exc:
+                if attempt < self.max_attempts:
+                    delay = self._retry_delay(attempt)
+                    logger.debug(
+                        "Telegram send attempt %d/%d failed (%s); retrying in %.1fs...",
+                        attempt,
+                        self.max_attempts,
+                        exc,
+                        delay,
+                    )
+                    self._sleep(delay)
+                    continue
+                logger.warning("Telegram send error after %d attempts: %s", self.max_attempts, exc)
+                return False
+        return False
 
     def send_document_async(
         self,
@@ -99,7 +151,7 @@ class TelegramNotifier:
         filename: Optional[str] = None,
         fallback_to_text: bool = True,
     ) -> bool:
-        """Upload a local file to Telegram via sendDocument and return success status."""
+        """Upload a local file to Telegram via sendDocument with retries on transient transport errors."""
         if not self.enabled:
             logger.debug("Telegram disabled; sync document skipped: %s", file_path)
             return False
@@ -124,20 +176,49 @@ class TelegramNotifier:
             data["caption"] = clean_caption[:1024]
             data["parse_mode"] = "HTML"
 
-        try:
-            with path.open("rb") as fh:
-                resp = requests.post(
-                    url,
-                    data=data,
-                    files={"document": (doc_name, fh, mime_type)},
-                    timeout=max(self.timeout_sec, 15.0),
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                with path.open("rb") as fh:
+                    resp = requests.post(
+                        url,
+                        data=data,
+                        files={"document": (doc_name, fh, mime_type)},
+                        timeout=max(self.timeout_sec, 15.0),
+                    )
+                if resp.status_code == 200:
+                    retry_tag = f" (retry {attempt - 1})" if attempt > 1 else ""
+                    logger.info("Telegram document delivered (%s)%s", doc_name, retry_tag)
+                    return True
+                if resp.status_code in self.TRANSIENT_HTTP_STATUSES and attempt < self.max_attempts:
+                    delay = self._retry_delay(attempt, resp=resp)
+                    logger.debug(
+                        "Telegram sendDocument returned %s on attempt %d/%d; retrying in %.1fs...",
+                        resp.status_code,
+                        attempt,
+                        self.max_attempts,
+                        delay,
+                    )
+                    self._sleep(delay)
+                    continue
+                logger.warning("Telegram sendDocument returned %s: %s", resp.status_code, resp.text)
+                break
+            except Exception as exc:
+                if attempt < self.max_attempts:
+                    delay = self._retry_delay(attempt)
+                    logger.debug(
+                        "Telegram sendDocument attempt %d/%d failed (%s); retrying in %.1fs...",
+                        attempt,
+                        self.max_attempts,
+                        exc,
+                        delay,
+                    )
+                    self._sleep(delay)
+                    continue
+                logger.warning(
+                    "Telegram sendDocument error after %d attempts: %s",
+                    self.max_attempts,
+                    exc,
                 )
-            if resp.status_code == 200:
-                logger.info("Telegram document delivered (%s)", doc_name)
-                return True
-            logger.warning("Telegram sendDocument returned %s: %s", resp.status_code, resp.text)
-        except Exception as exc:
-            logger.warning("Telegram sendDocument error: %s", exc)
 
         if fallback_to_text and clean_caption:
             self.send_sync(clean_caption)

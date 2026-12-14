@@ -799,3 +799,56 @@ def test_intraday_reauth_uses_single_attempt_and_suppresses_critical_alert(tmp_p
         max_attempts=1,
         notify_on_failure=False,
     )
+
+
+def test_telegram_notifier_retries_transient_connection_reset(tmp_path: Path, monkeypatch: Any) -> None:
+    """TelegramNotifier retries transient ConnectionResetError(104) on both send_sync and send_document_sync."""
+    import requests
+    from utils.notifier import TelegramNotifier
+
+    sleeps: List[float] = []
+    attempts = {"msg": 0, "doc": 0}
+    uploaded_bytes: List[bytes] = []
+
+    class _OkResp:
+        status_code = 200
+        text = '{"ok":true}'
+
+    def _fake_post(url: str, data=None, json=None, files=None, timeout=None):  # type: ignore[no-untyped-def]
+        if url.endswith("/sendMessage"):
+            attempts["msg"] += 1
+            if attempts["msg"] < 3:
+                raise requests.exceptions.ConnectionError(
+                    "Connection aborted.",
+                    ConnectionResetError(104, "Connection reset by peer"),
+                )
+            return _OkResp()
+        attempts["doc"] += 1
+        _name, fh, _mime = files["document"]
+        body = fh.read()
+        if attempts["doc"] == 1:
+            raise ConnectionResetError(104, "Connection reset by peer")
+        uploaded_bytes.append(body)
+        return _OkResp()
+
+    monkeypatch.setattr("utils.notifier.requests.post", _fake_post)
+
+    notifier = TelegramNotifier(
+        bot_token="12345:TESTTOKEN",
+        chat_id="987654",
+        sleep_fn=lambda sec: sleeps.append(sec),
+    )
+    try:
+        assert notifier.send_sync("<b>EOD Square-Off</b>") is True
+        assert attempts["msg"] == 3
+        assert sleeps == [0.5, 1.5]
+
+        sleeps.clear()
+        csv_file = tmp_path / "eod.csv"
+        csv_file.write_bytes(b"trade_id,pnl\nT1,-2506.51\n")
+        assert notifier.send_document_sync(csv_file, caption="<b>Daily CSV</b>") is True
+        assert attempts["doc"] == 2
+        assert sleeps == [0.5]
+        assert uploaded_bytes == [b"trade_id,pnl\nT1,-2506.51\n"]
+    finally:
+        notifier.stop()
