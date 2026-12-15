@@ -25,6 +25,7 @@ from config.settings import (
     WEEKDAY_CODES,
     AppSettings,
     IndexSpec,
+    compute_combined_profit_lock,
     normalize_weekday_band_pct,
     normalize_weekdays,
     parse_profit_lock_tiers,
@@ -161,6 +162,10 @@ class RiskManager:
         self.sl_hit_today_by_index: Dict[str, bool] = {}
         self.realized_pnl_today: float = 0.0
         self.realized_pnl_by_index: Dict[str, float] = {}
+        self.combined_peak_mtm_today: float = 0.0
+        self.combined_profit_lock_trigger: float = 0.0
+        self.combined_profit_lock_floor: Optional[float] = None
+        self.combined_profit_lock_triggered: bool = False
         self.halted: bool = False
         self.halt_reason: Optional[str] = None
         self.custom_lots: Dict[str, int] = {}
@@ -376,6 +381,10 @@ class RiskManager:
                 self.sl_hit_today_by_index.clear()
                 self.realized_pnl_today = 0.0
                 self.realized_pnl_by_index.clear()
+                self.combined_peak_mtm_today = 0.0
+                self.combined_profit_lock_trigger = 0.0
+                self.combined_profit_lock_floor = None
+                self.combined_profit_lock_triggered = False
                 self.weekly_losses[cal_week] = 0
                 msg = "All system halts cleared: Daily orders (0), Weekly loss guard (0), and Daily MTM loss (₹0) reset."
             elif norm in {"daily_orders", "orders", "trades"}:
@@ -393,10 +402,15 @@ class RiskManager:
             elif norm in {"daily_mtm", "mtm"}:
                 self.realized_pnl_today = 0.0
                 self.realized_pnl_by_index.clear()
+                self.combined_peak_mtm_today = 0.0
+                self.combined_profit_lock_trigger = 0.0
+                self.combined_profit_lock_floor = None
+                self.combined_profit_lock_triggered = False
                 self.halted = False
                 self.halt_reason = None
                 msg = "Daily MTM realized loss baseline reset to ₹0 and MTM halt cleared."
             elif norm == "halt":
+                self.combined_profit_lock_triggered = False
                 self.halted = False
                 self.halt_reason = None
                 msg = "System halt cleared; trading engine resumed."
@@ -686,6 +700,28 @@ class RiskManager:
                     )
                     return False
             return True
+
+    def get_combined_profit_lock_status(self) -> Dict[str, Any]:
+        """Return live status and configuration of the Combined Portfolio MTM Profit Lock."""
+        with self._lock:
+            unrealized = sum(float(p.unrealized_pnl) for p in self.positions.values())
+            partial_real = sum(float(p.realized_pnl) for p in self.positions.values())
+            cur_mtm = round(float(self.realized_pnl_today) + partial_real + unrealized, 2)
+            return {
+                "enabled": bool(getattr(self.settings, "combined_profit_lock_enabled", True)),
+                "start_mtm": float(getattr(self.settings, "combined_profit_lock_start_mtm", 8000.0) or 8000.0),
+                "step_mtm": float(getattr(self.settings, "combined_profit_lock_step_mtm", 4000.0) or 4000.0),
+                "ratio": float(getattr(self.settings, "combined_profit_lock_ratio", 0.50) or 0.50),
+                "peak_mtm": round(float(self.combined_peak_mtm_today or 0.0), 2),
+                "locked_tier_trigger": round(float(self.combined_profit_lock_trigger or 0.0), 2),
+                "locked_floor_mtm": (
+                    round(float(self.combined_profit_lock_floor), 2)
+                    if self.combined_profit_lock_floor is not None
+                    else None
+                ),
+                "triggered": bool(self.combined_profit_lock_triggered),
+                "current_mtm": cur_mtm,
+            }
 
     def total_mtm(self) -> float:
         with self._lock:
@@ -1188,7 +1224,7 @@ class RiskManager:
         ltp: float,
         tick_time: Optional[datetime] = None,
     ) -> None:
-        """Update live MTM, detect SL fills, and drive Breakeven / Afternoon Profit Lock -> Target 1 -> Step Trailing."""
+        """Update live MTM, detect SL fills, and drive Breakeven / Profit Lock -> Target 1 -> Step Trailing."""
         changed = False
         with self._lock:
             matching = [
@@ -1200,6 +1236,8 @@ class RiskManager:
             for pos in matching:
                 if self._process_position_tick_locked(pos, float(ltp), tick_time=tick_time):
                     changed = True
+            if self._evaluate_combined_profit_lock_locked():
+                changed = True
         if changed:
             self._notify_state_changed()
 
@@ -1723,14 +1761,86 @@ class RiskManager:
         gst = (exch_txn) * 0.18
         return round(stt + exch_txn + sebi_stamp + gst, 2)
 
-    def check_mtm_kill_switch(self) -> bool:
-        """Monitor live MTM every 1s; liquidate and halt if MTM <= -dynamic_max_daily_loss.
+    def _evaluate_combined_profit_lock_locked(self) -> bool:
+        """Arm/ratchet stepped combined portfolio MTM floor and exit all open legs if floor is hit."""
+        if self.halted or self.combined_profit_lock_triggered:
+            return False
+        if not bool(getattr(self.settings, "combined_profit_lock_enabled", True)):
+            return False
+        active_positions = [
+            p
+            for p in self.positions.values()
+            if p.state
+            in {
+                PositionState.OPEN_FULL,
+                PositionState.OPEN_FULL_BREAKEVEN,
+                PositionState.OPEN_PARTIAL_TRAILING,
+            }
+        ]
+        if not active_positions:
+            return False
 
-        Under NIFTY_04011_ST without a custom global daily loss override, NIFTY and SENSEX each
-        enforce independent ₹5k/lot kill-switches while BANKNIFTY runs uncapped via ST(10,4) + Afternoon BE.
-        """
+        start_mtm = float(getattr(self.settings, "combined_profit_lock_start_mtm", 8000.0) or 0.0)
+        step_mtm = float(getattr(self.settings, "combined_profit_lock_step_mtm", 4000.0) or 0.0)
+        ratio = float(getattr(self.settings, "combined_profit_lock_ratio", 0.50) or 0.0)
+        if start_mtm <= 0.0 or ratio <= 0.0:
+            return False
+
+        cur_mtm = round(
+            float(self.realized_pnl_today)
+            + sum(float(p.realized_pnl) + float(p.unrealized_pnl) for p in self.positions.values()),
+            2,
+        )
+        self.combined_peak_mtm_today = max(float(self.combined_peak_mtm_today or 0.0), cur_mtm)
+        tier_trig, new_floor = compute_combined_profit_lock(
+            self.combined_peak_mtm_today,
+            start_mtm=start_mtm,
+            step_mtm=step_mtm,
+            ratio=ratio,
+        )
+        changed = False
+        if new_floor is not None and (
+            self.combined_profit_lock_floor is None or new_floor > self.combined_profit_lock_floor
+        ):
+            was_armed = self.combined_profit_lock_floor is not None
+            self.combined_profit_lock_trigger = tier_trig
+            self.combined_profit_lock_floor = new_floor
+            changed = True
+            verb = "RAISED" if was_armed else "ARMED"
+            msg = (
+                f"🔒 [{self.settings.mode}] Combined MTM Lock {verb}: Peak +₹{self.combined_peak_mtm_today:,.0f} "
+                f"(Tier +₹{tier_trig:,.0f}) -> Floor locked at +₹{new_floor:,.0f}"
+            )
+            logger.info(msg)
+            if self.notifier:
+                self.notifier.send_async(msg)
+
+        if self.combined_profit_lock_floor is not None and cur_mtm <= self.combined_profit_lock_floor:
+            floor_val = float(self.combined_profit_lock_floor)
+            peak_val = float(self.combined_peak_mtm_today)
+            self.combined_profit_lock_triggered = True
+            reason = f"COMBINED_PROFIT_LOCK (Peak +₹{peak_val:,.0f} -> Floor +₹{floor_val:,.0f}, MTM ₹{cur_mtm:+,.2f})"
+            logger.info("COMBINED PROFIT LOCK TRIGGERED: %s", reason)
+            self._liquidate_all_locked(exit_reason="COMBINED_PROFIT_LOCK")
+            self.halted = True
+            self.halt_reason = reason
+            if self.notifier:
+                self.notifier.send_async(
+                    f"✅ [{self.settings.mode}] COMBINED PROFIT LOCK EXIT: MTM ₹{cur_mtm:+,.2f} <= Floor +₹{floor_val:,.0f} "
+                    f"(Peak +₹{peak_val:,.0f}) — Exited all open legs & halted for day."
+                )
+            return True
+        return changed
+
+    def check_mtm_kill_switch(self) -> bool:
+        """Monitor live MTM every 1s; enforce Combined Profit Lock and liquidate if daily loss cap breaches."""
+        comb_changed = False
         with self._lock:
             if self.halted:
+                return True
+            comb_changed = self._evaluate_combined_profit_lock_locked()
+            if self.combined_profit_lock_triggered:
+                self._notify_state_changed()
                 return True
             is_04011 = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
             if is_04011 and self.custom_max_daily_loss is None:
@@ -1780,6 +1890,8 @@ class RiskManager:
                         any_triggered = True
                         break
                 if not any_triggered:
+                    if comb_changed:
+                        self._notify_state_changed()
                     return False
                 self._notify_state_changed()
                 return True
@@ -1787,6 +1899,8 @@ class RiskManager:
                 max_limit = self.get_dynamic_max_daily_loss()
                 mtm = self.total_mtm()
                 if mtm > -abs(max_limit):
+                    if comb_changed:
+                        self._notify_state_changed()
                     return False
 
                 reason = f"DAILY_LOSS_LIMIT_BREACHED (MTM ₹{mtm:.2f} <= -₹{max_limit:.2f})"
@@ -2894,6 +3008,7 @@ class RiskManager:
             self.trades_taken_today = 0
             self.trades_taken_by_index.clear()
             self.sl_hit_today_by_index.clear()
+            self.combined_profit_lock_triggered = False
             self.halted = False
             self.halt_reason = None
             self._execution_alerts.clear()
@@ -2910,6 +3025,10 @@ class RiskManager:
             self.sl_hit_today_by_index.clear()
             self.realized_pnl_today = 0.0
             self.realized_pnl_by_index.clear()
+            self.combined_peak_mtm_today = 0.0
+            self.combined_profit_lock_trigger = 0.0
+            self.combined_profit_lock_floor = None
+            self.combined_profit_lock_triggered = False
             self.halted = False
             self.halt_reason = None
             self._execution_alerts.clear()
@@ -2986,6 +3105,12 @@ class RiskManager:
                 "completed_trades": trades_out,
                 "weekly_losses": weekly_out,
                 "slippage_ledger": list(self.slippage_ledger[-500:]),
+                "combined_profit_lock": {
+                    "peak_mtm": float(self.combined_peak_mtm_today or 0.0),
+                    "trigger": float(self.combined_profit_lock_trigger or 0.0),
+                    "floor": self.combined_profit_lock_floor,
+                    "triggered": bool(self.combined_profit_lock_triggered),
+                },
             }
 
     def restore_session_state(
@@ -3006,6 +3131,18 @@ class RiskManager:
         paper_sl_specs: List[Tuple[str, str, str, int, float, float]] = []
 
         with self._lock:
+            if not session_date or session_date == datetime.now(IST).strftime("%Y-%m-%d"):
+                comb = data.get("combined_profit_lock")
+                if isinstance(comb, dict):
+                    try:
+                        self.combined_peak_mtm_today = float(comb.get("peak_mtm") or 0.0)
+                        self.combined_profit_lock_trigger = float(comb.get("trigger") or 0.0)
+                        raw_fl = comb.get("floor")
+                        self.combined_profit_lock_floor = float(raw_fl) if raw_fl is not None else None
+                        self.combined_profit_lock_triggered = bool(comb.get("triggered", False))
+                    except (TypeError, ValueError):
+                        pass
+
             wl = data.get("weekly_losses")
             if isinstance(wl, dict):
                 for wk_key, cnt in wl.items():

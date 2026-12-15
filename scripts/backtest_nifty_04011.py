@@ -43,7 +43,13 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
 from broker.instrument_mapper import format_shoonya_option_symbol, get_target_expiry, round_to_strike
-from config.settings import BACKTEST_INDEX_SPECS, INDEX_SPECS, IST, NSE_HOLIDAYS_2026
+from config.settings import (
+    BACKTEST_INDEX_SPECS,
+    INDEX_SPECS,
+    IST,
+    NSE_HOLIDAYS_2026,
+    compute_combined_profit_lock,
+)
 from scripts.backtest_orb import Candle, calculate_transaction_charges
 from scripts.update_backtest_data import (
     _time_to_expiry_years,
@@ -559,8 +565,13 @@ def run_portfolio_daily_cap_backtest(
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
     squareoff_time: time = SQUAREOFF_TIME,
     profit_lock_tiers: Optional[Sequence[Tuple[float, float]]] = None,
+    per_index_loss_caps: Optional[Dict[str, float]] = None,
+    allowed_weekdays_by_idx: Optional[Dict[str, set[str]]] = None,
+    combined_profit_lock_start: float = 0.0,
+    combined_profit_lock_step: float = 4000.0,
+    combined_profit_lock_ratio: float = 0.50,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Afternoon BE with portfolio daily loss cap."""
+    """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Profit Lock with per-index or portfolio caps."""
     holidays = set(NSE_HOLIDAYS_2026)
     by_day_idx: Dict[str, Dict[date, Dict[datetime, Candle]]] = {}
     all_days: set[date] = set()
@@ -601,8 +612,35 @@ def run_portfolio_daily_cap_backtest(
         traded_today: set[str] = set()
         last_bar: Dict[str, Candle] = {}
         realized_net_today = 0.0
+        realized_gross_today = 0.0
+        realized_gross_by_idx: Dict[str, float] = defaultdict(float)
+        combined_peak_mtm = 0.0
         halted_today = False
         expiry_by_idx = {idx: get_target_expiry(idx, ref_date=d, holidays=holidays) for idx in indices}
+
+        def _append_closed(idx_k: str, pos_d: Dict[str, Any], ts_out: datetime, spot_out: float, exit_px: float, reason_s: str) -> float:
+            nonlocal realized_net_today, realized_gross_today
+            pts_v = exit_px - pos_d["p0"]
+            gross_v = pos_d["qty"] * pts_v
+            chg_v = calculate_transaction_charges(pos_d["qty"] * pos_d["p0"], pos_d["qty"] * exit_px)
+            net_v = round(gross_v - chg_v, 2)
+            realized_net_today += net_v
+            realized_gross_today += gross_v
+            realized_gross_by_idx[idx_k] += gross_v
+            trades.append(
+                {
+                    **pos_d["base"],
+                    "out_t": ts_out.strftime("%H:%M"),
+                    "spot_out": round(spot_out, 2),
+                    "out_px": round(exit_px, 2),
+                    "pts": round(pts_v, 2),
+                    "gross": round(gross_v, 2),
+                    "charges": round(chg_v, 2),
+                    "net": net_v,
+                    "reason": reason_s,
+                }
+            )
+            return net_v
 
         for ts in sorted(day_ts):
             for idx in indices:
@@ -610,7 +648,7 @@ def run_portfolio_daily_cap_backtest(
                 if b is not None:
                     last_bar[idx] = b
 
-            # Step A: Evaluate open positions & intraday portfolio Daily Loss Cap
+            # Step A: Evaluate open positions, Combined Stepped Lock, & Daily Loss Cap
             if open_pos:
                 quotes: Dict[str, Tuple[float, float, float, Candle]] = {}
                 for idx, pos in open_pos.items():
@@ -626,41 +664,89 @@ def run_portfolio_daily_cap_backtest(
                     o_high = bs_option_price(bar.high if sig == "CE" else bar.low, pos["strike"], ty, sg, sig)
                     quotes[idx] = (o_close, o_low, o_high, bar)
 
-                worst_open_pnl = sum(open_pos[idx]["qty"] * (quotes[idx][1] - open_pos[idx]["p0"]) for idx in open_pos)
-                if daily_loss_cap > 0 and (realized_net_today + worst_open_pnl) <= -daily_loss_cap:
-                    rem_budget = -daily_loss_cap - realized_net_today
-                    frac = (rem_budget / worst_open_pnl) if (worst_open_pnl < 0 and rem_budget <= 0) else 0.0
-                    frac = max(0.0, min(1.0, frac))
+                # Step A1: Combined Portfolio MTM Stepped Profit Lock (e.g. 8k->4k, 12k->6k, 16k->8k)
+                if combined_profit_lock_start > 0.0:
+                    comb_best = realized_gross_today + sum(
+                        open_pos[idx]["qty"] * (quotes[idx][2] - open_pos[idx]["p0"])
+                        for idx in open_pos
+                    )
+                    comb_worst = realized_gross_today + sum(
+                        open_pos[idx]["qty"] * (quotes[idx][1] - open_pos[idx]["p0"])
+                        for idx in open_pos
+                    )
+                    comb_close = realized_gross_today + sum(
+                        open_pos[idx]["qty"] * (quotes[idx][0] - open_pos[idx]["p0"])
+                        for idx in open_pos
+                    )
+                    _, prior_floor = compute_combined_profit_lock(
+                        combined_peak_mtm,
+                        start_mtm=combined_profit_lock_start,
+                        step_mtm=combined_profit_lock_step,
+                        ratio=combined_profit_lock_ratio,
+                    )
+                    combined_peak_mtm = max(combined_peak_mtm, comb_best)
+                    _, new_floor = compute_combined_profit_lock(
+                        combined_peak_mtm,
+                        start_mtm=combined_profit_lock_start,
+                        step_mtm=combined_profit_lock_step,
+                        ratio=combined_profit_lock_ratio,
+                    )
+                    hit_prior = prior_floor is not None and comb_worst <= prior_floor
+                    hit_midbar = prior_floor is None and new_floor is not None and comb_close <= new_floor
+                    if hit_prior or hit_midbar:
+                        target_floor = float(prior_floor if hit_prior else new_floor)
+                        open_close_pnl = comb_close - realized_gross_today
+                        frac = 0.0
+                        if hit_prior and (comb_close - comb_worst) > 0:
+                            frac = max(0.0, min(1.0, (target_floor - comb_worst) / (comb_best - comb_worst + 1e-9)))
+                        for idx in list(open_pos.keys()):
+                            pos = open_pos[idx]
+                            o_close, o_low, o_high, bar = quotes[idx]
+                            if hit_prior:
+                                raw_exit = o_low + frac * (o_high - o_low)
+                                raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
+                            else:
+                                raw_exit = o_close
+                            exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
+                            _append_closed(idx, pos, ts, bar.close, exit_px, "COMBINED_PROFIT_LOCK")
+                        open_pos.clear()
+                        halted_today = True
+                        continue
+
+                if per_index_loss_caps is not None:
                     for idx in list(open_pos.keys()):
+                        idx_cap = float(per_index_loss_caps.get(idx, 0.0) or 0.0)
+                        if idx_cap <= 0.0:
+                            continue
                         pos = open_pos[idx]
                         o_close, o_low, o_high, bar = quotes[idx]
-                        if worst_open_pnl < 0 and rem_budget <= 0:
-                            raw_exit = pos["p0"] + frac * (o_low - pos["p0"])
+                        worst_idx_mtm = realized_gross_by_idx[idx] + pos["qty"] * (o_low - pos["p0"])
+                        if worst_idx_mtm <= -idx_cap:
+                            target_open = -idx_cap - realized_gross_by_idx[idx]
+                            raw_exit = pos["p0"] + (target_open / max(1, pos["qty"]))
                             raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
-                        else:
-                            raw_exit = o_close
-                        exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
-                        pts = exit_px - pos["p0"]
-                        gross = pos["qty"] * pts
-                        chg = calculate_transaction_charges(pos["qty"] * pos["p0"], pos["qty"] * exit_px)
-                        net = round(gross - chg, 2)
-                        realized_net_today += net
-                        trades.append(
-                            {
-                                **pos["base"],
-                                "out_t": ts.strftime("%H:%M"),
-                                "spot_out": round(bar.close, 2),
-                                "out_px": round(exit_px, 2),
-                                "pts": round(pts, 2),
-                                "gross": round(gross, 2),
-                                "charges": round(chg, 2),
-                                "net": net,
-                                "reason": "DAILY_LOSS_CAP",
-                            }
-                        )
-                    open_pos.clear()
-                    halted_today = True
-                    continue
+                            exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
+                            _append_closed(idx, pos, ts, bar.close, exit_px, "DAILY_LOSS_CAP")
+                            del open_pos[idx]
+                else:
+                    worst_open_pnl = sum(open_pos[idx]["qty"] * (quotes[idx][1] - open_pos[idx]["p0"]) for idx in open_pos)
+                    if daily_loss_cap > 0 and (realized_net_today + worst_open_pnl) <= -daily_loss_cap:
+                        rem_budget = -daily_loss_cap - realized_net_today
+                        frac = (rem_budget / worst_open_pnl) if (worst_open_pnl < 0 and rem_budget <= 0) else 0.0
+                        frac = max(0.0, min(1.0, frac))
+                        for idx in list(open_pos.keys()):
+                            pos = open_pos[idx]
+                            o_close, o_low, o_high, bar = quotes[idx]
+                            if worst_open_pnl < 0 and rem_budget <= 0:
+                                raw_exit = pos["p0"] + frac * (o_low - pos["p0"])
+                                raw_exit = min(max(raw_exit, max(0.5, o_low)), max(0.5, o_high))
+                            else:
+                                raw_exit = o_close
+                            exit_px = max(0.5, raw_exit - EXIT_SLIPPAGE_PTS)
+                            _append_closed(idx, pos, ts, bar.close, exit_px, "DAILY_LOSS_CAP")
+                        open_pos.clear()
+                        halted_today = True
+                        continue
 
                 scale_lots = lots / 2.0
                 eff_tiers: List[Tuple[float, float]] = []
@@ -714,55 +800,24 @@ def run_portfolio_daily_cap_backtest(
                         exit_reason = "EOD_SQUAREOFF"
 
                     if exit_reason is not None:
-                        pts = exit_px - pos["p0"]
-                        gross = pos["qty"] * pts
-                        chg = calculate_transaction_charges(pos["qty"] * pos["p0"], pos["qty"] * exit_px)
-                        net = round(gross - chg, 2)
-                        realized_net_today += net
-                        trades.append(
-                            {
-                                **pos["base"],
-                                "out_t": ts.strftime("%H:%M"),
-                                "spot_out": round(bar.close, 2),
-                                "out_px": round(exit_px, 2),
-                                "pts": round(pts, 2),
-                                "gross": round(gross, 2),
-                                "charges": round(chg, 2),
-                                "net": net,
-                                "reason": exit_reason,
-                            }
-                        )
+                        _append_closed(idx, pos, ts, bar.close, exit_px, exit_reason)
                         del open_pos[idx]
 
-                if daily_loss_cap > 0 and realized_net_today <= -daily_loss_cap:
+                if per_index_loss_caps is None and daily_loss_cap > 0 and realized_net_today <= -daily_loss_cap:
                     halted_today = True
                     for idx in list(open_pos.keys()):
                         pos = open_pos[idx]
                         o_close, _o_low, _o_high, bar = quotes[idx]
                         exit_px = max(0.5, o_close - EXIT_SLIPPAGE_PTS)
-                        pts = exit_px - pos["p0"]
-                        gross = pos["qty"] * pts
-                        chg = calculate_transaction_charges(pos["qty"] * pos["p0"], pos["qty"] * exit_px)
-                        net = round(gross - chg, 2)
-                        trades.append(
-                            {
-                                **pos["base"],
-                                "out_t": ts.strftime("%H:%M"),
-                                "spot_out": round(bar.close, 2),
-                                "out_px": round(exit_px, 2),
-                                "pts": round(pts, 2),
-                                "gross": round(gross, 2),
-                                "charges": round(chg, 2),
-                                "net": net,
-                                "reason": "DAILY_LOSS_CAP",
-                            }
-                        )
+                        _append_closed(idx, pos, ts, bar.close, exit_px, "DAILY_LOSS_CAP")
                     open_pos.clear()
                     continue
 
             # Step B: Check new entries (09:20 - 14:00 IST, VIX >= 12)
             if not halted_today and ENTRY_START <= ts.time() <= cutoff:
                 for idx in indices:
+                    if allowed_weekdays_by_idx is not None and wd_code not in allowed_weekdays_by_idx.get(idx, set()):
+                        continue
                     if idx in open_pos or idx in traded_today or idx not in levels:
                         continue
                     bar = by_day_idx[idx].get(d, {}).get(ts)

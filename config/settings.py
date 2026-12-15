@@ -47,6 +47,28 @@ DEFAULT_INDEX_WEEKDAY_BAND_PCT: Dict[str, Dict[str, float]] = {
 DEFAULT_PROFIT_LOCK_TIERS_STR: str = "4000:300,7500:3000,12000:6000"
 
 
+def compute_combined_profit_lock(
+    peak_mtm: float,
+    start_mtm: float = 8000.0,
+    step_mtm: float = 4000.0,
+    ratio: float = 0.50,
+) -> Tuple[float, Optional[float]]:
+    """Return (tier_trigger_mtm, locked_floor_mtm) for stepped combined portfolio profit locking."""
+    try:
+        start = float(start_mtm or 0.0)
+        step = float(step_mtm or 0.0)
+        eff_ratio = float(ratio or 0.0)
+        peak = float(peak_mtm or 0.0)
+    except (TypeError, ValueError):
+        return (0.0, None)
+    if start <= 0.0 or eff_ratio <= 0.0 or peak < start:
+        return (0.0, None)
+    steps_above = int((peak - start + 1e-6) // step) if step > 0.0 else 0
+    tier_trigger = round(start + steps_above * step, 2)
+    locked_floor = round(tier_trigger * eff_ratio, 2)
+    return (tier_trigger, locked_floor)
+
+
 def parse_profit_lock_tiers(raw: Any) -> Tuple[Tuple[float, float], ...]:
     """Parse stepped 1-lot MTM profit-lock tiers (e.g. '4000:300,7500:3000,12000:6000')."""
     if raw is None or raw == "" or raw == []:
@@ -332,6 +354,10 @@ class AppSettings(BaseModel):
     nifty_04011_be_trigger_mtm: float = Field(default=5000.0)
     nifty_04011_be_lock_mtm: float = Field(default=300.0)
     nifty_04011_profit_lock_tiers: str = Field(default=DEFAULT_PROFIT_LOCK_TIERS_STR)
+    combined_profit_lock_enabled: bool = Field(default=True)
+    combined_profit_lock_start_mtm: float = Field(default=8000.0)
+    combined_profit_lock_step_mtm: float = Field(default=4000.0)
+    combined_profit_lock_ratio: float = Field(default=0.50)
     gann_box_mode: str = Field(default="BREAKOUT")            # BREAKOUT | BOUNCE
     gann_confirm_candles: int = Field(default=1)
     gann_hold_candles: int = Field(default=2)
@@ -498,6 +524,10 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_04011_be_trigger_mtm=float(os.getenv("NIFTY_04011_BE_TRIGGER_MTM", "5000") or 5000.0),
         nifty_04011_be_lock_mtm=float(os.getenv("NIFTY_04011_BE_LOCK_MTM", "300") or 300.0),
         nifty_04011_profit_lock_tiers=os.getenv("NIFTY_04011_PROFIT_LOCK_TIERS", DEFAULT_PROFIT_LOCK_TIERS_STR).strip(),
+        combined_profit_lock_enabled=_parse_bool(os.getenv("COMBINED_PROFIT_LOCK_ENABLED"), default=True),
+        combined_profit_lock_start_mtm=float(os.getenv("COMBINED_PROFIT_LOCK_START_MTM", "8000") or 8000.0),
+        combined_profit_lock_step_mtm=float(os.getenv("COMBINED_PROFIT_LOCK_STEP_MTM", "4000") or 4000.0),
+        combined_profit_lock_ratio=float(os.getenv("COMBINED_PROFIT_LOCK_RATIO", "0.50") or 0.50),
         entry_start_time=_parse_hhmm(os.getenv("ENTRY_START_TIME"), time(9, 20, 0)),
         entry_cutoff_time=_parse_hhmm(os.getenv("ENTRY_CUTOFF_TIME"), time(14, 0, 0)),
         auto_squareoff_time=_parse_hhmm(os.getenv("AUTO_SQUAREOFF_TIME"), time(15, 20, 0)),

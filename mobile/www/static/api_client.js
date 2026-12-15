@@ -2761,16 +2761,33 @@
     const mult = Number(cfg.supertrend_multiplier || (prof === 'NIFTY_04011_ST' ? 4 : 3));
     const beTime = String(cfg.nifty_04011_be_after_time || '12:00');
     const sqTime = String(cfg.auto_squareoff_time || '15:20');
+    const comb = s.combined_profit_lock || {};
+    const combEnabled = comb.enabled !== undefined ? Boolean(comb.enabled) : (cfg.combined_profit_lock_enabled !== false);
+    const combFloor = comb.locked_floor_mtm;
+    const combPeak = Number(comb.peak_mtm || 0);
+    let combTag = '';
+    if (combEnabled) {
+      if (combFloor !== null && combFloor !== undefined) {
+        combTag = `COMB LOCKED +₹${Math.round(Number(combFloor) / 100) / 10}k (Pk ₹${Math.round(combPeak / 100) / 10}k)`;
+      } else {
+        const stK = Math.round(Number(comb.start_mtm ?? cfg.combined_profit_lock_start_mtm ?? 8000) / 1000);
+        const rPct = Math.round(Number(comb.ratio ?? cfg.combined_profit_lock_ratio ?? 0.5) * 100);
+        combTag = `Comb ${stK}k→${Math.round(stK * rPct / 100)}k (${rPct}%)`;
+      }
+    }
     if (prof === 'NIFTY_04011_ST') {
       const tiersLbl = formatProfitLockTiers(cfg.nifty_04011_profit_lock_tiers);
+      const baseSub = tiersLbl ? `${beTime}+ ${tiersLbl} • ${sqTime} EOD` : `${beTime} BE • ${sqTime} EOD`;
       return {
-        headline: `ST (${period}, ${mult}) TRAIL`,
-        subline: tiersLbl ? `${beTime}+ ${tiersLbl} • ${sqTime} EOD` : `${beTime} BE • ${sqTime} EOD`
+        headline: (combFloor !== null && combFloor !== undefined)
+          ? `LOCK +₹${Math.round(Number(combFloor)).toLocaleString('en-IN')}`
+          : `ST (${period}, ${mult}) TRAIL`,
+        subline: combTag ? `${combTag} • ${baseSub}` : baseSub
       };
     }
     return {
       headline: `ST (${period}, ${mult}) LINE`,
-      subline: prof.replace(/_/g, ' ')
+      subline: combTag ? `${combTag} • ${prof.replace(/_/g, ' ')}` : prof.replace(/_/g, ' ')
     };
   }
 

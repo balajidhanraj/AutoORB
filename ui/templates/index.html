@@ -1197,8 +1197,12 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Trig 2L (₹)</label><input id="cfg-04011-be-trig" type="number" step="500" min="0" max="50000" placeholder="5000 (1L=2500, 0=Off)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE Lock 2L (₹)</label><input id="cfg-04011-be-lock" type="number" step="50" min="-5000" max="20000" placeholder="300 (1L=150)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div class="sm:col-span-2"><label class="font-label-caps text-on-surface-variant block mb-1">12:00+ Stepped Tiers 1L (Trig:Lock)</label><input id="cfg-04011-lock-tiers" type="text" placeholder="4000:300,7500:3000,12000:6000 (blank=Single BE)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">Comb Lock Start (₹)</label><input id="cfg-comb-start" type="number" step="500" min="0" max="200000" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">Comb Step (₹)</label><input id="cfg-comb-step" type="number" step="500" min="500" max="50000" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">Comb Lock %</label><input id="cfg-comb-ratio" type="number" step="5" min="10" max="95" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-comb-enabled" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"/>Combined Profit Lock</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-emabody" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NF EMA+Body</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-tue-boost" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>Tuesday Boost</label>
@@ -3077,6 +3081,10 @@
         setV('cfg-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 5000);
         setV('cfg-04011-be-lock', cfg.nifty_04011_be_lock_mtm ?? 300);
         setV('cfg-04011-lock-tiers', cfg.nifty_04011_profit_lock_tiers ?? '4000:300,7500:3000,12000:6000');
+        setV('cfg-comb-start', cfg.combined_profit_lock_start_mtm ?? 8000);
+        setV('cfg-comb-step', cfg.combined_profit_lock_step_mtm ?? 4000);
+        setV('cfg-comb-ratio', Math.round((cfg.combined_profit_lock_ratio ?? 0.5) * 100));
+        setC('cfg-comb-enabled', cfg.combined_profit_lock_enabled !== false);
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
         setC('cfg-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -3111,6 +3119,10 @@
             nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
             nifty_04011_profit_lock_tiers: '4000:300,7500:3000,12000:6000',
+            combined_profit_lock_enabled: true,
+            combined_profit_lock_start_mtm: 8000,
+            combined_profit_lock_step_mtm: 4000,
+            combined_profit_lock_ratio: 0.5,
           });
         } else if (preset === 'gann_5m') {
           fillDesktopStrategyModal({
@@ -3187,6 +3199,10 @@
             nifty_04011_be_trigger_mtm: Number(document.getElementById('cfg-04011-be-trig').value),
             nifty_04011_be_lock_mtm: Number(document.getElementById('cfg-04011-be-lock').value),
             nifty_04011_profit_lock_tiers: document.getElementById('cfg-04011-lock-tiers').value.trim(),
+            combined_profit_lock_enabled: document.getElementById('cfg-comb-enabled').checked,
+            combined_profit_lock_start_mtm: Number(document.getElementById('cfg-comb-start').value),
+            combined_profit_lock_step_mtm: Number(document.getElementById('cfg-comb-step').value),
+            combined_profit_lock_ratio: Number(document.getElementById('cfg-comb-ratio').value) / 100.0,
             use_supertrend_filter: document.getElementById('cfg-use-st').checked,
             use_ema_filter: document.getElementById('cfg-use-ema').checked,
             daily_bias_filter: document.getElementById('cfg-daily-bias').checked,

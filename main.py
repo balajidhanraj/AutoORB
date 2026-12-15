@@ -1663,6 +1663,10 @@ class TradingSystemOrchestrator:
                 "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(getattr(s, "nifty_04011_be_lock_mtm", 300.0)),
                 "nifty_04011_profit_lock_tiers": str(getattr(s, "nifty_04011_profit_lock_tiers", "") or ""),
+                "combined_profit_lock_enabled": bool(getattr(s, "combined_profit_lock_enabled", True)),
+                "combined_profit_lock_start_mtm": float(getattr(s, "combined_profit_lock_start_mtm", 8000.0)),
+                "combined_profit_lock_step_mtm": float(getattr(s, "combined_profit_lock_step_mtm", 4000.0)),
+                "combined_profit_lock_ratio": float(getattr(s, "combined_profit_lock_ratio", 0.50)),
                 "gann_box_mode": str(getattr(s, "gann_box_mode", "BREAKOUT") or "BREAKOUT"),
                 "gann_confirm_candles": int(getattr(s, "gann_confirm_candles", 1)),
                 "gann_hold_candles": int(getattr(s, "gann_hold_candles", 2)),
@@ -1800,6 +1804,9 @@ class TradingSystemOrchestrator:
             "nifty_04011_max_trades_per_day": (1, 5, int),
             "nifty_04011_be_trigger_mtm": (0.0, 50000.0, float),
             "nifty_04011_be_lock_mtm": (-5000.0, 20000.0, float),
+            "combined_profit_lock_start_mtm": (0.0, 200000.0, float),
+            "combined_profit_lock_step_mtm": (500.0, 50000.0, float),
+            "combined_profit_lock_ratio": (0.10, 0.95, float),
             "gann_confirm_candles": (0, 5, int),
             "gann_hold_candles": (1, 10, int),
             "gann_warmup_minutes": (0, 240, int),
@@ -1843,6 +1850,7 @@ class TradingSystemOrchestrator:
             "banknifty_be_pyramiding",
             "allow_concurrent_indices",
             "use_weekday_schedule",
+            "combined_profit_lock_enabled",
         )
         parsed_bools = {k: self._coerce_bool(clean[k]) for k in bool_keys if k in clean}
 
@@ -3324,6 +3332,7 @@ class TradingSystemOrchestrator:
             "max_trades": self.settings.max_trades_per_day,
             "max_daily_loss": self.risk_manager.get_dynamic_max_daily_loss(now_ist),
             "is_custom_max_daily_loss": self.risk_manager.custom_max_daily_loss is not None,
+            "combined_profit_lock": self.risk_manager.get_combined_profit_lock_status(),
             "enabled_indices": self.risk_manager.get_enabled_indices(),
             "weekday_schedule": self.risk_manager.get_weekday_schedule(now_ist),
             "allow_concurrent_indices": bool(getattr(self.settings, "allow_concurrent_indices", True)),

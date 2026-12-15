@@ -434,6 +434,10 @@ def run_strategy_backtest(
     nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
     nifty_04011_profit_lock_tiers: Any = DEFAULT_PROFIT_LOCK_TIERS_STR,
+    combined_profit_lock_enabled: bool = True,
+    combined_profit_lock_start_mtm: float = 8000.0,
+    combined_profit_lock_step_mtm: float = 4000.0,
+    combined_profit_lock_ratio: float = 0.50,
     banknifty_uncapped: bool = True,
     sensex_uncapped: bool = False,
     use_weekday_schedule: bool = False,
@@ -483,29 +487,52 @@ def run_strategy_backtest(
             "BANKNIFTY": bool(banknifty_uncapped),
             "SENSEX": bool(sensex_uncapped),
         }
-        if (banknifty_uncapped or sensex_uncapped) and len(valid_indices) > 1:
-            merged_raw: List[Dict[str, Any]] = []
+        allowed_wd_map: Optional[Dict[str, set[str]]] = None
+        if use_weekday_schedule:
+            raw_wd = index_weekdays or {}
+            allowed_wd_map = {}
             for idx in valid_indices:
-                idx_cap = 0.0 if uncapped_map.get(idx, False) else float(daily_loss_limit or 0.0)
-                idx_trades, _ = run_portfolio_daily_cap_backtest(
-                    indices=[idx],
-                    lots=eff_lots,
-                    daily_loss_cap=idx_cap,
-                    candles_by_idx=candles_by_index,
-                    st10_4_by_idx=st_by_idx,
-                    vix_map=vix_map or {},
-                    pct_mult=pct_mult,
-                    cutoff=cutoff_t,
-                    min_vix=float(min_india_vix),
-                    be_after_time=be_after_t,
-                    be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
-                    be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
-                    index_weekday_band_pct=eff_band_overrides,
-                    squareoff_time=sqoff_t,
-                    profit_lock_tiers=eff_profit_tiers,
-                )
-                merged_raw.extend(idx_trades)
-            raw_trades = sorted(merged_raw, key=lambda r: (r["sort_ts"], r["index_name"]))
+                if idx in raw_wd:
+                    allowed_wd_map[idx] = set(normalize_weekdays(raw_wd[idx]))
+                else:
+                    allowed_wd_map[idx] = set(DEFAULT_INDEX_WEEKDAYS.get(idx, WEEKDAY_CODES))
+
+        comb_start = (
+            float(combined_profit_lock_start_mtm or 0.0)
+            if combined_profit_lock_enabled
+            else 0.0
+        )
+        comb_step = float(combined_profit_lock_step_mtm or 4000.0)
+        comb_ratio = float(combined_profit_lock_ratio or 0.50)
+
+        if (banknifty_uncapped or sensex_uncapped) and len(valid_indices) > 1:
+            per_idx_caps = {
+                idx: (0.0 if uncapped_map.get(idx, False) else float(daily_loss_limit or 0.0))
+                for idx in valid_indices
+            }
+            raw_trades, _ = run_portfolio_daily_cap_backtest(
+                indices=valid_indices,
+                lots=eff_lots,
+                daily_loss_cap=float(daily_loss_limit or 0.0),
+                candles_by_idx=candles_by_index,
+                st10_4_by_idx=st_by_idx,
+                vix_map=vix_map or {},
+                pct_mult=pct_mult,
+                cutoff=cutoff_t,
+                min_vix=float(min_india_vix),
+                be_after_time=be_after_t,
+                be_trigger_mtm=float(nifty_04011_be_trigger_mtm or 0.0),
+                be_lock_mtm=float(nifty_04011_be_lock_mtm or 0.0),
+                index_weekday_band_pct=eff_band_overrides,
+                squareoff_time=sqoff_t,
+                profit_lock_tiers=eff_profit_tiers,
+                per_index_loss_caps=per_idx_caps,
+                allowed_weekdays_by_idx=allowed_wd_map,
+                combined_profit_lock_start=comb_start,
+                combined_profit_lock_step=comb_step,
+                combined_profit_lock_ratio=comb_ratio,
+            )
+            raw_trades = sorted(raw_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
         else:
             eff_cap = (
                 0.0
@@ -528,16 +555,11 @@ def run_strategy_backtest(
                 index_weekday_band_pct=eff_band_overrides,
                 squareoff_time=sqoff_t,
                 profit_lock_tiers=eff_profit_tiers,
+                allowed_weekdays_by_idx=allowed_wd_map,
+                combined_profit_lock_start=comb_start,
+                combined_profit_lock_step=comb_step,
+                combined_profit_lock_ratio=comb_ratio,
             )
-        allowed_wd_map: Optional[Dict[str, set[str]]] = None
-        if use_weekday_schedule:
-            raw_wd = index_weekdays or {}
-            allowed_wd_map = {}
-            for idx in valid_indices:
-                if idx in raw_wd:
-                    allowed_wd_map[idx] = set(normalize_weekdays(raw_wd[idx]))
-                else:
-                    allowed_wd_map[idx] = set(DEFAULT_INDEX_WEEKDAYS.get(idx, WEEKDAY_CODES))
 
         out: List[Dict[str, Any]] = []
         for row in raw_trades:

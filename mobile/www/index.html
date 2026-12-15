@@ -288,9 +288,10 @@
             <span id="m-realized-txt" class="font-data-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">Realized: ₹0.00</span>
           </div>
           <div id="m-v2-mtm-chart" class="w-full min-h-[72px] my-1.5"></div>
-          <div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/25">
-            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant">Cap: <b class="text-profit">-₹5k/Idx (NF/SX) • BNF Open</b></span>
-            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant">EOD: <b class="v2-accent-text">15:20 IST</b></span>
+          <div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/25 gap-2">
+            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant truncate">Cap: <b class="text-profit">-₹5k/Idx • BNF Open</b></span>
+            <span id="m-comb-lock-badge" class="font-data-mono-sm text-[10.5px] text-profit shrink-0">Comb 8k→4k</span>
+            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant shrink-0">EOD: <b class="v2-accent-text">15:20</b></span>
           </div>
         </div>
 
@@ -794,8 +795,12 @@
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BE Trig 2L (₹)</label><input id="ms-04011-be-trig" type="number" step="500" min="0" max="50000" placeholder="5000 (1L=2500)" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">BE Lock 2L (₹)</label><input id="ms-04011-be-lock" type="number" step="50" min="-5000" max="20000" placeholder="300 (1L=150)" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
             <div class="col-span-2"><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">12:00+ Stepped Tiers 1L (Trig:Lock)</label><input id="ms-04011-lock-tiers" type="text" placeholder="4000:300,7500:3000,12000:6000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Comb Start (₹)</label><input id="ms-comb-start" type="number" step="500" min="0" max="200000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Comb Step (₹)</label><input id="ms-comb-step" type="number" step="500" min="500" max="50000" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-[9.5px] text-on-surface-variant block mb-0.5">Comb Lock %</label><input id="ms-comb-ratio" type="number" step="5" min="10" max="95" class="w-full p-2 rounded-lg bg-surface-container-lowest font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 pt-1 font-label-caps text-[10px]">
+            <label class="inline-flex items-center gap-1.5"><input id="ms-comb-enabled" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"/>Combined Lock</label>
             <label class="inline-flex items-center gap-1.5"><input id="ms-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
             <label class="inline-flex items-center gap-1.5"><input id="ms-nf-emabody" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NF EMA+Body</label>
             <label class="inline-flex items-center gap-1.5"><input id="ms-tue-boost" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>Tuesday Boost</label>
@@ -1343,6 +1348,24 @@
         tm.textContent = A.fmtSignedINR(mtm);
         tm.className = `font-headline-md text-[24px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
         document.getElementById('m-realized-txt').textContent = `Realized: ${A.fmtSignedINR(real)}`;
+        const mCombEl = document.getElementById('m-comb-lock-badge');
+        if (mCombEl) {
+          const comb = snap.combined_profit_lock || {};
+          const cfgC = snap.strategy_config || {};
+          const cOn = comb.enabled !== undefined ? Boolean(comb.enabled) : (cfgC.combined_profit_lock_enabled !== false);
+          if (!cOn) {
+            mCombEl.textContent = 'Comb Lock: OFF';
+            mCombEl.className = 'font-data-mono-sm text-[10.5px] text-on-surface-variant shrink-0';
+          } else if (comb.locked_floor_mtm !== null && comb.locked_floor_mtm !== undefined) {
+            mCombEl.textContent = `LOCK +${A.fmtINR(comb.locked_floor_mtm, 0)}`;
+            mCombEl.className = 'font-data-mono-sm text-[10.5px] text-profit font-bold shrink-0';
+          } else {
+            const stK = Math.round(Number(comb.start_mtm ?? cfgC.combined_profit_lock_start_mtm ?? 8000) / 1000);
+            const rPct = Number(comb.ratio ?? cfgC.combined_profit_lock_ratio ?? 0.5);
+            mCombEl.textContent = `Comb ${stK}k→${Math.round(stK * rPct)}k`;
+            mCombEl.className = 'font-data-mono-sm text-[10.5px] text-profit shrink-0';
+          }
+        }
         if (!window._mMtmHist) window._mMtmHist = [{ time: '09:15', mtm: 0 }];
         const mNowLbl = String(snap.ist_time || 'Now').slice(0, 5);
         const mLastPt = window._mMtmHist[window._mMtmHist.length - 1];
@@ -1908,6 +1931,10 @@
         setV('ms-04011-be-trig', cfg.nifty_04011_be_trigger_mtm ?? 5000);
         setV('ms-04011-be-lock', cfg.nifty_04011_be_lock_mtm ?? 300);
         setV('ms-04011-lock-tiers', cfg.nifty_04011_profit_lock_tiers ?? '4000:300,7500:3000,12000:6000');
+        setV('ms-comb-start', cfg.combined_profit_lock_start_mtm ?? 8000);
+        setV('ms-comb-step', cfg.combined_profit_lock_step_mtm ?? 4000);
+        setV('ms-comb-ratio', Math.round((cfg.combined_profit_lock_ratio ?? 0.5) * 100));
+        setC('ms-comb-enabled', cfg.combined_profit_lock_enabled !== false);
         setC('ms-use-st', cfg.use_supertrend_filter !== false);
         setC('ms-use-ema', cfg.use_ema_filter !== false);
         setC('ms-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -1941,6 +1968,10 @@
             nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
             nifty_04011_profit_lock_tiers: '4000:300,7500:3000,12000:6000',
+            combined_profit_lock_enabled: true,
+            combined_profit_lock_start_mtm: 8000,
+            combined_profit_lock_step_mtm: 4000,
+            combined_profit_lock_ratio: 0.5,
           });
         } else if (preset === 'gann_5m') {
           fillMobileStrategyForm({
@@ -2457,6 +2488,10 @@
             nifty_04011_be_trigger_mtm: Number(document.getElementById('ms-04011-be-trig').value),
             nifty_04011_be_lock_mtm: Number(document.getElementById('ms-04011-be-lock').value),
             nifty_04011_profit_lock_tiers: document.getElementById('ms-04011-lock-tiers').value.trim(),
+            combined_profit_lock_enabled: document.getElementById('ms-comb-enabled').checked,
+            combined_profit_lock_start_mtm: Number(document.getElementById('ms-comb-start').value),
+            combined_profit_lock_step_mtm: Number(document.getElementById('ms-comb-step').value),
+            combined_profit_lock_ratio: Number(document.getElementById('ms-comb-ratio').value) / 100.0,
             use_supertrend_filter: document.getElementById('ms-use-st').checked,
             use_ema_filter: document.getElementById('ms-use-ema').checked,
             daily_bias_filter: document.getElementById('ms-daily-bias').checked,

@@ -852,3 +852,139 @@ def test_telegram_notifier_retries_transient_connection_reset(tmp_path: Path, mo
         assert uploaded_bytes == [b"trade_id,pnl\nT1,-2506.51\n"]
     finally:
         notifier.stop()
+
+
+def test_combined_profit_lock_stepped_live_persistence_and_backtest(tmp_path: Path) -> None:
+    """Combined Portfolio MTM Stepped Profit Lock (8k->4k, 12k->6k, 16k->8k, +4k->+2k) works in config, live, and backtest."""
+    from config.settings import compute_combined_profit_lock
+    from scripts.backtest_nifty_04011 import _build_supertrend_series, run_portfolio_daily_cap_backtest
+    from scripts.backtest_orb import Candle
+
+    # 1. Exact stepped formula checks
+    assert compute_combined_profit_lock(7999.0) == (0.0, None)
+    assert compute_combined_profit_lock(8000.0) == (8000.0, 4000.0)
+    assert compute_combined_profit_lock(11999.0) == (8000.0, 4000.0)
+    assert compute_combined_profit_lock(12000.0) == (12000.0, 6000.0)
+    assert compute_combined_profit_lock(15999.0) == (12000.0, 6000.0)
+    assert compute_combined_profit_lock(16000.0) == (16000.0, 8000.0)
+    assert compute_combined_profit_lock(20000.0) == (20000.0, 10000.0)
+    assert compute_combined_profit_lock(24500.0) == (24000.0, 12000.0)
+
+    # 2. Live RiskManager: multi-index arms 4k -> raises 6k -> raises 8k -> exits all legs on pullback + persists
+    mock_api = MagicMock()
+    mock_api.access_token = "LIVE_TOK"
+    mock_api.cancel_order.return_value = {"stat": "Ok"}
+    mock_api.place_order.side_effect = [
+        {"stat": "Ok", "norenordno": "EX_NF"},
+        {"stat": "Ok", "norenordno": "EX_BNF"},
+    ]
+    mock_api.get_order_book.return_value = [
+        {"norenordno": "SL_NF", "status": "CANCELED"},
+        {"norenordno": "SL_BNF", "status": "CANCELED"},
+        {"norenordno": "EX_NF", "status": "COMPLETE", "avgprc": "160.0"},
+        {"norenordno": "EX_BNF", "status": "COMPLETE", "avgprc": "635.0"},
+    ]
+
+    settings = _make_settings(
+        tmp_path,
+        combined_profit_lock_enabled=True,
+        combined_profit_lock_start_mtm=8000.0,
+        combined_profit_lock_step_mtm=4000.0,
+        combined_profit_lock_ratio=0.50,
+    )
+    client = ShoonyaClient(settings, raw_api=mock_api)
+    notifier = MagicMock()
+    rm = RiskManager(settings, client, InstrumentMapper(client), notifier=notifier)
+
+    pos_nf = _sample_live_pos(index_name="NIFTY", tsym="NIFTY15DEC26P25900", qty=65, entry_px=100.0, sl_oid="SL_NF", sl_trig=0.5)
+    pos_bnf = _sample_live_pos(index_name="BANKNIFTY", tsym="BANKNIFTY29DEC26P64500", qty=30, entry_px=500.0, sl_oid="SL_BNF", sl_trig=50.0)
+    pos_bnf.trade_id = "TRD-TEST0002"
+    pos_bnf.contract = InstrumentContract(
+        index_name="BANKNIFTY",
+        tradingsymbol="BANKNIFTY29DEC26P64500",
+        token="55555",
+        exchange="NFO",
+        lot_size=30,
+        strike=64500,
+        option_type="PE",
+        expiry=date(2026, 12, 29),
+    )
+    rm.positions["NIFTY"] = pos_nf
+    rm.positions["BANKNIFTY"] = pos_bnf
+
+    # Morning 10:30 IST (before 12:00 per-index lock): NF +65*100=+6500, BNF +30*200=+6000 => Combined +12,500 -> arms 6,000 floor!
+    client.update_ltp("NFO|42458", 200.0)
+    client.update_ltp("NFO|55555", 700.0)
+    t_morning = _ist_dt(2026, 12, 15, 10, 30, 0)
+    rm.on_option_tick("NIFTY", 200.0, tick_time=t_morning)
+    rm.on_option_tick("BANKNIFTY", 700.0, tick_time=t_morning)
+    status1 = rm.get_combined_profit_lock_status()
+    assert status1["peak_mtm"] == 12500.0
+    assert status1["locked_tier_trigger"] == 12000.0
+    assert status1["locked_floor_mtm"] == 6000.0
+    assert rm.halted is False
+
+    # Surge to +16,100 (NF +7800, BNF +8300 -> 100+120=220, 500+276.67=776.67) => ratchets to 8,000 floor!
+    client.update_ltp("NFO|42458", 220.0)
+    client.update_ltp("NFO|55555", 777.0)
+    rm.on_option_tick("NIFTY", 220.0, tick_time=_ist_dt(2026, 12, 15, 10, 45, 0))
+    rm.on_option_tick("BANKNIFTY", 777.0, tick_time=_ist_dt(2026, 12, 15, 10, 45, 0))
+    status2 = rm.get_combined_profit_lock_status()
+    assert status2["peak_mtm"] >= 16000.0
+    assert status2["locked_tier_trigger"] == 16000.0
+    assert status2["locked_floor_mtm"] == 8000.0
+
+    # Persist & restore before trigger preserves peak + 8k floor
+    saved_state = rm.export_session_state()
+    rm_restored = RiskManager(settings, ShoonyaClient(settings, raw_api=mock_api), InstrumentMapper(client))
+    rm_restored.restore_session_state(saved_state, session_date=datetime.now(IST).strftime("%Y-%m-%d"))
+    assert rm_restored.get_combined_profit_lock_status()["locked_floor_mtm"] == 8000.0
+    assert rm_restored.get_combined_profit_lock_status()["peak_mtm"] >= 16000.0
+
+    # Pullback to +7,950 (NF 160 -> +3,900; BNF 635 -> +4,050) <= 8,000 -> liquidates BOTH & halts!
+    client.update_ltp("NFO|42458", 160.0)
+    client.update_ltp("NFO|55555", 635.0)
+    rm.on_option_tick("NIFTY", 160.0, tick_time=_ist_dt(2026, 12, 15, 11, 15, 0))
+    rm.on_option_tick("BANKNIFTY", 635.0, tick_time=_ist_dt(2026, 12, 15, 11, 15, 0))
+    assert rm.halted is True
+    assert rm.positions == {}
+    assert len(rm.completed_trades) == 2
+    assert all(t.exit_reason == "COMBINED_PROFIT_LOCK" for t in rm.completed_trades)
+    assert rm.get_combined_profit_lock_status()["triggered"] is True
+
+    # 3. Backtest engine enforces combined_profit_lock_start=8000 across NIFTY + BANKNIFTY
+    d_bt = date(2026, 12, 15)
+    nf_bars: List[Candle] = []
+    bnf_bars: List[Candle] = []
+    # 09:15 c0, 09:20 breakout up on both, 10:00 peak > 12k, 10:15 pullback below 6k floor -> COMBINED_PROFIT_LOCK
+    nf_pts = [
+        (dt_time(9, 15), 25000.0, 25010.0, 24990.0),
+        (dt_time(9, 20), 25120.0, 25130.0, 25010.0),
+        (dt_time(10, 0), 25360.0, 25420.0, 25280.0),
+        (dt_time(10, 15), 25110.0, 25200.0, 25080.0),
+    ]
+    bnf_pts = [
+        (dt_time(9, 15), 60000.0, 60020.0, 59980.0),
+        (dt_time(9, 20), 60300.0, 60320.0, 60050.0),
+        (dt_time(10, 0), 60900.0, 61050.0, 60700.0),
+        (dt_time(10, 15), 60280.0, 60500.0, 60200.0),
+    ]
+    for (t_b, cls, hi, lo) in nf_pts:
+        nf_bars.append(Candle(timestamp=IST.localize(datetime.combine(d_bt, t_b)), open=cls, high=hi, low=lo, close=cls, volume=100, is_closed=True))
+    for (t_b, cls, hi, lo) in bnf_pts:
+        bnf_bars.append(Candle(timestamp=IST.localize(datetime.combine(d_bt, t_b)), open=cls, high=hi, low=lo, close=cls, volume=100, is_closed=True))
+
+    bt_trades, _ = run_portfolio_daily_cap_backtest(
+        indices=["NIFTY", "BANKNIFTY"],
+        lots=1,
+        daily_loss_cap=5000.0,
+        candles_by_idx={"NIFTY": nf_bars, "BANKNIFTY": bnf_bars},
+        st10_4_by_idx={"NIFTY": _build_supertrend_series(nf_bars, 10, 4.0), "BANKNIFTY": _build_supertrend_series(bnf_bars, 10, 4.0)},
+        vix_map={},
+        combined_profit_lock_start=8000.0,
+        combined_profit_lock_step=4000.0,
+        combined_profit_lock_ratio=0.50,
+    )
+    assert len(bt_trades) == 2
+    assert all(tr["reason"] == "COMBINED_PROFIT_LOCK" for tr in bt_trades)
+    assert sum(tr["gross"] for tr in bt_trades) >= 3500.0
