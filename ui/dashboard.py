@@ -653,7 +653,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 bool(req.use_weekday_schedule)
                 if req.use_weekday_schedule is not None
                 else (
-                    bool(cfg.get("use_weekday_schedule", True))
+                    bool(cfg.get("use_weekday_schedule", False))
                     if (req.use_live_gates and strat_prof_val == "NIFTY_04011_ST")
                     else False
                 )
@@ -692,7 +692,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 nifty_04011_be_trigger_mtm=float(pick("nifty_04011_be_trigger_mtm", 5000.0)),
                 nifty_04011_be_lock_mtm=float(pick("nifty_04011_be_lock_mtm", 300.0)),
                 nifty_04011_profit_lock_tiers=pick("nifty_04011_profit_lock_tiers", cfg.get("nifty_04011_profit_lock_tiers")),
-                combined_profit_lock_enabled=bool(pick("combined_profit_lock_enabled", True)),
+                combined_profit_lock_enabled=bool(pick("combined_profit_lock_enabled", False)),
                 combined_profit_lock_start_mtm=float(pick("combined_profit_lock_start_mtm", 8000.0)),
                 combined_profit_lock_step_mtm=float(pick("combined_profit_lock_step_mtm", 4000.0)),
                 combined_profit_lock_ratio=float(pick("combined_profit_lock_ratio", 0.50)),
@@ -750,7 +750,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "nifty_04011_be_trigger_mtm": float(pick("nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(pick("nifty_04011_be_lock_mtm", 300.0)),
                 "nifty_04011_profit_lock_tiers": str(pick("nifty_04011_profit_lock_tiers", cfg.get("nifty_04011_profit_lock_tiers") or "") or ""),
-                "combined_profit_lock_enabled": bool(pick("combined_profit_lock_enabled", True)),
+                "combined_profit_lock_enabled": bool(pick("combined_profit_lock_enabled", False)),
                 "combined_profit_lock_start_mtm": float(pick("combined_profit_lock_start_mtm", 8000.0)),
                 "combined_profit_lock_step_mtm": float(pick("combined_profit_lock_step_mtm", 4000.0)),
                 "combined_profit_lock_ratio": float(pick("combined_profit_lock_ratio", 0.50)),

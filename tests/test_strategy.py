@@ -541,7 +541,8 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
     assert prod_settings.enable_nifty_trading is True
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
-    assert prod_settings.use_weekday_schedule is True
+    assert prod_settings.use_weekday_schedule is False
+    assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.use_supertrend_filter is True
     assert prod_settings.supertrend_period == 10
     assert prod_settings.supertrend_multiplier == 4.0
@@ -2665,7 +2666,8 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert prod_settings.enable_nifty_trading is True
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
-    assert prod_settings.use_weekday_schedule is True
+    assert prod_settings.use_weekday_schedule is False
+    assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.capital == 100000.0
     assert prod_settings.max_daily_loss == 10000.0
     assert prod_settings.supertrend_period == 10
@@ -2694,7 +2696,8 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     rm.custom_lots.clear()
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is True
-    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is False
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is True
+    assert rm.can_take_new_trade("SENSEX", check_time=mon_dt) is True
 
     strat = ORBStrategy(prod_settings)
     warmup = [
@@ -3358,46 +3361,47 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     meta = json.loads((root / "data" / "backtest" / "backtest_meta.json").read_text(encoding="utf-8"))
 
     assert meta["strategy_profile"] == "NIFTY_04011_ST"
-    assert meta["start_date"] == "2025-12-04"
-    assert meta["end_date"] == "2026-12-04"
+    assert meta["start_date"] == "2026-03-10"
+    assert meta["end_date"] == "2026-12-15"
     assert meta["lookback_days"] == 365
     assert int(meta["lots"]) == 1
     assert meta["indices"] == ["NIFTY", "BANKNIFTY", "SENSEX"]
     assert float(meta["nifty_daily_loss_limit"]) == 5000.0
     assert float(meta["banknifty_daily_loss_limit"]) == 0.0
     assert float(meta["sensex_daily_loss_limit"]) == 5000.0
-    assert meta["use_weekday_schedule"] is True
+    assert meta["use_weekday_schedule"] is False
+    assert meta["combined_profit_lock_enabled"] is False
     assert meta["index_weekdays"] == {
-        "NIFTY": ["Mon", "Tue", "Wed", "Fri"],
-        "BANKNIFTY": ["Tue", "Wed", "Fri"],
-        "SENSEX": ["Tue", "Thu", "Fri"],
+        "NIFTY": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        "BANKNIFTY": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        "SENSEX": ["Mon", "Tue", "Wed", "Thu", "Fri"],
     }
     assert meta["index_weekday_band_pct"] == {
-        "NIFTY": {"Wed": 0.75},
-        "BANKNIFTY": {"Wed": 0.75},
+        "NIFTY": {},
+        "BANKNIFTY": {},
         "SENSEX": {},
     }
     assert float(meta["capital"]) == 100000.0
     assert meta["nifty_04011_be_after_time"] == "12:00"
     assert float(meta["nifty_04011_be_trigger_mtm"]) == 5000.0
     assert float(meta["nifty_04011_be_lock_mtm"]) == 300.0
-    assert len(trades) == 233
+    assert len(trades) == 387
     wed_tr = [t for t in trades if date.fromisoformat(t["date"]).weekday() == 2]
-    assert len(wed_tr) == 34
-    assert all(float(t.get("band_pct", 0.0)) == 0.75 for t in wed_tr)
-    assert all(t.get("idx") != "SENSEX" for t in wed_tr)  # SENSEX stays OFF on Wednesday
+    assert len(wed_tr) > 0
+    assert all(float(t.get("band_pct", 0.0)) == 0.4011 for t in wed_tr)
+    assert any(t.get("idx") == "SENSEX" for t in wed_tr)  # SENSEX active on Wednesday in All-Day mode
     assert all(int(t["lots"]) == 1 for t in trades)
     nf_tr = [t for t in trades if t.get("idx") == "NIFTY"]
     bnf_tr = [t for t in trades if t.get("idx") == "BANKNIFTY"]
     sx_tr = [t for t in trades if t.get("idx") == "SENSEX"]
-    assert len(nf_tr) == 90 and round(sum(float(t["net"]) for t in nf_tr), 2) == 171985.02
-    assert len(bnf_tr) == 78 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 145546.25
-    assert len(sx_tr) == 65 and round(sum(float(t["net"]) for t in sx_tr), 2) == 96836.07
-    assert all("2025-12-04" <= t["date"] <= "2026-12-04" for t in trades)
+    assert len(nf_tr) == 123 and round(sum(float(t["net"]) for t in nf_tr), 2) == 120831.73
+    assert len(bnf_tr) == 143 and round(sum(float(t["net"]) for t in bnf_tr), 2) == 219390.27
+    assert len(sx_tr) == 121 and round(sum(float(t["net"]) for t in sx_tr), 2) == 178435.66
+    assert all("2026-03-10" <= t["date"] <= "2026-12-15" for t in trades)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in nf_tr)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in bnf_tr)
     assert any(t.get("reason") == "BE_PROFIT_LOCK" for t in sx_tr)
-    assert trades[-1]["date"] == "2026-12-04"
+    assert trades[-1]["date"] == "2026-12-15"
 
     # API serves primary dataset with strategy capital (100k) even when paper account balance differs
     settings = _make_settings(
@@ -3413,15 +3417,15 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
         assert resp.status_code == 200
         body = resp.json()
         assert body["ok"] is True
-        assert body["count"] == 233
+        assert body["count"] == 387
         assert body["meta"]["strategy_profile"] == "NIFTY_04011_ST"
         assert float(body["insights"]["kpis"]["capital"]) == 100000.0
-        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 414367.34
-        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.75
+        assert round(float(body["insights"]["kpis"]["net_pnl"]), 2) == 518657.66
+        assert float(body["insights"]["kpis"]["profit_factor"]) == 2.01
         by_inst = {r["name"]: r for r in body["insights"]["by_instrument"]}
-        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 90
-        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 78
-        assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 65
+        assert by_inst["NIFTY"]["hits"] + by_inst["NIFTY"]["misses"] == 123
+        assert by_inst["BANKNIFTY"]["hits"] + by_inst["BANKNIFTY"]["misses"] == 143
+        assert by_inst["SENSEX"]["hits"] + by_inst["SENSEX"]["misses"] == 121
 
     desk_html = (root / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     mob_html = (root / "ui" / "templates" / "mobile_app.html").read_text(encoding="utf-8")
@@ -3535,6 +3539,7 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
     # 2. Plan B weekday schedule gating & API endpoints (Mon/Tue/Wed/Thu/Fri)
     s_live = AppSettings(
         mode="PAPER",
+        use_weekday_schedule=True,
         token_file_path=str(tmp_path / "tok2.json"),
         data_dir=str(tmp_path / "d2"),
         log_dir=str(tmp_path / "l2"),

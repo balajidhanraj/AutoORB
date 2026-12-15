@@ -69,7 +69,7 @@
 
       <!-- Compact 3-Capability Strip -->
       <div class="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 font-label-caps text-on-surface-variant">
-        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>Plan B &bull; Wed 0.75% &bull; 12:00 BE</span>
+        <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>All-Day &bull; 3 Indices &bull; 12:00+ Stepped</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>AES-256 Vault</span>
         <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>Kill-Switch</span>
       </div>
@@ -1010,13 +1010,13 @@
         </div>
         <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
           <label class="inline-flex items-center gap-1.5 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
-            <input id="m-bt-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+            <input id="m-bt-weekday-sched" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
             <span>Plan B (Wed 0.75%)</span>
           </label>
           <div class="flex items-center gap-1.5">
             <button type="button" onclick="setMobBtToday()" class="px-2 py-0.5 rounded bg-surface-container-high text-profit font-label-caps text-[9.5px] font-bold">TODAY</button>
             <button type="button" onclick="clearMobBtDates()" class="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-label-caps text-[9.5px]">CLEAR</button>
-            <span class="font-label-caps text-[9.5px] text-on-surface-variant">NF:M·T·F | BNF:T·F | SX:T·Th·F</span>
+            <span class="font-label-caps text-[9.5px] text-on-surface-variant">ALL-DAY: NF + BNF + SX (Mon–Fri)</span>
           </div>
         </div>
         <button id="m-bt-run-btn" onclick="runMobileBacktest(true)" type="button" class="w-full h-9 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer">RUN ON-THE-FLY BACKTEST</button>
@@ -1352,7 +1352,7 @@
         if (mCombEl) {
           const comb = snap.combined_profit_lock || {};
           const cfgC = snap.strategy_config || {};
-          const cOn = comb.enabled !== undefined ? Boolean(comb.enabled) : (cfgC.combined_profit_lock_enabled !== false);
+          const cOn = comb.enabled !== undefined ? Boolean(comb.enabled) : Boolean(cfgC.combined_profit_lock_enabled);
           if (!cOn) {
             mCombEl.textContent = 'Comb Lock: OFF';
             mCombEl.className = 'font-data-mono-sm text-[10.5px] text-on-surface-variant shrink-0';
@@ -1934,7 +1934,7 @@
         setV('ms-comb-start', cfg.combined_profit_lock_start_mtm ?? 8000);
         setV('ms-comb-step', cfg.combined_profit_lock_step_mtm ?? 4000);
         setV('ms-comb-ratio', Math.round((cfg.combined_profit_lock_ratio ?? 0.5) * 100));
-        setC('ms-comb-enabled', cfg.combined_profit_lock_enabled !== false);
+        setC('ms-comb-enabled', Boolean(cfg.combined_profit_lock_enabled));
         setC('ms-use-st', cfg.use_supertrend_filter !== false);
         setC('ms-use-ema', cfg.use_ema_filter !== false);
         setC('ms-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -1968,7 +1968,7 @@
             nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
             nifty_04011_profit_lock_tiers: '4000:300,7500:3000,12000:6000',
-            combined_profit_lock_enabled: true,
+            combined_profit_lock_enabled: false,
             combined_profit_lock_start_mtm: 8000,
             combined_profit_lock_step_mtm: 4000,
             combined_profit_lock_ratio: 0.5,

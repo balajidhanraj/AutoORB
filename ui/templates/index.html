@@ -156,7 +156,7 @@
           <img src="/static/icon-192.png" alt="AutoORB" class="w-8 h-8 rounded-xl object-cover shadow-[0_0_16px_rgba(var(--v2-accent-rgb),0.45)]"/>
           <div class="flex flex-col min-w-0">
             <span class="font-headline-md text-[16px] font-bold tracking-tight text-on-surface leading-none">AutoORB</span>
-            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">Plan B &bull; Wed 0.75%</span>
+            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">All-Day &bull; 3 Indices</span>
           </div>
         </div>
         <span class="tt-brainfx" title="AutoORB Live Engine"><span></span><span></span><span></span></span>
@@ -336,7 +336,7 @@
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined text-[16px] v2-accent-text">account_balance_wallet</span>
-                <span class="font-label-caps text-on-surface-variant uppercase font-bold">PLAN B &bull; WED 0.75% &bull; 3 INDICES</span>
+                <span class="font-label-caps text-on-surface-variant uppercase font-bold">ALL-DAY &bull; NO COMB LOCK &bull; 3 INDICES</span>
               </div>
               <span id="rad-quota-state" class="db-status db-status--ok">READY</span>
             </div>
@@ -666,7 +666,7 @@
                 <span class="font-headline-md text-headline-md text-primary">NIFTY + BNF + SENSEX OPTION 1 &bull; 1Y PRIMARY</span>
                 <span id="bt-range-pill" class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-label-caps font-bold whitespace-nowrap">1Y BACKTEST</span>
               </div>
-              <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant block">Past 1Y (2025-12-04 &rarr; 2026-12-04) &bull; Plan B + Wed 0.75% (NF/BNF) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00 BE</span>
+              <span id="bt-primary-subtitle" class="font-body-sm text-body-sm text-on-surface-variant block">Past 1Y (2026-03-10 &rarr; 2026-12-15) &bull; All-Day All-Index (No Comb Lock) &bull; NF+SX 1L &#8377;5k Cap + BNF 1L Uncapped &bull; 12:00+ Stepped</span>
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -772,7 +772,7 @@
                   <span>Live Gates</span>
                 </label>
                 <label class="inline-flex items-center gap-1 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
-                  <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+                  <input id="bt-run-weekday-sched" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
                   <span>Plan B (Wed 0.75%)</span>
                 </label>
                 <div class="flex flex-wrap items-center gap-1.5 w-full pt-1 border-t border-outline-variant/20">
@@ -3084,7 +3084,7 @@
         setV('cfg-comb-start', cfg.combined_profit_lock_start_mtm ?? 8000);
         setV('cfg-comb-step', cfg.combined_profit_lock_step_mtm ?? 4000);
         setV('cfg-comb-ratio', Math.round((cfg.combined_profit_lock_ratio ?? 0.5) * 100));
-        setC('cfg-comb-enabled', cfg.combined_profit_lock_enabled !== false);
+        setC('cfg-comb-enabled', Boolean(cfg.combined_profit_lock_enabled));
         setC('cfg-use-st', cfg.use_supertrend_filter !== false);
         setC('cfg-use-ema', cfg.use_ema_filter !== false);
         setC('cfg-daily-bias', Boolean(cfg.daily_bias_filter));
@@ -3119,7 +3119,7 @@
             nifty_04011_be_trigger_mtm: 5000,
             nifty_04011_be_lock_mtm: 300,
             nifty_04011_profit_lock_tiers: '4000:300,7500:3000,12000:6000',
-            combined_profit_lock_enabled: true,
+            combined_profit_lock_enabled: false,
             combined_profit_lock_start_mtm: 8000,
             combined_profit_lock_step_mtm: 4000,
             combined_profit_lock_ratio: 0.5,

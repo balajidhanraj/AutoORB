@@ -434,7 +434,7 @@ def run_strategy_backtest(
     nifty_04011_be_trigger_mtm: float = 5000.0,
     nifty_04011_be_lock_mtm: float = 300.0,
     nifty_04011_profit_lock_tiers: Any = DEFAULT_PROFIT_LOCK_TIERS_STR,
-    combined_profit_lock_enabled: bool = True,
+    combined_profit_lock_enabled: bool = False,
     combined_profit_lock_start_mtm: float = 8000.0,
     combined_profit_lock_step_mtm: float = 4000.0,
     combined_profit_lock_ratio: float = 0.50,

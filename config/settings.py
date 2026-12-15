@@ -134,6 +134,8 @@ def normalize_weekday_band_pct(raw: Any) -> Dict[str, Dict[str, float]]:
 def resolve_band_pct(settings: Any, index_name: str, weekday_code: str) -> float:
     """Return effective band % (percent units) for index on weekday, falling back to nifty_04011_pct."""
     base = float(getattr(settings, "nifty_04011_pct", 0.4011) or 0.4011)
+    if not bool(getattr(settings, "use_weekday_schedule", False)):
+        return base
     overrides = getattr(settings, "index_weekday_band_pct", None)
     if overrides is None:
         overrides = DEFAULT_INDEX_WEEKDAY_BAND_PCT
@@ -317,7 +319,7 @@ class AppSettings(BaseModel):
     enable_nifty_trading: bool = Field(default=True)
     enable_banknifty_trading: bool = Field(default=True)
     enable_sensex_trading: bool = Field(default=True)
-    use_weekday_schedule: bool = Field(default=True)
+    use_weekday_schedule: bool = Field(default=False)
     index_weekdays: Dict[str, List[str]] = Field(
         default_factory=lambda: {k: list(v) for k, v in DEFAULT_INDEX_WEEKDAYS.items()}
     )
@@ -354,7 +356,7 @@ class AppSettings(BaseModel):
     nifty_04011_be_trigger_mtm: float = Field(default=5000.0)
     nifty_04011_be_lock_mtm: float = Field(default=300.0)
     nifty_04011_profit_lock_tiers: str = Field(default=DEFAULT_PROFIT_LOCK_TIERS_STR)
-    combined_profit_lock_enabled: bool = Field(default=True)
+    combined_profit_lock_enabled: bool = Field(default=False)
     combined_profit_lock_start_mtm: float = Field(default=8000.0)
     combined_profit_lock_step_mtm: float = Field(default=4000.0)
     combined_profit_lock_ratio: float = Field(default=0.50)
@@ -485,7 +487,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         enable_nifty_trading=_parse_bool(os.getenv("ENABLE_NIFTY_TRADING"), default=True),
         enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=True),
         enable_sensex_trading=_parse_bool(os.getenv("ENABLE_SENSEX_TRADING"), default=True),
-        use_weekday_schedule=_parse_bool(os.getenv("USE_WEEKDAY_SCHEDULE"), default=True),
+        use_weekday_schedule=_parse_bool(os.getenv("USE_WEEKDAY_SCHEDULE"), default=False),
         index_weekdays={
             idx: (
                 normalize_weekdays(os.getenv(f"{idx}_WEEKDAYS"))
@@ -524,7 +526,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_04011_be_trigger_mtm=float(os.getenv("NIFTY_04011_BE_TRIGGER_MTM", "5000") or 5000.0),
         nifty_04011_be_lock_mtm=float(os.getenv("NIFTY_04011_BE_LOCK_MTM", "300") or 300.0),
         nifty_04011_profit_lock_tiers=os.getenv("NIFTY_04011_PROFIT_LOCK_TIERS", DEFAULT_PROFIT_LOCK_TIERS_STR).strip(),
-        combined_profit_lock_enabled=_parse_bool(os.getenv("COMBINED_PROFIT_LOCK_ENABLED"), default=True),
+        combined_profit_lock_enabled=_parse_bool(os.getenv("COMBINED_PROFIT_LOCK_ENABLED"), default=False),
         combined_profit_lock_start_mtm=float(os.getenv("COMBINED_PROFIT_LOCK_START_MTM", "8000") or 8000.0),
         combined_profit_lock_step_mtm=float(os.getenv("COMBINED_PROFIT_LOCK_STEP_MTM", "4000") or 4000.0),
         combined_profit_lock_ratio=float(os.getenv("COMBINED_PROFIT_LOCK_RATIO", "0.50") or 0.50),

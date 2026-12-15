@@ -525,7 +525,7 @@ class RiskManager:
         wd_idx = now_dt.weekday()
         today_code = WEEKDAY_CODES[wd_idx] if wd_idx < len(WEEKDAY_CODES) else now_dt.strftime("%a")
         with self._lock:
-            enabled = bool(getattr(self.settings, "use_weekday_schedule", True))
+            enabled = bool(getattr(self.settings, "use_weekday_schedule", False))
             raw_map = getattr(self.settings, "index_weekdays", None) or {}
             index_weekdays: Dict[str, List[str]] = {}
             for idx in ("NIFTY", "BANKNIFTY", "SENSEX"):
@@ -604,7 +604,7 @@ class RiskManager:
         self, index_name: str, check_time: Optional[datetime] = None
     ) -> bool:
         """Return True if index_name is scheduled to trade on check_time's weekday."""
-        if not bool(getattr(self.settings, "use_weekday_schedule", True)):
+        if not bool(getattr(self.settings, "use_weekday_schedule", False)):
             return True
         now_dt = check_time or datetime.now(IST)
         wd_idx = now_dt.weekday()
@@ -708,7 +708,7 @@ class RiskManager:
             partial_real = sum(float(p.realized_pnl) for p in self.positions.values())
             cur_mtm = round(float(self.realized_pnl_today) + partial_real + unrealized, 2)
             return {
-                "enabled": bool(getattr(self.settings, "combined_profit_lock_enabled", True)),
+                "enabled": bool(getattr(self.settings, "combined_profit_lock_enabled", False)),
                 "start_mtm": float(getattr(self.settings, "combined_profit_lock_start_mtm", 8000.0) or 8000.0),
                 "step_mtm": float(getattr(self.settings, "combined_profit_lock_step_mtm", 4000.0) or 4000.0),
                 "ratio": float(getattr(self.settings, "combined_profit_lock_ratio", 0.50) or 0.50),
@@ -1765,7 +1765,7 @@ class RiskManager:
         """Arm/ratchet stepped combined portfolio MTM floor and exit all open legs if floor is hit."""
         if self.halted or self.combined_profit_lock_triggered:
             return False
-        if not bool(getattr(self.settings, "combined_profit_lock_enabled", True)):
+        if not bool(getattr(self.settings, "combined_profit_lock_enabled", False)):
             return False
         active_positions = [
             p

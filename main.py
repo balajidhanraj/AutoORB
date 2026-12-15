@@ -1663,7 +1663,7 @@ class TradingSystemOrchestrator:
                 "nifty_04011_be_trigger_mtm": float(getattr(s, "nifty_04011_be_trigger_mtm", 5000.0)),
                 "nifty_04011_be_lock_mtm": float(getattr(s, "nifty_04011_be_lock_mtm", 300.0)),
                 "nifty_04011_profit_lock_tiers": str(getattr(s, "nifty_04011_profit_lock_tiers", "") or ""),
-                "combined_profit_lock_enabled": bool(getattr(s, "combined_profit_lock_enabled", True)),
+                "combined_profit_lock_enabled": bool(getattr(s, "combined_profit_lock_enabled", False)),
                 "combined_profit_lock_start_mtm": float(getattr(s, "combined_profit_lock_start_mtm", 8000.0)),
                 "combined_profit_lock_step_mtm": float(getattr(s, "combined_profit_lock_step_mtm", 4000.0)),
                 "combined_profit_lock_ratio": float(getattr(s, "combined_profit_lock_ratio", 0.50)),
@@ -1681,7 +1681,7 @@ class TradingSystemOrchestrator:
                 "nifty_target_premium": float(getattr(s, "nifty_target_premium", 0.0)),
                 "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 0.0)),
                 "sensex_target_premium": float(getattr(s, "sensex_target_premium", 0.0)),
-                "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
+                "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", False)),
                 "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
                 "index_weekday_band_pct": self.risk_manager.get_weekday_schedule()["index_weekday_band_pct"],
             }

@@ -2762,7 +2762,7 @@
     const beTime = String(cfg.nifty_04011_be_after_time || '12:00');
     const sqTime = String(cfg.auto_squareoff_time || '15:20');
     const comb = s.combined_profit_lock || {};
-    const combEnabled = comb.enabled !== undefined ? Boolean(comb.enabled) : (cfg.combined_profit_lock_enabled !== false);
+    const combEnabled = comb.enabled !== undefined ? Boolean(comb.enabled) : Boolean(cfg.combined_profit_lock_enabled);
     const combFloor = comb.locked_floor_mtm;
     const combPeak = Number(comb.peak_mtm || 0);
     let combTag = '';
