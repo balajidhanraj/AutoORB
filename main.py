@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 import uvicorn
 
 from broker.auth import ShoonyaAuthenticator
-from broker.instrument_mapper import InstrumentMapper, round_to_strike
+from broker.instrument_mapper import InstrumentMapper, compute_itm_strike, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
     DEFAULT_INDEX_WEEKDAY_BAND_PCT,
@@ -1711,7 +1711,11 @@ class TradingSystemOrchestrator:
                 "nifty_target_premium": float(getattr(s, "nifty_target_premium", 0.0)),
                 "banknifty_target_premium": float(getattr(s, "banknifty_target_premium", 0.0)),
                 "sensex_target_premium": float(getattr(s, "sensex_target_premium", 0.0)),
-                "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", False)),
+                "nifty_itm_offset": int(getattr(s, "nifty_itm_offset", 200)),
+                "banknifty_itm_offset": int(getattr(s, "banknifty_itm_offset", 300)),
+                "sensex_itm_offset": int(getattr(s, "sensex_itm_offset", 300)),
+                "roll_0dte_to_next_expiry": bool(getattr(s, "roll_0dte_to_next_expiry", True)),
+                "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
                 "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
                 "index_weekday_band_pct": self.risk_manager.get_weekday_schedule()["index_weekday_band_pct"],
             }
@@ -1846,6 +1850,9 @@ class TradingSystemOrchestrator:
             "nifty_target_premium": (0.0, 2000.0, float),
             "banknifty_target_premium": (0.0, 5000.0, float),
             "sensex_target_premium": (0.0, 5000.0, float),
+            "nifty_itm_offset": (0, 1000, int),
+            "banknifty_itm_offset": (0, 2000, int),
+            "sensex_itm_offset": (0, 2000, int),
         }
         parsed_nums: Dict[str, Any] = {}
         for k, (lo, hi, caster) in num_specs.items():
@@ -1881,6 +1888,7 @@ class TradingSystemOrchestrator:
             "allow_concurrent_indices",
             "use_weekday_schedule",
             "combined_profit_lock_enabled",
+            "roll_0dte_to_next_expiry",
         )
         parsed_bools = {k: self._coerce_bool(clean[k]) for k in bool_keys if k in clean}
 
@@ -1957,8 +1965,15 @@ class TradingSystemOrchestrator:
 
         if any(
             k in parsed_nums
-            for k in ("nifty_target_premium", "banknifty_target_premium", "sensex_target_premium")
-        ):
+            for k in (
+                "nifty_target_premium",
+                "banknifty_target_premium",
+                "sensex_target_premium",
+                "nifty_itm_offset",
+                "banknifty_itm_offset",
+                "sensex_itm_offset",
+            )
+        ) or ("roll_0dte_to_next_expiry" in parsed_bools):
             self.mapper.clear_premium_cache()
 
         return orb_or_ind_changed
@@ -2778,18 +2793,29 @@ class TradingSystemOrchestrator:
             if hasattr(self.settings, "get_target_premium")
             else float(getattr(spec, "target_premium", 0.0))
         )
+        itm_off = (
+            int(self.settings.get_itm_offset(index_name))
+            if hasattr(self.settings, "get_itm_offset")
+            else 0
+        )
+        roll_0dte = bool(getattr(self.settings, "roll_0dte_to_next_expiry", True))
+        try:
+            active_exp_iso = self.mapper._resolve_expiry(index_name, ref_date=now_ist.date()).isoformat()
+        except Exception:
+            active_exp_iso = ""
         actual_symbol_ce = ""
         actual_symbol_pe = ""
         ce_strike_sel: Optional[int] = None
         pe_strike_sel: Optional[int] = None
         ce_ltp: Optional[float] = None
         pe_ltp: Optional[float] = None
-        atm_premium = target_prem if target_prem > 0 else (120.0 if index_name == "NIFTY" else 260.0)
+        base_prem = 120.0 if index_name == "NIFTY" else 260.0
+        atm_premium = target_prem if target_prem > 0 else (base_prem + float(itm_off))
         if spot_ltp is not None and spot_ltp > 0:
             try:
                 if is_04011 and target_prem <= 0:
-                    atm_k = round_to_strike(spot_ltp, spec.strike_step)
-                    c = self.mapper.resolve_contract_by_strike(index_name, atm_k, "CE", allow_searchscrip=False)
+                    ce_k = compute_itm_strike(spot_ltp, spec.strike_step, "CE", itm_offset_pts=itm_off)
+                    c = self.mapper.resolve_contract_by_strike(index_name, ce_k, "CE", allow_searchscrip=False)
                 else:
                     c = self.mapper.select_option_contract(
                         index_name,
@@ -2801,6 +2827,7 @@ class TradingSystemOrchestrator:
                     )
                 actual_symbol_ce = c.tradingsymbol
                 ce_strike_sel = c.strike
+                active_exp_iso = c.expiry.isoformat() if isinstance(c.expiry, date) else active_exp_iso
                 ce_ltp = self.mapper.get_cached_option_ltp(c, spot_ltp)
                 if ce_ltp is not None:
                     atm_premium = float(ce_ltp)
@@ -2808,8 +2835,8 @@ class TradingSystemOrchestrator:
                 pass
             try:
                 if is_04011 and target_prem <= 0:
-                    atm_k = round_to_strike(spot_ltp, spec.strike_step)
-                    c_pe = self.mapper.resolve_contract_by_strike(index_name, atm_k, "PE", allow_searchscrip=False)
+                    pe_k = compute_itm_strike(spot_ltp, spec.strike_step, "PE", itm_offset_pts=itm_off)
+                    c_pe = self.mapper.resolve_contract_by_strike(index_name, pe_k, "PE", allow_searchscrip=False)
                 else:
                     c_pe = self.mapper.select_option_contract(
                         index_name,
@@ -3081,6 +3108,9 @@ class TradingSystemOrchestrator:
             "total_qty": total_qty,
             "atm_premium": round(atm_premium, 2),
             "target_premium": round(target_prem, 2),
+            "itm_offset": itm_off,
+            "roll_0dte_to_next_expiry": roll_0dte,
+            "active_expiry": active_exp_iso,
             "selected_ce_strike": disp_ce_strike,
             "selected_pe_strike": disp_pe_strike,
             "selected_ce_ltp": round(ce_ltp, 2) if ce_ltp is not None else None,

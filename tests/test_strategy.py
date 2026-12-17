@@ -63,6 +63,10 @@ def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
         "tuesday_expiry_boost": True,
         "nifty_target_premium": 200.0,
         "banknifty_target_premium": 600.0,
+        "nifty_itm_offset": 0,
+        "banknifty_itm_offset": 0,
+        "sensex_itm_offset": 0,
+        "roll_0dte_to_next_expiry": False,
         "nifty_use_htf_swing_hybrid": False,
         "dynamic_sl_pct": 0.0,
         "require_vwap_slope": False,
@@ -541,7 +545,11 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
     assert prod_settings.enable_nifty_trading is True
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
-    assert prod_settings.use_weekday_schedule is False
+    assert prod_settings.use_weekday_schedule is True
+    assert prod_settings.nifty_itm_offset == 200
+    assert prod_settings.banknifty_itm_offset == 300
+    assert prod_settings.sensex_itm_offset == 300
+    assert prod_settings.roll_0dte_to_next_expiry is True
     assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.use_supertrend_filter is True
     assert prod_settings.supertrend_period == 10
@@ -2666,7 +2674,11 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert prod_settings.enable_nifty_trading is True
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
-    assert prod_settings.use_weekday_schedule is False
+    assert prod_settings.use_weekday_schedule is True
+    assert prod_settings.nifty_itm_offset == 200
+    assert prod_settings.banknifty_itm_offset == 300
+    assert prod_settings.sensex_itm_offset == 300
+    assert prod_settings.roll_0dte_to_next_expiry is True
     assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.capital == 100000.0
     assert prod_settings.max_daily_loss == 10000.0
@@ -2696,8 +2708,10 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     rm.custom_lots.clear()
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is True
-    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is True
-    assert rm.can_take_new_trade("SENSEX", check_time=mon_dt) is True
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is False  # Plan B: BNF Mon OFF
+    assert rm.can_take_new_trade("SENSEX", check_time=mon_dt) is False  # Plan B: SX Mon OFF
+    assert rm.can_take_new_trade("BANKNIFTY", check_time=tue_dt) is True
+    assert rm.can_take_new_trade("SENSEX", check_time=tue_dt) is True
 
     strat = ORBStrategy(prod_settings)
     warmup = [
@@ -2791,7 +2805,7 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
 
     pos = rm.execute_entry(sig, option_ltp=150.0)
     assert pos is not None
-    assert pos.contract.strike == 24100
+    assert pos.contract.strike == 23900  # spot 24105 -> ATM 24100 -> ITM-200 = 23900 CE
     assert pos.initial_qty == 65
     assert pos.entry_avg_price == 151.0
     assert pos.sl_trigger_price == round(151.0 - round(5000.0 / 65, 1), 1)
@@ -4023,6 +4037,153 @@ def test_daily_eod_summary_good_bad_and_api(tmp_path: Path, monkeypatch) -> None
         assert send_r.status_code == 200
         assert send_r.json()["ok"] is True
         assert len(sent_msgs) == 1
+
+
+def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch) -> None:
+    """Verify compute_itm_strike (-200 NF / -300 BNF / -300 SX), 0-DTE roll, master-zip 2-expiry cache, RiskManager, backtest & API."""
+    import io
+    import zipfile
+    from fastapi.testclient import TestClient
+    from broker.instrument_mapper import compute_itm_strike
+    from database.connection import get_db
+    from engine.indicators import Candle
+    from engine.strategy_orb import ORBSignal
+    from main import TradingSystemOrchestrator
+    from scripts.backtest_nifty_04011 import _build_supertrend_series, run_portfolio_daily_cap_backtest
+    from ui.dashboard import create_app
+
+    # 1. Pure ITM strike helper across indices
+    assert compute_itm_strike(25810.0, 50, "CE", 200) == 25600
+    assert compute_itm_strike(25810.0, 50, "PE", 200) == 26000
+    assert compute_itm_strike(64420.0, 100, "CE", 300) == 64100
+    assert compute_itm_strike(64420.0, 100, "PE", 300) == 64700
+    assert compute_itm_strike(84530.0, 100, "CE", 300) == 84200
+    assert compute_itm_strike(84530.0, 100, "PE", 300) == 84800
+    assert compute_itm_strike(25810.0, 50, "CE", 0) == 25800
+
+    # 2. 0-DTE expiry rolling (NIFTY Tuesday, SENSEX Thursday, BANKNIFTY monthly last-Tuesday)
+    assert get_target_expiry("NIFTY", ref_date=date(2026, 12, 15), roll_0dte_to_next=False) == date(2026, 12, 15)
+    assert get_target_expiry("NIFTY", ref_date=date(2026, 12, 15), roll_0dte_to_next=True) == date(2026, 12, 22)
+    assert get_target_expiry("NIFTY", ref_date=date(2026, 12, 14), roll_0dte_to_next=True) == date(2026, 12, 15)
+    assert get_target_expiry("SENSEX", ref_date=date(2026, 12, 17), roll_0dte_to_next=False) == date(2026, 12, 17)
+    assert get_target_expiry("SENSEX", ref_date=date(2026, 12, 17), roll_0dte_to_next=True) == date(2026, 12, 24)
+    assert get_target_expiry("BANKNIFTY", ref_date=date(2026, 11, 24), roll_0dte_to_next=False) == date(2026, 11, 24)
+    assert get_target_expiry("BANKNIFTY", ref_date=date(2026, 11, 24), roll_0dte_to_next=True) == date(2026, 12, 29)
+
+    # 3. Master-zip loads 2 expiries so runtime toggle on 0-DTE day switches immediately
+    prod_settings = AppSettings(
+        mode="PAPER",
+        token_file_path=str(tmp_path / "tok.json"),
+        data_dir=str(tmp_path / "d"),
+        log_dir=str(tmp_path / "l"),
+    )
+    client = ShoonyaClient(prod_settings)
+    mapper = InstrumentMapper(client, settings=prod_settings)
+
+    nfo_csv = "\n".join([
+        "Exchange,Token,LotSize,Symbol,TradingSymbol,Expiry,Instrument,OptionType,StrikePrice",
+        "NFO,1001,65,NIFTY,NIFTY15DEC26C25600,15-DEC-2026,OPTIDX,CE,25600",
+        "NFO,1002,65,NIFTY,NIFTY22DEC26C25600,22-DEC-2026,OPTIDX,CE,25600",
+        "NFO,1003,65,NIFTY,NIFTY29DEC26C25600,29-DEC-2026,OPTIDX,CE,25600",
+        "NFO,2001,30,BANKNIFTY,BANKNIFTY29DEC26P64700,29-DEC-2026,OPTIDX,PE,64700",
+    ])
+    bfo_csv = "\n".join([
+        "Exchange,Token,LotSize,Symbol,TradingSymbol,Expiry,Instrument,OptionType,StrikePrice",
+        "BFO,3001,20,BSXOPT,SENSEX26D1784200CE,17-DEC-2026,OPTIDX,CE,84200",
+        "BFO,3002,20,BSXOPT,SENSEX26D2484200CE,24-DEC-2026,OPTIDX,CE,84200",
+    ])
+
+    def _zip_bytes(fname: str, txt: str) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(fname, txt)
+        return buf.getvalue()
+
+    class _Resp:
+        def __init__(self, payload: bytes) -> None:
+            self.content = payload
+        def raise_for_status(self) -> None:
+            return None
+
+    import requests
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda url, timeout=20: _Resp(_zip_bytes("BFO.txt", bfo_csv) if "BFO" in url else _zip_bytes("NFO.txt", nfo_csv)),
+    )
+    loaded = mapper.refresh_instrument_cache(ref_date=date(2026, 12, 15), use_master_zip=True)
+    assert loaded >= 4
+    c_roll = mapper.resolve_contract_by_strike("NIFTY", 25600, "CE", ref_date=date(2026, 12, 15), allow_searchscrip=False)
+    assert c_roll.expiry == date(2026, 12, 22) and c_roll.tradingsymbol == "NIFTY22DEC26C25600"
+    prod_settings.roll_0dte_to_next_expiry = False
+    c_same = mapper.resolve_contract_by_strike("NIFTY", 25600, "CE", ref_date=date(2026, 12, 15), allow_searchscrip=False)
+    assert c_same.expiry == date(2026, 12, 15) and c_same.tradingsymbol == "NIFTY15DEC26C25600"
+    prod_settings.roll_0dte_to_next_expiry = True
+
+    # 4. Live RiskManager NIFTY_04011_ST entry picks ITM-200 + next expiry on Dec 15 (0-DTE) & Plan B schedule
+    rm = RiskManager(prod_settings, client, mapper)
+    sig_nf = ORBSignal(
+        index_name="NIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 12, 15, 9, 30, 0),
+        spot_close=25805.0,
+        orh=25800.0,
+        orl=25650.0,
+        vwap=25740.0,
+        rsi=65.0,
+        india_vix=14.5,
+        strategy_mode="NIFTY_04011_ST",
+    )
+    pos = rm.execute_entry(sig_nf, lots=1, option_ltp=275.0)
+    assert pos is not None
+    assert pos.contract.strike == 25600
+    assert pos.contract.expiry == date(2026, 12, 22)
+    assert rm.is_index_scheduled_today("NIFTY", check_time=_ist_dt(2026, 12, 15, 9, 30, 0)) is True
+    assert rm.is_index_scheduled_today("NIFTY", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is False
+    assert rm.is_index_scheduled_today("BANKNIFTY", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is False
+    assert rm.is_index_scheduled_today("SENSEX", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is True
+
+    # 5. Backtest engine uses ITM offset & 0-DTE -> next expiry roll on Tue Dec 15
+    candles = []
+    for i in range(20):
+        ts = _ist_dt(2026, 12, 15, 9, 15, 0) + timedelta(minutes=5 * i)
+        px = 25800.0 if i == 0 else (25920.0 + i * 5.0)
+        candles.append(Candle(timestamp=ts, open=px - 5.0, high=px + 10.0, low=px - 10.0, close=px, volume=1000))
+    st_map = _build_supertrend_series(candles, period=10, multiplier=4.0)
+    vix_map = {c.timestamp: 14.5 for c in candles}
+    bt_trades, _ = run_portfolio_daily_cap_backtest(
+        indices=("NIFTY",),
+        lots=1,
+        daily_loss_cap=5000.0,
+        candles_by_idx={"NIFTY": candles},
+        st10_4_by_idx={"NIFTY": st_map},
+        vix_map=vix_map,
+        itm_offsets_by_idx={"NIFTY": 200},
+        roll_0dte_to_next_expiry=True,
+    )
+    assert len(bt_trades) == 1
+    assert bt_trades[0]["strike"] == 25700  # spot_in=25925 -> atm=25900 -> ITM-200 = 25700 CE
+    assert bt_trades[0]["tradingsymbol"] == "NIFTY22DEC26C25700"  # Rolled past 0-DTE Dec 15
+
+    # 6. Strategy config API reads & updates ITM offsets, 0-DTE roll, and Plan B flag
+    orch = TradingSystemOrchestrator(settings=prod_settings)
+    app = create_app(orch)
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app) as api_c:
+        g = api_c.get("/api/settings/strategy")
+        assert g.status_code == 200
+        cfg = g.json()["strategy_config"]
+        assert cfg["use_weekday_schedule"] is True
+        assert cfg["nifty_itm_offset"] == 200
+        assert cfg["banknifty_itm_offset"] == 300
+        assert cfg["sensex_itm_offset"] == 300
+        assert cfg["roll_0dte_to_next_expiry"] is True
+
+        p = api_c.post("/api/settings/strategy", json={"nifty_itm_offset": 150, "roll_0dte_to_next_expiry": False})
+        assert p.status_code == 200 and p.json()["ok"] is True
+        assert orch.settings.nifty_itm_offset == 150
+        assert orch.settings.roll_0dte_to_next_expiry is False
+
 
 
 

@@ -585,7 +585,7 @@ class OptionCandleStore:
         *,
         indices: Sequence[str] = ("NIFTY", "BANKNIFTY", "SENSEX"),
         lookback_days: int = 1,
-        strike_radius: int = 6,
+        strike_radius: int = 8,
         interval: str = "5",
         spot_hints: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
@@ -613,9 +613,9 @@ class OptionCandleStore:
         interval_lbl = f"{eff_interval}m" if eff_interval.isdigit() else eff_interval
 
         # Cap strike band per index during multi-day backfills so runtime stays within ~20-35s
-        pad_steps = max(2, int(strike_radius or 6))
+        pad_steps = max(4, int(strike_radius or 8))
         if eff_days >= 10:
-            pad_steps = min(pad_steps, 4)
+            pad_steps = min(pad_steps, 5)
 
         all_rows: List[Dict[str, Any]] = []
         by_index_stats: Dict[str, Dict[str, Any]] = {}
@@ -671,9 +671,9 @@ class OptionCandleStore:
             lo_stk = round_to_strike(lo_spot, step) - pad_steps * step
             hi_stk = round_to_strike(hi_spot, step) + pad_steps * step
             target_strikes = list(range(lo_stk, hi_stk + 1, step))
-            if len(target_strikes) > 25:
+            if len(target_strikes) > 35:
                 mid_stk = round_to_strike((lo_spot + hi_spot) / 2.0, step)
-                target_strikes = sorted(target_strikes, key=lambda s: abs(s - mid_stk))[:25]
+                target_strikes = sorted(target_strikes, key=lambda s: abs(s - mid_stk))[:35]
                 target_strikes.sort()
             target_strike_set = set(target_strikes)
 
@@ -684,7 +684,7 @@ class OptionCandleStore:
                     for (sym_k, exp_d, _ot, _sk) in contracts_map.keys()
                     if sym_k == idx_name and exp_d >= end_dt.date()
                 }
-            )
+            )[:2]
             if not exp_candidates:
                 fallback_exp = resolved_map.get(idx_name) or get_target_expiry(idx_name, ref_date=end_dt.date())
                 exp_candidates = [fallback_exp]

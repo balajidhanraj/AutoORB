@@ -114,7 +114,7 @@
             <option value="YAHOO">Yahoo Live (≤60D)</option>
           </select>
           <label class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface-container text-profit font-label-caps text-[10px] font-bold cursor-pointer">
-            <input id="bt-run-weekday-sched" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+            <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
             <span>Plan B (Wed 0.75%)</span>
           </label>
           <label for="bt-run-from" class="font-label-caps text-[10px] text-on-surface-variant">From</label>
@@ -255,7 +255,11 @@
         const cov = (btMeta.start_date || (btMeta.data_meta && btMeta.data_meta.coverage_start))
           ? ` • ${btMeta.start_date || btMeta.data_meta.coverage_start} → ${btMeta.end_date || btMeta.data_meta.coverage_end}`
           : '';
-        el.textContent = `${btSource || 'AUTO'} • ${profLbl}${cov}`;
+        const itmTag = (Number(btMeta.nifty_itm_offset ?? 0) > 0 || Number(btMeta.banknifty_itm_offset ?? 0) > 0 || Number(btMeta.sensex_itm_offset ?? 0) > 0)
+          ? ` • ITM (-${Number(btMeta.nifty_itm_offset ?? 0)}/-${Number(btMeta.banknifty_itm_offset ?? 0)}/-${Number(btMeta.sensex_itm_offset ?? 0)})`
+          : '';
+        const rollTag = btMeta.roll_0dte_to_next_expiry ? ' • 0-DTE Roll' : '';
+        el.textContent = `${btSource || 'AUTO'} • ${profLbl}${itmTag}${rollTag}${cov}`;
       }
 
       function renderBrokerArchiveStrip(arch) {

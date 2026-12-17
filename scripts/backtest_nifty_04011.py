@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
-from broker.instrument_mapper import format_shoonya_option_symbol, get_target_expiry, round_to_strike
+from broker.instrument_mapper import compute_itm_strike, format_shoonya_option_symbol, get_target_expiry, round_to_strike
 from config.settings import (
     BACKTEST_INDEX_SPECS,
     INDEX_SPECS,
@@ -571,6 +571,8 @@ def run_portfolio_daily_cap_backtest(
     combined_profit_lock_step: float = 4000.0,
     combined_profit_lock_ratio: float = 0.50,
     real_option_bars: Optional[Dict[Tuple[Any, ...], Tuple[float, float, float, float]]] = None,
+    itm_offsets_by_idx: Optional[Dict[str, int]] = None,
+    roll_0dte_to_next_expiry: bool = False,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Profit Lock with per-index or portfolio caps."""
     holidays = set(NSE_HOLIDAYS_2026)
@@ -634,7 +636,15 @@ def run_portfolio_daily_cap_backtest(
         realized_gross_by_idx: Dict[str, float] = defaultdict(float)
         combined_peak_mtm = 0.0
         halted_today = False
-        expiry_by_idx = {idx: get_target_expiry(idx, ref_date=d, holidays=holidays) for idx in indices}
+        expiry_by_idx = {
+            idx: get_target_expiry(
+                idx,
+                ref_date=d,
+                holidays=holidays,
+                roll_0dte_to_next=bool(roll_0dte_to_next_expiry),
+            )
+            for idx in indices
+        }
 
         def _append_closed(idx_k: str, pos_d: Dict[str, Any], ts_out: datetime, spot_out: float, exit_px: float, reason_s: str) -> float:
             nonlocal realized_net_today, realized_gross_today
@@ -868,7 +878,8 @@ def run_portfolio_daily_cap_backtest(
 
                     spec = BACKTEST_INDEX_SPECS[idx]
                     qty = spec.lot_size * lots
-                    strike = round_to_strike(bar.close, spec.strike_step)
+                    itm_off = max(0, int((itm_offsets_by_idx or {}).get(idx, 0) or 0))
+                    strike = compute_itm_strike(bar.close, spec.strike_step, sig, itm_offset_pts=itm_off)
                     real_in = _lookup_real_bar(idx, expiry_by_idx[idx], strike, sig, ts)
                     if real_in is not None:
                         p0 = max(0.5, float(real_in[3])) + ENTRY_SLIPPAGE_PTS

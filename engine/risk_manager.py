@@ -15,7 +15,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from broker.instrument_mapper import InstrumentContract, InstrumentMapper, round_to_strike
+from broker.instrument_mapper import InstrumentContract, InstrumentMapper, compute_itm_strike, round_to_strike
 from broker.shoonya_client import ShoonyaClient, is_sane_option_ltp
 from config.settings import (
     DEFAULT_INDEX_WEEKDAY_BAND_PCT,
@@ -525,7 +525,7 @@ class RiskManager:
         wd_idx = now_dt.weekday()
         today_code = WEEKDAY_CODES[wd_idx] if wd_idx < len(WEEKDAY_CODES) else now_dt.strftime("%a")
         with self._lock:
-            enabled = bool(getattr(self.settings, "use_weekday_schedule", False))
+            enabled = bool(getattr(self.settings, "use_weekday_schedule", True))
             raw_map = getattr(self.settings, "index_weekdays", None) or {}
             index_weekdays: Dict[str, List[str]] = {}
             for idx in ("NIFTY", "BANKNIFTY", "SENSEX"):
@@ -604,7 +604,7 @@ class RiskManager:
         self, index_name: str, check_time: Optional[datetime] = None
     ) -> bool:
         """Return True if index_name is scheduled to trade on check_time's weekday."""
-        if not bool(getattr(self.settings, "use_weekday_schedule", False)):
+        if not bool(getattr(self.settings, "use_weekday_schedule", True)):
             return True
         now_dt = check_time or datetime.now(IST)
         wd_idx = now_dt.weekday()
@@ -763,14 +763,36 @@ class RiskManager:
                 else float(getattr(spec, "target_premium", 0.0))
             )
             if signal.strategy_mode == "NIFTY_04011_ST" and target_prem <= 0:
-                atm_strike = round_to_strike(signal.spot_close, spec.strike_step)
+                itm_off = (
+                    int(self.settings.get_itm_offset(signal.index_name))
+                    if hasattr(self.settings, "get_itm_offset")
+                    else 0
+                )
+                target_strike = compute_itm_strike(
+                    signal.spot_close,
+                    spec.strike_step,
+                    signal.signal_type,
+                    itm_offset_pts=itm_off,
+                )
                 contract = self.mapper.resolve_contract_by_strike(
                     index_name=signal.index_name,
-                    strike=atm_strike,
+                    strike=target_strike,
                     option_type=signal.signal_type,
                     ref_date=signal.candle_time.date(),
                     allow_searchscrip=(option_ltp is None),
                 )
+                if itm_off > 0:
+                    logger.info(
+                        "[%s] ITM-%d selected %s %d %s (spot=%.2f, expiry=%s, roll_0dte=%s)",
+                        signal.index_name,
+                        itm_off,
+                        contract.tradingsymbol,
+                        contract.strike,
+                        signal.signal_type,
+                        signal.spot_close,
+                        contract.expiry.isoformat(),
+                        bool(getattr(self.settings, "roll_0dte_to_next_expiry", True)),
+                    )
             else:
                 contract = self.mapper.select_option_contract(
                     index_name=signal.index_name,

@@ -446,6 +446,10 @@ def run_strategy_backtest(
     real_option_bars: Optional[Dict[Tuple[Any, ...], Tuple[float, float, float, float]]] = None,
     option_candle_store: Any = None,
     use_real_options: bool = True,
+    nifty_itm_offset: int = 200,
+    banknifty_itm_offset: int = 300,
+    sensex_itm_offset: int = 300,
+    roll_0dte_to_next_expiry: bool = True,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -547,6 +551,12 @@ def run_strategy_backtest(
                 combined_profit_lock_step=comb_step,
                 combined_profit_lock_ratio=comb_ratio,
                 real_option_bars=eff_real_bars,
+                itm_offsets_by_idx={
+                    "NIFTY": max(0, int(nifty_itm_offset or 0)),
+                    "BANKNIFTY": max(0, int(banknifty_itm_offset or 0)),
+                    "SENSEX": max(0, int(sensex_itm_offset or 0)),
+                },
+                roll_0dte_to_next_expiry=bool(roll_0dte_to_next_expiry),
             )
             raw_trades = sorted(raw_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
         else:
@@ -576,6 +586,12 @@ def run_strategy_backtest(
                 combined_profit_lock_step=comb_step,
                 combined_profit_lock_ratio=comb_ratio,
                 real_option_bars=eff_real_bars,
+                itm_offsets_by_idx={
+                    "NIFTY": max(0, int(nifty_itm_offset or 0)),
+                    "BANKNIFTY": max(0, int(banknifty_itm_offset or 0)),
+                    "SENSEX": max(0, int(sensex_itm_offset or 0)),
+                },
+                roll_0dte_to_next_expiry=bool(roll_0dte_to_next_expiry),
             )
 
         out: List[Dict[str, Any]] = []

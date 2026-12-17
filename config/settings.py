@@ -319,7 +319,7 @@ class AppSettings(BaseModel):
     enable_nifty_trading: bool = Field(default=True)
     enable_banknifty_trading: bool = Field(default=True)
     enable_sensex_trading: bool = Field(default=True)
-    use_weekday_schedule: bool = Field(default=False)
+    use_weekday_schedule: bool = Field(default=True)
     index_weekdays: Dict[str, List[str]] = Field(
         default_factory=lambda: {k: list(v) for k, v in DEFAULT_INDEX_WEEKDAYS.items()}
     )
@@ -371,6 +371,10 @@ class AppSettings(BaseModel):
     nifty_target_premium: float = Field(default=0.0)
     banknifty_target_premium: float = Field(default=0.0)
     sensex_target_premium: float = Field(default=0.0)
+    nifty_itm_offset: int = Field(default=200)
+    banknifty_itm_offset: int = Field(default=300)
+    sensex_itm_offset: int = Field(default=300)
+    roll_0dte_to_next_expiry: bool = Field(default=True)
     tuesday_expiry_boost: bool = Field(default=False)
     max_weekly_losses: int = Field(default=0)
     entry_slippage_buffer: float = Field(default=2.5)
@@ -416,7 +420,7 @@ class AppSettings(BaseModel):
         return normalized
 
     def get_target_premium(self, index_name: str) -> float:
-        """Return configured target option buying premium for an index (0 = ATM/delta mode)."""
+        """Return configured target option buying premium for an index (0 = ATM/ITM mode)."""
         key = str(index_name or "").strip().upper()
         if key == "NIFTY":
             return max(0.0, float(self.nifty_target_premium))
@@ -426,6 +430,17 @@ class AppSettings(BaseModel):
             return max(0.0, float(self.sensex_target_premium))
         spec = INDEX_SPECS.get(key)
         return max(0.0, float(spec.target_premium)) if spec else 0.0
+
+    def get_itm_offset(self, index_name: str) -> int:
+        """Return configured ITM strike offset in index points (0 = ATM/delta mode)."""
+        key = str(index_name or "").strip().upper()
+        if key == "NIFTY":
+            return max(0, int(self.nifty_itm_offset))
+        if key == "BANKNIFTY":
+            return max(0, int(self.banknifty_itm_offset))
+        if key == "SENSEX":
+            return max(0, int(self.sensex_itm_offset))
+        return 0
 
 
 def _parse_bool(raw: str | None, default: bool = True) -> bool:
@@ -488,7 +503,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         enable_nifty_trading=_parse_bool(os.getenv("ENABLE_NIFTY_TRADING"), default=True),
         enable_banknifty_trading=_parse_bool(os.getenv("ENABLE_BANKNIFTY_TRADING"), default=True),
         enable_sensex_trading=_parse_bool(os.getenv("ENABLE_SENSEX_TRADING"), default=True),
-        use_weekday_schedule=_parse_bool(os.getenv("USE_WEEKDAY_SCHEDULE"), default=False),
+        use_weekday_schedule=_parse_bool(os.getenv("USE_WEEKDAY_SCHEDULE"), default=True),
         index_weekdays={
             idx: (
                 normalize_weekdays(os.getenv(f"{idx}_WEEKDAYS"))
@@ -546,6 +561,10 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         sensex_target_premium=float(os.getenv("SENSEX_TARGET_PREMIUM", "0.0") or 0.0),
+        nifty_itm_offset=int(os.getenv("NIFTY_ITM_OFFSET", "200") or 200),
+        banknifty_itm_offset=int(os.getenv("BANKNIFTY_ITM_OFFSET", "300") or 300),
+        sensex_itm_offset=int(os.getenv("SENSEX_ITM_OFFSET", "300") or 300),
+        roll_0dte_to_next_expiry=_parse_bool(os.getenv("ROLL_0DTE_TO_NEXT_EXPIRY"), default=True),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
         signal_check_interval_sec=float(os.getenv("SIGNAL_CHECK_INTERVAL_SEC", "60.0") or 60.0),

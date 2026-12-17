@@ -56,6 +56,23 @@ def round_to_strike(spot_price: float, step: int) -> int:
     return int(round(spot_price / step) * step)
 
 
+def compute_itm_strike(
+    spot_price: float,
+    strike_step: int,
+    option_type: str,
+    itm_offset_pts: int = 0,
+) -> int:
+    """Compute ATM or ITM option strike shifted by itm_offset_pts toward intrinsic value."""
+    atm = round_to_strike(spot_price, strike_step)
+    raw_off = int(itm_offset_pts or 0)
+    if raw_off <= 0:
+        return atm
+    shift = int(round(float(raw_off) / strike_step)) * strike_step
+    if str(option_type or "").strip().upper() == "CE":
+        return max(strike_step, atm - shift)
+    return atm + shift
+
+
 def _adjust_for_holiday(target_date: date, min_date: date, holidays: Set[date]) -> date:
     """Shift Tuesday expiry backwards if it lands on an exchange holiday."""
     current = target_date
@@ -68,52 +85,60 @@ def get_target_expiry(
     index_name: str,
     ref_date: Optional[date] = None,
     holidays: Optional[Set[date]] = None,
+    roll_0dte_to_next: bool = False,
 ) -> date:
     """Resolve current weekly Tuesday (NIFTY), weekly Thursday (SENSEX), or monthly last-Tuesday (BANKNIFTY) expiry."""
     spec = BACKTEST_INDEX_SPECS[index_name]
     today = ref_date or datetime.now(IST).date()
     holiday_set = holidays or set()
 
+    candidate: Optional[date] = None
     if spec.expiry_type == "WEEKLY_TUESDAY":
         days_ahead = (1 - today.weekday()) % 7  # Tuesday == 1
         candidate = today + timedelta(days=days_ahead)
         candidate = _adjust_for_holiday(candidate, today, holiday_set)
         if candidate < today:
             candidate = today + timedelta(days=((1 - today.weekday()) % 7 or 7))
-        return candidate
-
-    if spec.expiry_type == "WEEKLY_THURSDAY":
+    elif spec.expiry_type == "WEEKLY_THURSDAY":
         days_ahead = (3 - today.weekday()) % 7  # Thursday == 3
         candidate = today + timedelta(days=days_ahead)
         candidate = _adjust_for_holiday(candidate, today, holiday_set)
         if candidate < today:
             candidate = today + timedelta(days=((3 - today.weekday()) % 7 or 7))
-        return candidate
-
-    if spec.expiry_type == "MCX_EXPIRY":
+    elif spec.expiry_type == "MCX_EXPIRY":
         # MCX Commodity options nearest active expiry date (typically Tuesday)
         days_ahead = (1 - today.weekday()) % 7
         candidate = today + timedelta(days=days_ahead)
         if candidate < today:
             candidate = today + timedelta(days=1)
-        return candidate
+    else:
+        # MONTHLY_LAST_TUESDAY
+        year, month = today.year, today.month
+        for _ in range(2):
+            last_day = calendar.monthrange(year, month)[1]
+            last_dt = date(year, month, last_day)
+            offset = (last_dt.weekday() - 1) % 7
+            last_tuesday = last_dt - timedelta(days=offset)
+            last_tuesday = _adjust_for_holiday(last_tuesday, today, holiday_set)
+            if last_tuesday >= today:
+                candidate = last_tuesday
+                break
+            if month == 12:
+                year += 1
+                month = 1
+            else:
+                month += 1
+        if candidate is None:
+            candidate = today
 
-    # MONTHLY_LAST_TUESDAY
-    year, month = today.year, today.month
-    for _ in range(2):
-        last_day = calendar.monthrange(year, month)[1]
-        last_dt = date(year, month, last_day)
-        offset = (last_dt.weekday() - 1) % 7
-        last_tuesday = last_dt - timedelta(days=offset)
-        last_tuesday = _adjust_for_holiday(last_tuesday, today, holiday_set)
-        if last_tuesday >= today:
-            return last_tuesday
-        if month == 12:
-            year += 1
-            month = 1
-        else:
-            month += 1
-    return today
+    if roll_0dte_to_next and candidate <= today:
+        return get_target_expiry(
+            index_name,
+            ref_date=today + timedelta(days=1),
+            holidays=holiday_set,
+            roll_0dte_to_next=False,
+        )
+    return candidate
 
 
 def _norm_cdf(x: float) -> float:
@@ -182,6 +207,7 @@ class InstrumentMapper:
         self.settings = settings or getattr(client, "settings", None)
         self._contracts: Dict[Tuple[str, date, str, int], InstrumentContract] = {}
         self._resolved_expiries: Dict[str, date] = {}
+        self._available_expiries: Dict[str, List[date]] = {}
         self._quote_cache: Dict[str, Tuple[float, float]] = {}
         self._premium_selection_cache: Dict[
             Tuple[str, str, float], Tuple[InstrumentContract, float, float, float]
@@ -235,13 +261,32 @@ class InstrumentMapper:
     def cached_count(self) -> int:
         return len(self._contracts)
 
+    def _should_roll_0dte(self) -> bool:
+        """Return True if 0-DTE expiry-day orders should automatically roll to the next expiry."""
+        return bool(getattr(self.settings, "roll_0dte_to_next_expiry", False))
+
     def _resolve_expiry(self, index_name: str, ref_date: Optional[date] = None) -> date:
         today = datetime.now(IST).date()
-        if index_name in self._resolved_expiries and (ref_date is None or ref_date == today):
-            return self._resolved_expiries[index_name]
-        if index_name in self._resolved_expiries and not ref_date:
-            return self._resolved_expiries[index_name]
-        return get_target_expiry(index_name, ref_date=ref_date)
+        roll = self._should_roll_0dte()
+        if ref_date is None or ref_date == today:
+            avail = self._available_expiries.get(index_name) or []
+            if avail:
+                if roll:
+                    nxt = [e for e in avail if e > today]
+                    if nxt:
+                        return nxt[0]
+                else:
+                    cur = [e for e in avail if e >= today]
+                    if cur:
+                        return cur[0]
+            resolved = self._resolved_expiries.get(index_name)
+            if resolved is not None and (not roll or resolved > today):
+                return resolved
+        elif index_name in self._resolved_expiries and not ref_date:
+            resolved = self._resolved_expiries[index_name]
+            if not roll or resolved > today:
+                return resolved
+        return get_target_expiry(index_name, ref_date=ref_date, roll_0dte_to_next=roll)
 
     def select_strike(
         self,
@@ -250,12 +295,22 @@ class InstrumentMapper:
         option_type: str,
         vix: float = 15.0,
         ref_date: Optional[date] = None,
+        itm_offset: Optional[int] = None,
     ) -> int:
-        """Pick ATM or 1-Strike ITM strike targeting 0.55 - 0.65 option delta."""
+        """Pick configured ITM strike (when offset > 0) or ATM / 1-step ITM targeting 0.55-0.65 delta."""
         spec = INDEX_SPECS[index_name]
         step = spec.strike_step
         atm = round_to_strike(spot_price, step)
         opt = option_type.upper()
+
+        if itm_offset is not None:
+            eff_itm = max(0, int(itm_offset))
+        elif self.settings is not None and hasattr(self.settings, "get_itm_offset"):
+            eff_itm = max(0, int(self.settings.get_itm_offset(index_name)))
+        else:
+            eff_itm = 0
+        if eff_itm > 0:
+            return compute_itm_strike(spot_price, step, opt, eff_itm)
 
         if opt == "CE":
             candidates = [atm, atm - step]
@@ -322,8 +377,9 @@ class InstrumentMapper:
     ) -> int:
         """Download & cache active NFO/BFO OPTIDX contracts once before market open."""
         today = ref_date or datetime.now(IST).date()
+        roll = self._should_roll_0dte()
         target_expiries = {
-            name: get_target_expiry(name, ref_date=today)
+            name: get_target_expiry(name, ref_date=today, roll_0dte_to_next=roll)
             for name in INDEX_SPECS
         }
         loaded = 0
@@ -407,12 +463,22 @@ class InstrumentMapper:
         if not parsed_rows:
             return 0
 
-        # Resolve active expiry per index from live master data (handles exchange holiday shifts)
+        # Resolve active expiry per index from live master data and keep 2 nearest expiries cached
+        # so 0-DTE -> Next Expiry rolling can switch seamlessly without re-downloading.
+        roll = self._should_roll_0dte()
         active_expiries: Dict[str, date] = {}
+        keep_expiries: Dict[str, Set[date]] = {}
         for idx_name, fallback_exp in target_expiries.items():
             candidates = sorted(expiries_by_index.get(idx_name, set()))
+            self._available_expiries[idx_name] = candidates
+            keep_expiries[idx_name] = set(candidates[:2]) if candidates else {fallback_exp}
             if not candidates:
                 active_expiries[idx_name] = fallback_exp
+            elif roll:
+                nxt = [e for e in candidates if e > today]
+                active_expiries[idx_name] = (
+                    fallback_exp if (fallback_exp in nxt) else (nxt[0] if nxt else candidates[0])
+                )
             elif fallback_exp in candidates:
                 active_expiries[idx_name] = fallback_exp
             else:
@@ -421,7 +487,7 @@ class InstrumentMapper:
 
         loaded = 0
         for idx_name, exch, exp_date, opt_type, strike, lot_size, tsym, token in parsed_rows:
-            if exp_date != active_expiries[idx_name]:
+            if exp_date not in keep_expiries[idx_name]:
                 continue
             self._contracts[(idx_name, exp_date, opt_type, strike)] = InstrumentContract(
                 index_name=idx_name,
@@ -515,22 +581,33 @@ class InstrumentMapper:
         """Resolve an exact strike contract from cache, live searchscrip, or SIM fallback."""
         spec: IndexSpec = INDEX_SPECS[index_name]
         opt = option_type.upper()
+        today = ref_date or datetime.now(IST).date()
+        roll = self._should_roll_0dte()
         expiry = self._resolve_expiry(index_name, ref_date=ref_date)
 
         contract = self._contracts.get((index_name, expiry, opt, strike))
         if contract is not None:
             return contract
 
-        # Secondary search across all cached expiries for the same symbol, option type, and strike
-        for (sym, exp, opt_t, stk), c in self._contracts.items():
-            if sym == index_name and opt_t == opt and stk == strike:
-                logger.info(
-                    "Matched contract %s across alternative expiry (%s -> %s)",
-                    c.tradingsymbol,
-                    expiry,
-                    exp,
-                )
-                return c
+        # Secondary search across cached expiries (respecting 0-DTE roll rule when enabled)
+        cached_matches = sorted(
+            [
+                (exp, c)
+                for (sym, exp, opt_t, stk), c in self._contracts.items()
+                if sym == index_name and opt_t == opt and stk == strike
+            ],
+            key=lambda item: item[0],
+        )
+        for exp, c in cached_matches:
+            if roll and exp <= today:
+                continue
+            logger.info(
+                "Matched contract %s across alternative expiry (%s -> %s)",
+                c.tradingsymbol,
+                expiry,
+                exp,
+            )
+            return c
 
         # Live Shoonya SearchScrip fallback if missing from cache (only when session/mock is available)
         if allow_searchscrip and (
@@ -546,6 +623,7 @@ class InstrumentMapper:
                 )
                 resp = self.client.searchscrip(exchange=spec.opt_exchange, searchtext=f"{index_name} {strike}")
                 values = resp.get("values", []) if isinstance(resp, dict) else []
+                discovered: List[Tuple[date, InstrumentContract]] = []
                 for item in values:
                     if item.get("instname") in {"OPTIDX", "OPTFUT"} and (item.get("optt") or "").strip().upper() == opt:
                         if self._is_excluded_contract_item(index_name, item):
@@ -570,12 +648,22 @@ class InstrumentMapper:
                                 expiry=exp_dt,
                             )
                             self._contracts[(index_name, exp_dt, opt, strike)] = live_contract
-                            logger.info(
-                                "Discovered live contract via searchscrip: %s (token=%s)",
-                                live_contract.tradingsymbol,
-                                live_contract.token,
-                            )
-                            return live_contract
+                            discovered.append((exp_dt, live_contract))
+                if discovered:
+                    discovered.sort(key=lambda item: item[0])
+                    picked = next((c for e, c in discovered if e == expiry), None)
+                    if picked is None:
+                        if roll:
+                            picked = next((c for e, c in discovered if e > today), None)
+                        else:
+                            picked = next((c for e, c in discovered if e >= today), discovered[0][1])
+                    if picked is not None:
+                        logger.info(
+                            "Discovered live contract via searchscrip: %s (token=%s)",
+                            picked.tradingsymbol,
+                            picked.token,
+                        )
+                        return picked
             except Exception as exc:
                 logger.warning("Live searchscrip fallback error for %s: %s", index_name, exc)
 
@@ -617,8 +705,14 @@ class InstrumentMapper:
             key=lambda item: item.strike,
         )
         if not all_chain:
+            cur_today = ref_date or datetime.now(IST).date()
+            roll = self._should_roll_0dte()
             alt_exps = sorted(
-                {exp for (sym, exp, opt_t, _stk) in self._contracts if sym == index_name and opt_t == opt}
+                {
+                    exp
+                    for (sym, exp, opt_t, _stk) in self._contracts
+                    if sym == index_name and opt_t == opt and (not roll or exp > cur_today)
+                }
             )
             if alt_exps:
                 pick_exp = alt_exps[0]

@@ -174,6 +174,10 @@ class StrategyConfigRequest(BaseModel):
     nifty_target_premium: Optional[float] = None
     banknifty_target_premium: Optional[float] = None
     sensex_target_premium: Optional[float] = None
+    nifty_itm_offset: Optional[int] = None
+    banknifty_itm_offset: Optional[int] = None
+    sensex_itm_offset: Optional[int] = None
+    roll_0dte_to_next_expiry: Optional[bool] = None
     use_weekday_schedule: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
@@ -233,6 +237,10 @@ class BacktestRunRequest(BaseModel):
     use_weekday_schedule: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
+    nifty_itm_offset: Optional[int] = None
+    banknifty_itm_offset: Optional[int] = None
+    sensex_itm_offset: Optional[int] = None
+    roll_0dte_to_next_expiry: Optional[bool] = None
 
 
 def create_app(orchestrator: Any) -> FastAPI:
@@ -667,11 +675,15 @@ def create_app(orchestrator: Any) -> FastAPI:
                 bool(req.use_weekday_schedule)
                 if req.use_weekday_schedule is not None
                 else (
-                    bool(cfg.get("use_weekday_schedule", False))
+                    bool(cfg.get("use_weekday_schedule", True))
                     if (req.use_live_gates and strat_prof_val == "NIFTY_04011_ST")
                     else False
                 )
             )
+            nf_itm_val = max(0, int(pick("nifty_itm_offset", 200)))
+            bnf_itm_val = max(0, int(pick("banknifty_itm_offset", 300)))
+            sx_itm_val = max(0, int(pick("sensex_itm_offset", 300)))
+            roll_0dte_val = bool(pick("roll_0dte_to_next_expiry", True))
             eff_wd_map = (
                 req.index_weekdays
                 if req.index_weekdays is not None
@@ -740,6 +752,10 @@ def create_app(orchestrator: Any) -> FastAPI:
                 gann_stop_atr_mult=float(pick("gann_stop_atr_mult", 0.5)),
                 option_candle_store=getattr(orchestrator, "option_candles", None),
                 use_real_options=bool(req.use_real_options),
+                nifty_itm_offset=nf_itm_val,
+                banknifty_itm_offset=bnf_itm_val,
+                sensex_itm_offset=sx_itm_val,
+                roll_0dte_to_next_expiry=roll_0dte_val,
             )
             trades.sort(key=lambda t: (t["date"], t["in_t"]))
             summary = compute_metrics(trades)
@@ -773,6 +789,10 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "combined_profit_lock_start_mtm": float(pick("combined_profit_lock_start_mtm", 8000.0)),
                 "combined_profit_lock_step_mtm": float(pick("combined_profit_lock_step_mtm", 4000.0)),
                 "combined_profit_lock_ratio": float(pick("combined_profit_lock_ratio", 0.50)),
+                "nifty_itm_offset": nf_itm_val,
+                "banknifty_itm_offset": bnf_itm_val,
+                "sensex_itm_offset": sx_itm_val,
+                "roll_0dte_to_next_expiry": roll_0dte_val,
                 "start_date": req.start_date or (trades[0]["date"] if trades else data_meta.get("coverage_start", "")),
                 "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
                 "data_source": data_meta["source"],

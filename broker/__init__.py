@@ -4,6 +4,7 @@ from broker.auth import ShoonyaAuthenticator, parse_oauth_code_from_url, should_
 from broker.instrument_mapper import (
     InstrumentContract,
     InstrumentMapper,
+    compute_itm_strike,
     estimate_option_delta,
     get_target_expiry,
     round_to_strike,
@@ -15,6 +16,7 @@ __all__ = [
     "InstrumentMapper",
     "ShoonyaAuthenticator",
     "ShoonyaClient",
+    "compute_itm_strike",
     "estimate_option_delta",
     "get_target_expiry",
     "parse_oauth_code_from_url",

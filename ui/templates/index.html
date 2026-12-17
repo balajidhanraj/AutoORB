@@ -156,7 +156,7 @@
           <img src="/static/icon-192.png" alt="AutoORB" class="w-8 h-8 rounded-xl object-cover shadow-[0_0_16px_rgba(var(--v2-accent-rgb),0.45)]"/>
           <div class="flex flex-col min-w-0">
             <span class="font-headline-md text-[16px] font-bold tracking-tight text-on-surface leading-none">AutoORB</span>
-            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">All-Day &bull; 3 Indices</span>
+            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">Plan B &bull; ITM (-200/-300)</span>
           </div>
         </div>
         <span class="tt-brainfx" title="AutoORB Live Engine"><span></span><span></span><span></span></span>
@@ -772,7 +772,7 @@
                   <span>Live Gates</span>
                 </label>
                 <label class="inline-flex items-center gap-1 font-label-caps text-[10px] text-profit font-bold cursor-pointer">
-                  <input id="bt-run-weekday-sched" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
+                  <input id="bt-run-weekday-sched" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500 rounded"/>
                   <span>Plan B (Wed 0.75%)</span>
                 </label>
                 <div class="flex flex-wrap items-center gap-1.5 w-full pt-1 border-t border-outline-variant/20">
@@ -1191,6 +1191,9 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Stop ATR Mult</label><input id="cfg-nf-stop" type="number" step="0.1" min="0.1" max="3" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NIFTY Target Prem (₹)</label><input id="cfg-nf-prem" type="number" step="10" min="0" max="2000" placeholder="0=ATM" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF Target Prem (₹)</label><input id="cfg-bnf-prem" type="number" step="25" min="0" max="5000" placeholder="600 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">NF ITM Offset (pts)</label><input id="cfg-nf-itm" type="number" step="50" min="0" max="1000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF ITM Offset (pts)</label><input id="cfg-bnf-itm" type="number" step="100" min="0" max="2000" placeholder="300 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">SX ITM Offset (pts)</label><input id="cfg-sx-itm" type="number" step="100" min="0" max="2000" placeholder="300 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">09:15 Band %</label><input id="cfg-04011-pct" type="number" step="0.0001" min="0.1" max="2.0" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">0.4011 Max/Day</label><input id="cfg-04011-max" type="number" min="1" max="5" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE After IST</label><input id="cfg-04011-be-after" type="time" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
@@ -1202,6 +1205,7 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">Comb Lock %</label><input id="cfg-comb-ratio" type="number" step="5" min="10" max="95" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-label-caps">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-roll-0dte" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"/>0-DTE → Next Expiry Roll</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-comb-enabled" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"/>Combined Profit Lock</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-hybrid" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NIFTY HTF Hybrid</label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="cfg-nf-emabody" type="checkbox" class="w-3.5 h-3.5 accent-indigo-500"/>NF EMA+Body</label>
@@ -2356,7 +2360,17 @@
                   : (prof === 'NIFTY_04011_ST' && idxList.length === 1 && hasSx)
                     ? `SENSEX ${lotN}L ₹${sxCapK}k Cap`
                     : `${idxList.join('+')} ${lotN} Lots • ₹${Math.round(Number(meta.daily_loss_limit ?? 10000) / 1000)}k Cap`;
-            subEl.textContent = `${cov} • ${capTxt}${beTxt} • ${srcLbl}`;
+            const schedTag = (prof === 'NIFTY_04011_ST')
+              ? (meta.use_weekday_schedule === false ? 'All-Day' : 'Plan B (Wed 0.75%)')
+              : '';
+            const nfItm = Number(meta.nifty_itm_offset ?? 0);
+            const bnfItm = Number(meta.banknifty_itm_offset ?? 0);
+            const sxItm = Number(meta.sensex_itm_offset ?? 0);
+            const itmTag = (nfItm > 0 || bnfItm > 0 || sxItm > 0)
+              ? ` • ITM (-${nfItm}/-${bnfItm}/-${sxItm})`
+              : '';
+            const rollTag = meta.roll_0dte_to_next_expiry ? ' • 0-DTE Roll' : '';
+            subEl.textContent = `${cov}${schedTag ? ' • ' + schedTag : ''} • ${capTxt}${itmTag}${rollTag}${beTxt} • ${srcLbl}`;
           }
         }
       }
@@ -3075,6 +3089,10 @@
         setV('cfg-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
         setV('cfg-nf-prem', cfg.nifty_target_premium ?? 0);
         setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 0);
+        setV('cfg-nf-itm', cfg.nifty_itm_offset ?? 200);
+        setV('cfg-bnf-itm', cfg.banknifty_itm_offset ?? 300);
+        setV('cfg-sx-itm', cfg.sensex_itm_offset ?? 300);
+        setC('cfg-roll-0dte', cfg.roll_0dte_to_next_expiry !== false);
         setV('cfg-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('cfg-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
         setV('cfg-04011-be-after', cfg.nifty_04011_be_after_time || '12:00');
@@ -3112,6 +3130,10 @@
             tuesday_expiry_boost: false,
             nifty_target_premium: 0,
             banknifty_target_premium: 0,
+            nifty_itm_offset: 200,
+            banknifty_itm_offset: 300,
+            sensex_itm_offset: 300,
+            roll_0dte_to_next_expiry: true,
             max_weekly_losses: 0,
             nifty_04011_pct: 0.4011,
             nifty_04011_max_trades_per_day: 1,
@@ -3193,6 +3215,10 @@
             nifty_htf_stop_atr_mult: Number(document.getElementById('cfg-nf-stop').value),
             nifty_target_premium: Number(document.getElementById('cfg-nf-prem').value),
             banknifty_target_premium: Number(document.getElementById('cfg-bnf-prem').value),
+            nifty_itm_offset: Number(document.getElementById('cfg-nf-itm').value),
+            banknifty_itm_offset: Number(document.getElementById('cfg-bnf-itm').value),
+            sensex_itm_offset: Number(document.getElementById('cfg-sx-itm').value),
+            roll_0dte_to_next_expiry: document.getElementById('cfg-roll-0dte').checked,
             nifty_04011_pct: Number(document.getElementById('cfg-04011-pct').value),
             nifty_04011_max_trades_per_day: Number(document.getElementById('cfg-04011-max').value),
             nifty_04011_be_after_time: document.getElementById('cfg-04011-be-after').value.trim() || '12:00',
