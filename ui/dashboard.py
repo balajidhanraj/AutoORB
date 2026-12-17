@@ -109,6 +109,19 @@ class WeekdayScheduleRequest(BaseModel):
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
 
 
+class OptionArchiveRecordRequest(BaseModel):
+    lookback_days: int = 1
+    strike_radius: int = 6
+    indices: Optional[List[str]] = None
+
+
+class OptionArchiveImportRequest(BaseModel):
+    file_path: str
+    source: str = "KAGGLE_CSV"
+    default_index: Optional[str] = None
+    resample_to_5m: bool = True
+
+
 class StrategyConfigRequest(BaseModel):
     orb_start_time: Optional[str] = None
     orb_window_minutes: Optional[int] = None
@@ -172,6 +185,7 @@ class BacktestRunRequest(BaseModel):
     lookback_days: Optional[int] = None
     data_source: str = "AUTO"
     force_refresh: bool = False
+    use_real_options: bool = True
     lots: Optional[int] = None
     capital: Optional[float] = None
     orb_start_time: Optional[str] = None
@@ -724,10 +738,15 @@ def create_app(orchestrator: Any) -> FastAPI:
                 gann_warmup_minutes=int(pick("gann_warmup_minutes", 15)),
                 gann_use_htf_view_protection=bool(pick("gann_use_htf_view_protection", True)),
                 gann_stop_atr_mult=float(pick("gann_stop_atr_mult", 0.5)),
+                option_candle_store=getattr(orchestrator, "option_candles", None),
+                use_real_options=bool(req.use_real_options),
             )
             trades.sort(key=lambda t: (t["date"], t["in_t"]))
             summary = compute_metrics(trades)
             insights = compute_backtest_insights(trades, capital=eff_cap)
+            real_cnt = sum(1 for t in trades if t.get("price_source") == "REAL_OPTION")
+            hyb_cnt = sum(1 for t in trades if t.get("price_source") == "HYBRID")
+            bs_cnt = max(0, len(trades) - real_cnt - hyb_cnt)
             meta = {
                 "strategy_profile": strat_prof_val,
                 "entry_start_time": str(entry_start_val),
@@ -758,6 +777,10 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
                 "data_source": data_meta["source"],
                 "data_meta": data_meta,
+                "use_real_options": bool(req.use_real_options),
+                "real_option_trades": real_cnt,
+                "hybrid_option_trades": hyb_cnt,
+                "bs_model_trades": bs_cnt,
                 "summary": summary,
             }
             app.state.last_backtest_result = {
@@ -841,6 +864,48 @@ def create_app(orchestrator: Any) -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=master_alpha_backtest_180d.csv"},
         )
+
+    @app.get("/api/options/archive/stats")
+    def api_option_archive_stats() -> JSONResponse:
+        store = getattr(orchestrator, "option_candles", None)
+        if store is None:
+            return JSONResponse(status_code=503, content={"ok": False, "error": "Option archive store unavailable"})
+        return JSONResponse(content=store.get_archive_stats())
+
+    @app.post("/api/options/archive/record")
+    def api_option_archive_record(payload: Optional[OptionArchiveRecordRequest] = None) -> JSONResponse:
+        req = payload or OptionArchiveRecordRequest()
+        if not hasattr(orchestrator, "run_option_candle_archive"):
+            return JSONResponse(status_code=503, content={"ok": False, "error": "Recorder unavailable"})
+        res = orchestrator.run_option_candle_archive(
+            lookback_days=int(req.lookback_days or 1),
+            strike_radius=int(req.strike_radius or 6),
+            indices=req.indices,
+        )
+        store = getattr(orchestrator, "option_candles", None)
+        stats = store.get_archive_stats() if store is not None else {}
+        return JSONResponse(
+            status_code=200 if res.get("ok") else 500,
+            content={**res, "stats": stats},
+        )
+
+    @app.post("/api/options/archive/import")
+    def api_option_archive_import(payload: OptionArchiveImportRequest) -> JSONResponse:
+        store = getattr(orchestrator, "option_candles", None)
+        if store is None:
+            return JSONResponse(status_code=503, content={"ok": False, "error": "Option archive store unavailable"})
+        try:
+            res = store.import_option_file(
+                payload.file_path,
+                source=payload.source,
+                default_index=payload.default_index,
+                resample_to_5m=bool(payload.resample_to_5m),
+            )
+            return JSONResponse(content={**res, "stats": store.get_archive_stats()})
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except Exception as exc:
+            return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
 
     @app.post("/api/broker/connect")
     def api_broker_connect(payload: BrokerConnectRequest) -> JSONResponse:

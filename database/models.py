@@ -239,3 +239,28 @@ class BrokerPositionRecord(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class OptionCandleRecord(Base):
+    """5-minute real historical option OHLCV + OI bar recorded from Shoonya or CSV/Parquet imports."""
+
+    __tablename__ = "option_candles"
+
+    candle_key = Column(String(160), primary_key=True)
+    session_date = Column(String(10), nullable=False, index=True)
+    bar_ts = Column(String(32), nullable=False, index=True)
+    index_name = Column(String(16), nullable=False, index=True)
+    expiry = Column(String(10), nullable=False, default="", index=True)
+    strike = Column(Integer, nullable=False, index=True)
+    option_type = Column(String(4), nullable=False, index=True)
+    interval = Column(String(8), nullable=False, default="5m")
+    exch = Column(String(8), nullable=False, default="")
+    tsym = Column(String(64), nullable=False, default="", index=True)
+    open = Column(Float, nullable=False, default=0.0)
+    high = Column(Float, nullable=False, default=0.0)
+    low = Column(Float, nullable=False, default=0.0)
+    close = Column(Float, nullable=False, default=0.0)
+    volume = Column(Integer, nullable=False, default=0)
+    oi = Column(Integer, nullable=False, default=0)
+    source = Column(String(32), nullable=False, default="SHOONYA_TPSERIES")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+

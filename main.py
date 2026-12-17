@@ -39,6 +39,7 @@ from engine.candle_builder import Candle, CandleBuilder
 from engine.risk_manager import SLIPPAGE_BENCHMARKS, RiskManager
 from engine.strategy_orb import ORBStrategy
 from services.broker_archive_store import BrokerArchiveStore
+from services.option_candle_store import OptionCandleStore
 from services.runtime_state_store import RuntimeStateStore
 from ui.dashboard import create_app
 from utils.logger import get_logger, get_recent_logs, setup_logging
@@ -119,6 +120,7 @@ class TradingSystemOrchestrator:
         self._user_mutated_state: bool = False
 
         self.broker_archive = BrokerArchiveStore(self.settings.data_dir)
+        self.option_candles = OptionCandleStore(self.settings.data_dir)
         self.state_store = RuntimeStateStore(self.settings.data_dir)
         self.auth.register_token_persist_callback(self._on_token_persisted)
         self.risk_manager.register_state_change_callback(self._on_risk_state_changed)
@@ -210,7 +212,7 @@ class TradingSystemOrchestrator:
         today_str = today.strftime("%Y-%m-%d")
         with self._lock:
             token_payload = self.auth.export_token_payload()
-            durable_milestones = ("reset", "auth", "scanner_alert", "squareoff", "eod_report")
+            durable_milestones = ("reset", "auth", "scanner_alert", "squareoff", "option_archive", "eod_report")
             done_today = [k for k in durable_milestones if self._milestone_done.get(k) == today]
             overrides_today = {
                 k: [v[0].strftime("%Y-%m-%d"), str(v[1]), v[2].strftime("%H:%M:%S")]
@@ -392,7 +394,7 @@ class TradingSystemOrchestrator:
                     self.risk_manager.halt_reason = dr.get("halt_reason")
 
                 for mk in state.get("milestones_done") or []:
-                    if mk in ("reset", "auth", "scanner_alert", "squareoff", "eod_report"):
+                    if mk in ("reset", "auth", "scanner_alert", "squareoff", "option_archive", "eod_report"):
                         self._milestone_done[str(mk)] = today
 
                 ov_map = state.get("milestone_overrides") or {}
@@ -524,6 +526,7 @@ class TradingSystemOrchestrator:
             "orb_lock": self.settings.orb_end_time,
             "scanner": entry_start,
             "squareoff": self.settings.auto_squareoff_time,
+            "option_archive": getattr(self.settings, "option_archive_time", dt_time(15, 32, 0)),
             "eod_report": self.settings.eod_report_time,
         }
         return mapping.get(key)
@@ -1340,6 +1343,33 @@ class TradingSystemOrchestrator:
                 lines.append(f"• {b}")
         text = "\n".join(lines)
         return text[:3800]
+
+    def run_option_candle_archive(
+        self,
+        lookback_days: int = 1,
+        strike_radius: int = 6,
+        indices: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Any]:
+        """Record real 5m OHLCV+OI Shoonya option candles for active ATM+-N contracts into DB."""
+        eff_indices = tuple(indices) if indices else ("NIFTY", "BANKNIFTY", "SENSEX")
+        hints: Dict[str, float] = {}
+        for idx_k, spec in INDEX_SPECS.items():
+            px = self.client.get_ltp(spec.spot_key) or self.strategy.get_state(idx_k).last_spot
+            if px and float(px) > 0:
+                hints[idx_k] = float(px)
+        try:
+            return self.option_candles.record_active_contracts_from_shoonya(
+                self.client,
+                self.mapper,
+                indices=eff_indices,
+                lookback_days=lookback_days,
+                strike_radius=strike_radius,
+                interval="5",
+                spot_hints=hints,
+            )
+        except Exception as exc:
+            logger.warning("Real option candle archive error: %s", exc)
+            return {"ok": False, "error": str(exc), "bars_upserted": 0}
 
     def run_eod_report(self) -> Path:
         csv_path = self.risk_manager.export_daily_trades_csv()
@@ -2499,6 +2529,12 @@ class TradingSystemOrchestrator:
                 self.run_eod_squareoff()
                 self._mark_milestone("squareoff", today)
 
+            opt_arch_t = getattr(self.settings, "option_archive_time", dt_time(15, 32, 0))
+            if current_t >= opt_arch_t and self._milestone_ready("option_archive", today, current_t):
+                logger.info("Scheduled %s IST Real Option Candle Recorder triggered", opt_arch_t.strftime("%H:%M"))
+                self.run_option_candle_archive(lookback_days=1, strike_radius=6)
+                self._mark_milestone("option_archive", today)
+
             if current_t >= self.settings.eod_report_time and self._milestone_ready("eod_report", today, current_t):
                 self.run_eod_report()
                 self._mark_milestone("eod_report", today)
@@ -2598,6 +2634,10 @@ class TradingSystemOrchestrator:
         self._stop_event.set()
         if self._loop_thread is not None and self._loop_thread.is_alive():
             self._loop_thread.join(timeout=3.0)
+        try:
+            self.option_candles.close()
+        except Exception:
+            pass
         self.notifier.stop()
 
     @staticmethod
@@ -3319,6 +3359,8 @@ class TradingSystemOrchestrator:
             "telegram_enabled": self.notifier.enabled,
             "remote_state_synced": bool(getattr(self.state_store, "remote_load_ok", False)),
             "broker_archive_last_sync": self.broker_archive.last_archive_time_ist,
+            "option_archive_last_sync": self.option_candles.last_record_time_ist,
+            "option_archive_summary": self.option_candles.last_record_summary,
             "public_ip": self.public_ip,
             "previous_public_ip": self.previous_public_ip,
             "last_synced_backup_ip": self.auth.last_synced_backup_ip or self.public_ip,

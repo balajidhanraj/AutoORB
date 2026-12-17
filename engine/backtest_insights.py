@@ -443,6 +443,9 @@ def run_strategy_backtest(
     use_weekday_schedule: bool = False,
     index_weekdays: Optional[Dict[str, Sequence[str]]] = None,
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None,
+    real_option_bars: Optional[Dict[Tuple[Any, ...], Tuple[float, float, float, float]]] = None,
+    option_candle_store: Any = None,
+    use_real_options: bool = True,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -505,6 +508,18 @@ def run_strategy_backtest(
         comb_step = float(combined_profit_lock_step_mtm or 4000.0)
         comb_ratio = float(combined_profit_lock_ratio or 0.50)
 
+        eff_real_bars = real_option_bars
+        if use_real_options and eff_real_bars is None and option_candle_store is not None:
+            try:
+                eff_real_bars = option_candle_store.load_candles_lookup(
+                    start_date=start_date,
+                    end_date=end_date,
+                    indices=valid_indices,
+                    interval="5m",
+                )
+            except Exception:
+                eff_real_bars = None
+
         if (banknifty_uncapped or sensex_uncapped) and len(valid_indices) > 1:
             per_idx_caps = {
                 idx: (0.0 if uncapped_map.get(idx, False) else float(daily_loss_limit or 0.0))
@@ -531,6 +546,7 @@ def run_strategy_backtest(
                 combined_profit_lock_start=comb_start,
                 combined_profit_lock_step=comb_step,
                 combined_profit_lock_ratio=comb_ratio,
+                real_option_bars=eff_real_bars,
             )
             raw_trades = sorted(raw_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
         else:
@@ -559,6 +575,7 @@ def run_strategy_backtest(
                 combined_profit_lock_start=comb_start,
                 combined_profit_lock_step=comb_step,
                 combined_profit_lock_ratio=comb_ratio,
+                real_option_bars=eff_real_bars,
             )
 
         out: List[Dict[str, Any]] = []

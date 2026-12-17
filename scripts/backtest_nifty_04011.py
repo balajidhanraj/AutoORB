@@ -570,9 +570,27 @@ def run_portfolio_daily_cap_backtest(
     combined_profit_lock_start: float = 0.0,
     combined_profit_lock_step: float = 4000.0,
     combined_profit_lock_ratio: float = 0.50,
+    real_option_bars: Optional[Dict[Tuple[Any, ...], Tuple[float, float, float, float]]] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Profit Lock with per-index or portfolio caps."""
     holidays = set(NSE_HOLIDAYS_2026)
+
+    def _lookup_real_bar(
+        idx_k: str,
+        exp_d: date,
+        strike_i: int,
+        side_s: str,
+        bar_ts: datetime,
+    ) -> Optional[Tuple[float, float, float, float]]:
+        if not real_option_bars:
+            return None
+        ts_ist = bar_ts.astimezone(IST) if bar_ts.tzinfo is not None else IST.localize(bar_ts)
+        return (
+            real_option_bars.get((idx_k, exp_d, strike_i, side_s, ts_ist))
+            or real_option_bars.get((idx_k, None, strike_i, side_s, ts_ist))
+            or real_option_bars.get((idx_k, exp_d, strike_i, side_s, bar_ts))
+            or real_option_bars.get((idx_k, None, strike_i, side_s, bar_ts))
+        )
     by_day_idx: Dict[str, Dict[date, Dict[datetime, Candle]]] = {}
     all_days: set[date] = set()
     for idx in indices:
@@ -627,6 +645,13 @@ def run_portfolio_daily_cap_backtest(
             realized_net_today += net_v
             realized_gross_today += gross_v
             realized_gross_by_idx[idx_k] += gross_v
+            rb_cnt = int(pos_d.get("real_bars", 0))
+            bb_cnt = int(pos_d.get("bs_bars", 0))
+            px_src = (
+                "REAL_OPTION"
+                if (rb_cnt > 0 and bb_cnt == 0)
+                else ("HYBRID" if rb_cnt > 0 else "BS_MODEL")
+            )
             trades.append(
                 {
                     **pos_d["base"],
@@ -638,6 +663,7 @@ def run_portfolio_daily_cap_backtest(
                     "charges": round(chg_v, 2),
                     "net": net_v,
                     "reason": reason_s,
+                    "price_source": px_src,
                 }
             )
             return net_v
@@ -655,13 +681,22 @@ def run_portfolio_daily_cap_backtest(
                     bar = last_bar[idx]
                     v_val = vix_map.get(ts, pos["last_vix"])
                     pos["last_vix"] = v_val
-                    iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
-                    sg = max(0.09, (v_val / 100.0) * iv_mult)
-                    ty = _time_to_expiry_years(ts, expiry_by_idx[idx])
                     sig = pos["side"]
-                    o_close = bs_option_price(bar.close, pos["strike"], ty, sg, sig)
-                    o_low = bs_option_price(bar.low if sig == "CE" else bar.high, pos["strike"], ty, sg, sig)
-                    o_high = bs_option_price(bar.high if sig == "CE" else bar.low, pos["strike"], ty, sg, sig)
+                    real_bar = _lookup_real_bar(idx, expiry_by_idx[idx], int(pos["strike"]), sig, ts)
+                    if real_bar is not None:
+                        _r_op, r_hi, r_lo, r_cl = real_bar
+                        o_close = max(0.5, float(r_cl))
+                        o_low = max(0.5, float(r_lo))
+                        o_high = max(o_low, float(r_hi))
+                        pos["real_bars"] = int(pos.get("real_bars", 0)) + 1
+                    else:
+                        iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
+                        sg = max(0.09, (v_val / 100.0) * iv_mult)
+                        ty = _time_to_expiry_years(ts, expiry_by_idx[idx])
+                        o_close = bs_option_price(bar.close, pos["strike"], ty, sg, sig)
+                        o_low = bs_option_price(bar.low if sig == "CE" else bar.high, pos["strike"], ty, sg, sig)
+                        o_high = bs_option_price(bar.high if sig == "CE" else bar.low, pos["strike"], ty, sg, sig)
+                        pos["bs_bars"] = int(pos.get("bs_bars", 0)) + 1
                     quotes[idx] = (o_close, o_low, o_high, bar)
 
                 # Step A1: Combined Portfolio MTM Stepped Profit Lock (e.g. 8k->4k, 12k->6k, 16k->8k)
@@ -833,11 +868,17 @@ def run_portfolio_daily_cap_backtest(
 
                     spec = BACKTEST_INDEX_SPECS[idx]
                     qty = spec.lot_size * lots
-                    iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
-                    sigma0 = max(0.09, (vix_val / 100.0) * iv_mult)
-                    t0 = _time_to_expiry_years(ts, expiry_by_idx[idx])
                     strike = round_to_strike(bar.close, spec.strike_step)
-                    p0 = bs_option_price(bar.close, strike, t0, sigma0, sig) + ENTRY_SLIPPAGE_PTS
+                    real_in = _lookup_real_bar(idx, expiry_by_idx[idx], strike, sig, ts)
+                    if real_in is not None:
+                        p0 = max(0.5, float(real_in[3])) + ENTRY_SLIPPAGE_PTS
+                        in_real_cnt, in_bs_cnt = 1, 0
+                    else:
+                        iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
+                        sigma0 = max(0.09, (vix_val / 100.0) * iv_mult)
+                        t0 = _time_to_expiry_years(ts, expiry_by_idx[idx])
+                        p0 = bs_option_price(bar.close, strike, t0, sigma0, sig) + ENTRY_SLIPPAGE_PTS
+                        in_real_cnt, in_bs_cnt = 0, 1
                     tsym = format_shoonya_option_symbol(idx, expiry_by_idx[idx], sig, strike)
                     st0_val, st0_dir = st10_4_by_idx[idx].get(ts, (None, 0))
                     desired_dir = 1 if sig == "CE" else -1
@@ -850,6 +891,8 @@ def run_portfolio_daily_cap_backtest(
                         "p0": p0,
                         "peak_mtm": 0.0,
                         "last_vix": vix_val,
+                        "real_bars": in_real_cnt,
+                        "bs_bars": in_bs_cnt,
                         "base": {
                             "index_name": idx,
                             "date": d.isoformat(),
@@ -876,15 +919,24 @@ def run_portfolio_daily_cap_backtest(
         for idx, pos in list(open_pos.items()):
             bar = last_bar[idx]
             ts_last = bar.timestamp
-            v_val = vix_map.get(ts_last, pos["last_vix"])
-            iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
-            sg = max(0.09, (v_val / 100.0) * iv_mult)
-            ty = _time_to_expiry_years(ts_last, expiry_by_idx[idx])
-            exit_px = bs_option_price(bar.close, pos["strike"], ty, sg, pos["side"])
+            real_out = _lookup_real_bar(idx, expiry_by_idx[idx], int(pos["strike"]), pos["side"], ts_last)
+            if real_out is not None:
+                exit_px = max(0.5, float(real_out[3]))
+                pos["real_bars"] = int(pos.get("real_bars", 0)) + 1
+            else:
+                v_val = vix_map.get(ts_last, pos["last_vix"])
+                iv_mult = 1.12 if idx == "BANKNIFTY" else 1.0
+                sg = max(0.09, (v_val / 100.0) * iv_mult)
+                ty = _time_to_expiry_years(ts_last, expiry_by_idx[idx])
+                exit_px = bs_option_price(bar.close, pos["strike"], ty, sg, pos["side"])
+                pos["bs_bars"] = int(pos.get("bs_bars", 0)) + 1
             pts = exit_px - pos["p0"]
             gross = pos["qty"] * pts
             chg = calculate_transaction_charges(pos["qty"] * pos["p0"], pos["qty"] * exit_px)
             net = round(gross - chg, 2)
+            rb_cnt = int(pos.get("real_bars", 0))
+            bb_cnt = int(pos.get("bs_bars", 0))
+            px_src = "REAL_OPTION" if (rb_cnt > 0 and bb_cnt == 0) else ("HYBRID" if rb_cnt > 0 else "BS_MODEL")
             trades.append(
                 {
                     **pos["base"],
@@ -896,6 +948,7 @@ def run_portfolio_daily_cap_backtest(
                     "charges": round(chg, 2),
                     "net": net,
                     "reason": "EOD_SQUAREOFF",
+                    "price_source": px_src,
                 }
             )
         open_pos.clear()
