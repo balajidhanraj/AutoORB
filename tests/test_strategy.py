@@ -4186,7 +4186,7 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
 
 
 def test_inject_oauth_header_clears_stale_quick_susertoken(tmp_path: Path) -> None:
-    """Verify injectOAuthHeader and update_credentials overwrite stale QuickAuth tokens."""
+    """Verify injectOAuthHeader preserves _quick_susertoken when ws_susertoken is omitted, and clears when ws_susertoken='' or empty update_credentials."""
     from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
 
     api = CompatibleNorenApi(user_id="FA53975")
@@ -4197,14 +4197,27 @@ def test_inject_oauth_header_clears_stale_quick_susertoken(tmp_path: Path) -> No
         "FA53975",
         susertoken="NEW_SUSER_TOK",
         use_bearer=True,
+        ws_susertoken="NEW_QUICK_TOK",
     )
-    assert api._quick_susertoken == "NEW_SUSER_TOK"
+    assert api._quick_susertoken == "NEW_QUICK_TOK"
     assert api.susertoken == "NEW_SUSER_TOK"
     assert api.access_token == "NEW_BEARER_TOK"
 
-    api.injectOAuthHeader("NEW_BEARER_2", "FA53975", "FA53975", use_bearer=True)
+    # Calling injectOAuthHeader without ws_susertoken preserves the QuickAuth WS token
+    api.injectOAuthHeader(
+        "NEW_BEARER_2",
+        "FA53975",
+        "FA53975",
+        susertoken="OAUTH_SUSER_2",
+        use_bearer=True,
+    )
+    assert api._quick_susertoken == "NEW_QUICK_TOK"
+    assert api.susertoken == "OAUTH_SUSER_2"
+
+    # Passing ws_susertoken="" explicitly clears it
+    api.injectOAuthHeader("NEW_BEARER_3", "FA53975", "FA53975", use_bearer=True, ws_susertoken="")
     assert api._quick_susertoken == ""
-    assert api.susertoken == "NEW_BEARER_2"
+    assert api.susertoken == "NEW_BEARER_3"
 
     settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975", shoonya_access_token="")
     client = ShoonyaClient(settings, raw_api=api)

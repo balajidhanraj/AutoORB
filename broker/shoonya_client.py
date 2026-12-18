@@ -221,10 +221,6 @@ class CompatibleNorenApi:
                 self.susertoken = access_token
             if ws_susertoken is not None:
                 self._quick_susertoken = str(ws_susertoken).strip()
-            elif susertoken:
-                self._quick_susertoken = str(susertoken).strip()
-            else:
-                self._quick_susertoken = ""
             self.username = user_id
             self.account_id = account_id or user_id
             if use_bearer and access_token:
@@ -567,10 +563,6 @@ class CompatibleNorenApi:
                         if socket_open_callback:
                             socket_open_callback()
                     else:
-                        try:
-                            _ws.close()
-                        except Exception:
-                            pass
                         if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
                             return
                         if attempt_idx == 0:
@@ -578,6 +570,11 @@ class CompatibleNorenApi:
                                 "Shoonya WebSocket handshake returned %s (attempt 1); retrying in 1.5s...",
                                 data,
                             )
+                            self._ws_app = None
+                            try:
+                                _ws.close()
+                            except Exception:
+                                pass
 
                             def _delayed_retry() -> None:
                                 time.sleep(0.05 if os.getenv("PYTEST_CURRENT_TEST") else 1.5)
@@ -589,6 +586,10 @@ class CompatibleNorenApi:
                                 daemon=True,
                             ).start()
                             return
+                        try:
+                            _ws.close()
+                        except Exception:
+                            pass
                         logger.warning(
                             "Shoonya WebSocket auth rejected after retry: %s; triggering urgent re-auth...",
                             data,
@@ -608,13 +609,13 @@ class CompatibleNorenApi:
                     order_update_callback(data)
 
             def _on_error(_ws: Any, error: Any) -> None:
-                if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                if my_gen != self._ws_gen or self._ws_app is None or _ws is not self._ws_app:
                     return
                 if socket_error_callback:
                     socket_error_callback(error)
 
             def _on_close(_ws: Any, *_args: Any) -> None:
-                if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                if my_gen != self._ws_gen or self._ws_app is None or _ws is not self._ws_app:
                     return
                 self._ws_connected = False
                 if socket_close_callback:

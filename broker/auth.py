@@ -157,6 +157,7 @@ class ShoonyaAuthenticator:
         self.last_synced_backup_ip: str = ""
         self.last_ip_sync_status: str = "MONITORING"
         self.last_ip_sync_time: Optional[str] = None
+        self._last_login_monotonic: float = 0.0
         self._token_persist_callback: Optional[Callable[[Dict[str, Any]], None]] = None
 
     def register_token_persist_callback(
@@ -654,9 +655,12 @@ class ShoonyaAuthenticator:
             return None
 
         attempts = max(1, min(3, int(max_attempts)))
+        entered_m = time.monotonic()
         with _AUTH_FLOW_LOCK:
-            # Double-check cache after acquiring single-flight lock so concurrent callers
-            # immediately reuse a token refreshed by the thread that ran first.
+            # Double-check whether another thread completed a fresh login while we waited on _AUTH_FLOW_LOCK.
+            if self._last_login_monotonic >= entered_m and self.settings.shoonya_access_token:
+                logger.info("Reusing fresh Shoonya OAuth token obtained by concurrent login")
+                return self.settings.shoonya_access_token
             if not force_refresh:
                 cached = self.load_cached_token()
                 if cached:
@@ -668,6 +672,7 @@ class ShoonyaAuthenticator:
                 try:
                     logger.info("Starting Shoonya OAuth 2.0 login attempt %d/%d", attempt, attempts)
                     token = self.login_via_selenium()
+                    self._last_login_monotonic = time.monotonic()
                     logger.info("Shoonya OAuth Login Successful")
                     if self.notifier and notify_on_success:
                         self.notifier.send_async("Shoonya OAuth Login Successful")

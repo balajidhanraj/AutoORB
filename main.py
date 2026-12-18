@@ -981,7 +981,14 @@ class TradingSystemOrchestrator:
                 self.claim_broker_session(reason="MANUAL_OAUTH_LOGIN")
             else:
                 return None
-        token = self.auth.ensure_authenticated(force_refresh=force_refresh)
+        with self._reauth_lock:
+            token = self.auth.ensure_authenticated(force_refresh=force_refresh)
+            if token:
+                now_ok = time.monotonic()
+                self._last_reauth_time = now_ok
+                self._last_reauth_success_time = now_ok
+                self._last_reauth_ok = True
+                self._token_generation += 1
         if token:
             self.client.get_live_broker_snapshot(force=True)
             if self.settings.mode == "LIVE":
