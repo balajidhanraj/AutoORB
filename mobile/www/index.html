@@ -247,6 +247,18 @@
     <!-- GLOBAL MOBILE LIVE EXECUTION ALERT BANNER -->
     <div id="m-exec-alert-banner" class="hidden mx-3 mt-2 mb-1 px-3 py-2.5 rounded-xl bg-error-container/50 border-2 border-loss flex flex-col gap-1.5 shadow-lg"></div>
 
+    <!-- GLOBAL MOBILE SESSION TRANSFERRED STANDBY BANNER -->
+    <div id="m-transfer-banner" class="hidden mx-3 mt-2 mb-1 px-3 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/60 flex items-center justify-between gap-2 shadow-md">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="material-symbols-outlined text-[18px] text-amber-tactical shrink-0">swap_horiz</span>
+        <div class="min-w-0">
+          <div class="font-label-caps text-[10px] text-amber-tactical font-bold">SESSION TRANSFERRED</div>
+          <div id="m-transfer-reason" class="font-data-mono-sm text-[11px] text-on-surface break-all">--</div>
+        </div>
+      </div>
+      <button onclick="mReclaimSession()" type="button" class="px-2.5 py-1 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps text-[10px] font-bold shrink-0">TAKE OVER</button>
+    </div>
+
     <!-- GLOBAL MOBILE SYSTEM HALT BANNER (Visible across ALL mobile tabs) -->
     <div id="m-global-halt-banner" class="hidden mx-3 mt-2 mb-1 px-3 py-2.5 rounded-xl bg-error-container/35 border border-loss/60 flex items-center justify-between gap-2 shadow-md">
       <div class="flex items-center gap-2 min-w-0">
@@ -1323,6 +1335,20 @@
           }
         }
 
+        const mTransferBanner = document.getElementById('m-transfer-banner');
+        const mTransferRsn = document.getElementById('m-transfer-reason');
+        const mSessOwn = snap.session_ownership || {};
+        if (mTransferBanner) {
+          if (mSessOwn.transferred) {
+            const act = mSessOwn.active_owner || {};
+            const ownerHost = act.host || act.instance_id || 'another instance';
+            if (mTransferRsn) mTransferRsn.textContent = `Yielded to ${ownerHost}. WS/auto-reauth paused here.`;
+            mTransferBanner.classList.remove('hidden');
+          } else {
+            mTransferBanner.classList.add('hidden');
+          }
+        }
+
         const mGlobalHalt = document.getElementById('m-global-halt-banner');
         const mGlobalHaltRsn = document.getElementById('m-global-halt-reason');
         const wgMobGlobal = snap.weekly_guard || {};
@@ -2341,6 +2367,16 @@
           snap = r.snapshot || snap;
           renderMobile();
           A.showToast(r.message || 'Strategy indices updated', r.ok ? 'info' : 'warn');
+        } catch (e) { A.showToast(e.message, 'error'); }
+      };
+
+      window.mReclaimSession = async () => {
+        try {
+          A.showToast('Reclaiming broker session onto this instance...');
+          const r = await A.postJson('/api/session/reclaim', {});
+          if (r.snapshot) snap = r.snapshot;
+          renderMobile();
+          A.showToast(r.message || 'Session reclaimed', r.ok ? 'info' : 'warn');
         } catch (e) { A.showToast(e.message, 'error'); }
       };
 

@@ -255,6 +255,18 @@
     <!-- GLOBAL LIVE EXECUTION ALERT BANNER (Visible whenever broker exit / SL / orphan mismatch occurs) -->
     <div id="desk-exec-alert-banner" class="hidden mb-3.5 px-4 py-3 rounded-xl bg-error-container/50 border-2 border-loss flex flex-col gap-2 shadow-xl"></div>
 
+    <!-- GLOBAL SESSION TRANSFERRED STANDBY BANNER -->
+    <div id="desk-transfer-banner" class="hidden mb-3.5 px-4 py-3 rounded-xl bg-amber-500/15 border border-amber-500/60 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="material-symbols-outlined text-[20px] text-amber-tactical shrink-0">swap_horiz</span>
+        <div class="min-w-0">
+          <span class="font-label-caps text-amber-tactical font-bold uppercase tracking-wider block">STANDBY — BROKER SESSION TRANSFERRED</span>
+          <span id="desk-transfer-banner-reason" class="font-data-mono-sm text-on-surface break-all">--</span>
+        </div>
+      </div>
+      <button onclick="handleReclaimSession()" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary-fixed font-label-caps font-bold cursor-pointer shrink-0">TAKE OVER SESSION</button>
+    </div>
+
     <!-- GLOBAL SYSTEM HALT BANNER (Visible across ALL desktop tabs whenever halted) -->
     <div id="desk-halt-banner" class="hidden mb-3.5 px-4 py-3 rounded-xl bg-error-container/30 border border-loss/60 flex flex-wrap items-center justify-between gap-3 shadow-lg">
       <div class="flex items-center gap-2.5 min-w-0">
@@ -1664,6 +1676,21 @@
           }
         }
 
+        const deskTransferBanner = document.getElementById('desk-transfer-banner');
+        const deskTransferReason = document.getElementById('desk-transfer-banner-reason');
+        const sessOwn = snap.session_ownership || {};
+        if (deskTransferBanner) {
+          if (sessOwn.transferred) {
+            const act = sessOwn.active_owner || {};
+            const ownerHost = act.host || act.instance_id || 'another instance';
+            const ownerIp = act.public_ip ? ` (${act.public_ip})` : '';
+            if (deskTransferReason) deskTransferReason.textContent = `Active broker connection moved to ${ownerHost}${ownerIp}. WS & auto-reauth paused here to avoid 401 conflicts.`;
+            deskTransferBanner.classList.remove('hidden');
+          } else {
+            deskTransferBanner.classList.add('hidden');
+          }
+        }
+
         const deskHaltBanner = document.getElementById('desk-halt-banner');
         const deskHaltReason = document.getElementById('desk-halt-banner-reason');
         const wgGlobal = snap.weekly_guard || {};
@@ -2912,6 +2939,16 @@
           snap = r.snapshot || snap;
           renderAll();
           A.showToast(r.message || 'Restored dynamic auto max loss');
+        } catch (e) { A.showToast(e.message, 'error'); }
+      };
+
+      window.handleReclaimSession = async () => {
+        try {
+          A.showToast('Reclaiming broker session onto this instance...');
+          const r = await A.postJson('/api/session/reclaim', {});
+          if (r.snapshot) snap = r.snapshot;
+          renderAll();
+          A.showToast(r.message || 'Session reclaimed', r.ok ? 'info' : 'warn');
         } catch (e) { A.showToast(e.message, 'error'); }
       };
 

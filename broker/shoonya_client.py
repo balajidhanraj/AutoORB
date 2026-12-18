@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 import uuid
@@ -88,6 +89,7 @@ class CompatibleNorenApi:
         self._ws_app: Optional[websocket.WebSocketApp] = None
         self._ws_thread: Optional[threading.Thread] = None
         self._ws_connected = False
+        self._ws_gen: int = 0
         self._reauth_callback: Optional[Callable[..., bool]] = None
 
     def _invoke_reauth(self, urgent: bool = False, failed_token: str = "") -> bool:
@@ -128,6 +130,7 @@ class CompatibleNorenApi:
         uid = user_id.strip().upper()
         self.username = uid
         self.account_id = self.account_id or uid
+        self._quick_susertoken = ""
         if client_id and client_id != self.secret_key and len(client_id) != 64:
             cid = client_id
         else:
@@ -207,6 +210,7 @@ class CompatibleNorenApi:
         account_id: str,
         susertoken: str = "",
         use_bearer: bool = True,
+        ws_susertoken: Optional[str] = None,
     ) -> None:  # noqa: N802
         with self._http_lock:
             self._use_bearer = bool(use_bearer and access_token)
@@ -215,6 +219,12 @@ class CompatibleNorenApi:
                 self.susertoken = susertoken
             else:
                 self.susertoken = access_token
+            if ws_susertoken is not None:
+                self._quick_susertoken = str(ws_susertoken).strip()
+            elif susertoken:
+                self._quick_susertoken = str(susertoken).strip()
+            else:
+                self._quick_susertoken = ""
             self.username = user_id
             self.account_id = account_id or user_id
             if use_bearer and access_token:
@@ -319,7 +329,9 @@ class CompatibleNorenApi:
                 )
                 reauth_attempted = True
                 if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
-                    return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
+                    if not os.getenv("PYTEST_CURRENT_TEST"):
+                        time.sleep(0.4)
+                    return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=True)
 
             if res is None:
                 if resp.status_code == 404 and endpoint in ("PositionBook", "OrderBook", "TradeBook", "Holdings"):
@@ -341,7 +353,9 @@ class CompatibleNorenApi:
                         )
                         reauth_attempted = True
                         if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
-                            return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
+                            if not os.getenv("PYTEST_CURRENT_TEST"):
+                                time.sleep(0.4)
+                            return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=True)
             return res
         except requests.HTTPError as exc:
             if (
@@ -357,7 +371,9 @@ class CompatibleNorenApi:
                     is_order_critical,
                 )
                 if self._invoke_reauth(urgent=is_order_critical, failed_token=used_token):
-                    return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=False)
+                    if not os.getenv("PYTEST_CURRENT_TEST"):
+                        time.sleep(0.4)
+                    return self._post(endpoint, body, _retry=False, _allow_jkey_fallback=True)
             raise
 
     def get_limits(self, _retry: bool = True) -> Dict[str, Any]:
@@ -499,77 +515,137 @@ class CompatibleNorenApi:
         socket_close_callback: Optional[Callable[[], None]] = None,
         socket_error_callback: Optional[Callable[[Any], None]] = None,
     ) -> None:
-        def _on_open(ws: Any) -> None:
-            token_to_send = (
-                getattr(self, "_quick_susertoken", "")
-                or getattr(self, "susertoken", "")
-                or self.access_token
-            )
-            connect_msg = {
-                "t": "c",
-                "uid": self.username,
-                "actid": self.account_id,
-                "susertoken": token_to_send,
-                "source": "API",
-            }
-            ws.send(json.dumps(connect_msg))
+        self._ws_gen += 1
+        my_gen = self._ws_gen
 
-        def _on_message(_ws: Any, message: str) -> None:
-            try:
-                data = json.loads(message)
-            except Exception:
+        def _get_candidate_tokens() -> List[str]:
+            seen: List[str] = []
+            for raw in (
+                getattr(self, "_quick_susertoken", ""),
+                getattr(self, "susertoken", ""),
+                getattr(self, "access_token", ""),
+            ):
+                tok = str(raw or "").strip()
+                if tok and tok not in seen:
+                    seen.append(tok)
+            return seen
+
+        def _connect_with_candidates(attempt_idx: int = 0) -> None:
+            if my_gen != self._ws_gen:
                 return
-            msg_type = data.get("t")
-            if msg_type in {"ck", "ak"}:
-                if data.get("s") in ("OK", "Ok"):
-                    self._ws_connected = True
-                    logger.info("Shoonya WebSocket handshake confirmed (%s=OK)", msg_type)
-                    if socket_open_callback:
-                        socket_open_callback()
-                else:
-                    logger.error("Shoonya WebSocket auth rejected: %s", data)
-                    if self._reauth_callback:
-                        logger.warning("Shoonya WebSocket auth rejected; triggering background re-auth...")
-                        threading.Thread(target=self._reauth_callback, name="ws-auth-refresh", daemon=True).start()
-                    if socket_error_callback:
-                        socket_error_callback(data)
-            elif msg_type in {"tk", "tf", "dk", "df"} and subscribe_callback:
-                subscribe_callback(data)
-            elif msg_type in {"om"} and order_update_callback:
-                order_update_callback(data)
+            candidates = _get_candidate_tokens()
+            sent_token = candidates[min(attempt_idx, len(candidates) - 1)] if candidates else ""
 
-        def _on_error(_ws: Any, error: Any) -> None:
-            if socket_error_callback:
-                socket_error_callback(error)
+            def _on_open(ws: Any) -> None:
+                if my_gen != self._ws_gen or (self._ws_app is not None and ws is not self._ws_app):
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                    return
+                connect_msg = {
+                    "t": "c",
+                    "uid": self.username,
+                    "actid": self.account_id,
+                    "susertoken": sent_token,
+                    "source": "API",
+                }
+                ws.send(json.dumps(connect_msg))
 
-        def _on_close(_ws: Any, *_args: Any) -> None:
-            self._ws_connected = False
-            if socket_close_callback:
-                socket_close_callback()
+            def _on_message(_ws: Any, message: str) -> None:
+                if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                    return
+                try:
+                    data = json.loads(message)
+                except Exception:
+                    return
+                msg_type = data.get("t")
+                if msg_type in {"ck", "ak"}:
+                    if data.get("s") in ("OK", "Ok"):
+                        self._ws_connected = True
+                        logger.info("Shoonya WebSocket handshake confirmed (%s=OK)", msg_type)
+                        if socket_open_callback:
+                            socket_open_callback()
+                    else:
+                        try:
+                            _ws.close()
+                        except Exception:
+                            pass
+                        if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                            return
+                        if attempt_idx == 0:
+                            logger.info(
+                                "Shoonya WebSocket handshake returned %s (attempt 1); retrying in 1.5s...",
+                                data,
+                            )
 
-        self._ws_app = websocket.WebSocketApp(
-            self.websocket_url,
-            on_open=_on_open,
-            on_message=_on_message,
-            on_error=_on_error,
-            on_close=_on_close,
-        )
-        self._ws_thread = threading.Thread(
-            target=self._ws_app.run_forever,
-            kwargs={"ping_interval": 20, "ping_timeout": 10},
-            name="shoonya-ws",
-            daemon=True,
-        )
-        self._ws_thread.start()
+                            def _delayed_retry() -> None:
+                                time.sleep(0.05 if os.getenv("PYTEST_CURRENT_TEST") else 1.5)
+                                _connect_with_candidates(attempt_idx=1)
+
+                            threading.Thread(
+                                target=_delayed_retry,
+                                name="ws-handshake-retry",
+                                daemon=True,
+                            ).start()
+                            return
+                        logger.warning(
+                            "Shoonya WebSocket auth rejected after retry: %s; triggering urgent re-auth...",
+                            data,
+                        )
+                        if self._reauth_callback:
+                            threading.Thread(
+                                target=self._invoke_reauth,
+                                kwargs={"urgent": True, "failed_token": sent_token},
+                                name="ws-auth-refresh",
+                                daemon=True,
+                            ).start()
+                        if socket_error_callback:
+                            socket_error_callback(data)
+                elif msg_type in {"tk", "tf", "dk", "df"} and subscribe_callback:
+                    subscribe_callback(data)
+                elif msg_type in {"om"} and order_update_callback:
+                    order_update_callback(data)
+
+            def _on_error(_ws: Any, error: Any) -> None:
+                if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                    return
+                if socket_error_callback:
+                    socket_error_callback(error)
+
+            def _on_close(_ws: Any, *_args: Any) -> None:
+                if my_gen != self._ws_gen or (self._ws_app is not None and _ws is not self._ws_app):
+                    return
+                self._ws_connected = False
+                if socket_close_callback:
+                    socket_close_callback()
+
+            self._ws_app = websocket.WebSocketApp(
+                self.websocket_url,
+                on_open=_on_open,
+                on_message=_on_message,
+                on_error=_on_error,
+                on_close=_on_close,
+            )
+            self._ws_thread = threading.Thread(
+                target=self._ws_app.run_forever,
+                kwargs={"ping_interval": 20, "ping_timeout": 10},
+                name="shoonya-ws",
+                daemon=True,
+            )
+            self._ws_thread.start()
+
+        _connect_with_candidates(attempt_idx=0)
 
     def close_websocket(self) -> None:
+        self._ws_gen += 1
+        self._ws_connected = False
         if self._ws_app is not None:
             try:
                 self._ws_app.close()
             except Exception:
                 pass
             self._ws_app = None
-            self._ws_connected = False
 
     def subscribe(self, instrument: Any) -> None:
         if self._ws_app is None or not self._ws_connected:
@@ -590,6 +666,9 @@ class ShoonyaClient:
         self.subscribed_tokens: set[str] = set()
         self.last_tick_monotonic: float = 0.0
         self.ws_connected: bool = False
+        self.session_paused: bool = False
+        self.session_pause_reason: str = ""
+        self._ws_gen: int = 0
 
         # Paper simulator state
         self._paper_orders: Dict[str, Dict[str, Any]] = {}
@@ -638,16 +717,40 @@ class ShoonyaClient:
             if hasattr(self.api, "_reauth_callback"):
                 self.api._reauth_callback = callback
 
-    def reconnect_websocket(self) -> None:
-        """Close existing WebSocket and restart connection with fresh session credentials."""
-        logger.info("Restarting Shoonya WebSocket connection with fresh credentials...")
+    def close_websocket(self) -> None:
+        """Close any open WebSocket connection cleanly and invalidate stale callbacks."""
         with self._lock:
+            self._ws_gen += 1
             self.ws_connected = False
         try:
             if hasattr(self.api, "close_websocket"):
                 self.api.close_websocket()
         except Exception:
             pass
+
+    def pause_session(self, reason: str = "Session transferred to another instance") -> None:
+        """Pause broker WebSocket and REST activity cleanly when another instance owns the session."""
+        with self._lock:
+            self.session_paused = True
+            self.session_pause_reason = str(reason or "Session transferred to another instance")
+            self._broker_snapshot_cache = None
+            self._broker_snapshot_ts = 0.0
+        self.close_websocket()
+
+    def resume_session(self) -> None:
+        """Resume broker WebSocket and REST activity when this instance owns the session."""
+        with self._lock:
+            self.session_paused = False
+            self.session_pause_reason = ""
+            self._broker_snapshot_cache = None
+            self._broker_snapshot_ts = 0.0
+
+    def reconnect_websocket(self) -> None:
+        """Close existing WebSocket and restart connection with fresh session credentials."""
+        if self.session_paused:
+            return
+        logger.info("Restarting Shoonya WebSocket connection with fresh credentials...")
+        self.close_websocket()
         self.start_websocket()
 
     def register_symbol_token(self, tradingsymbol: str, exchange: str, token: str) -> None:
@@ -676,7 +779,15 @@ class ShoonyaClient:
 
     def start_websocket(self) -> None:
         """Connect to Shoonya WebSocket and begin streaming subscribed tokens."""
+        if self.session_paused:
+            return
+        with self._lock:
+            self._ws_gen += 1
+            my_gen = self._ws_gen
+
         def _on_tick(tick: Dict[str, Any]) -> None:
+            if self.session_paused or my_gen != self._ws_gen:
+                return
             exch = tick.get("e", "")
             tok = tick.get("tk", "")
             key = f"{exch}|{tok}" if exch and tok else ""
@@ -696,6 +807,8 @@ class ShoonyaClient:
                     logger.error("Tick listener error: %s", exc)
 
         def _on_order_update(order_msg: Dict[str, Any]) -> None:
+            if self.session_paused or my_gen != self._ws_gen:
+                return
             for listener in list(self._order_listeners):
                 try:
                     listener(order_msg)
@@ -703,6 +816,8 @@ class ShoonyaClient:
                     logger.error("Order listener error: %s", exc)
 
         def _on_open() -> None:
+            if self.session_paused or my_gen != self._ws_gen:
+                return
             with self._lock:
                 self.ws_connected = True
                 self.last_tick_monotonic = time.monotonic()
@@ -716,10 +831,14 @@ class ShoonyaClient:
 
         def _on_close() -> None:
             with self._lock:
+                if my_gen != self._ws_gen:
+                    return
                 self.ws_connected = False
             logger.warning("Shoonya WebSocket closed")
 
         def _on_error(err: Any) -> None:
+            if my_gen != self._ws_gen:
+                return
             logger.error("Shoonya WebSocket error: %s", err)
 
         self.api.start_websocket(
@@ -742,6 +861,8 @@ class ShoonyaClient:
 
     def check_ws_watchdog(self, now_ist: Optional[datetime] = None) -> bool:
         """Reconnect WebSocket if disconnected or truly stalled during an active NSE trading day."""
+        if self.session_paused:
+            return False
         dt = now_ist or datetime.now(IST)
         if not is_nse_trading_day(dt.date()):
             return False
@@ -1027,6 +1148,8 @@ class ShoonyaClient:
                     self.api.access_token = ""
                 if hasattr(self.api, "susertoken"):
                     self.api.susertoken = ""
+                if hasattr(self.api, "_quick_susertoken"):
+                    self.api._quick_susertoken = ""
                 if hasattr(self.api, "_use_bearer"):
                     self.api._use_bearer = False
                 sess = getattr(self.api, "_session", None)
@@ -1057,6 +1180,9 @@ class ShoonyaClient:
             "books_complete": True,
             "error": "",
         }
+        if self.session_paused:
+            empty_snapshot["error"] = self.session_pause_reason or "Session transferred to another instance"
+            return empty_snapshot
         if not (getattr(self.api, "access_token", "") or getattr(self.api, "susertoken", "")):
             return empty_snapshot
 

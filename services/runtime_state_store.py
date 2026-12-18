@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -234,3 +235,147 @@ class RuntimeStateStore:
                 f"{type(exc).__name__}: {exc}",
             )
             return False
+
+    def _kv_local_path(self, key: str) -> Path:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(key or "default").strip())
+        return self.data_dir / f"kv_{safe}.json"
+
+    def _write_kv_local(self, key: str, serialized: str) -> None:
+        path = self._kv_local_path(key)
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp_path.write_text(serialized, encoding="utf-8")
+            os.replace(tmp_path, path)
+
+    def _read_kv_local(self, key: str) -> Optional[Dict[str, Any]]:
+        path = self._kv_local_path(key)
+        with self._lock:
+            if not path.exists():
+                return None
+            try:
+                parsed = json.loads(path.read_text(encoding="utf-8"))
+                return parsed if isinstance(parsed, dict) else None
+            except Exception as exc:
+                logger.debug("Failed reading local KV key %s: %s", key, exc)
+                return None
+
+    async def _read_key_remote_async(self, key: str) -> Optional[Dict[str, Any]]:
+        eng = self._ensure_engine()
+        stmt = text("SELECT state_json FROM system_runtime_state WHERE key = :k")
+        try:
+            async with eng.connect() as conn:
+                res = await conn.execute(stmt, {"k": key})
+                row = res.first()
+            self._table_ready = True
+        except Exception as exc:
+            err_lower = str(exc).lower()
+            if (
+                "system_runtime_state" in err_lower
+                or "does not exist" in err_lower
+                or "undefinedtable" in type(exc).__name__.lower()
+            ):
+                await self._ensure_table_async()
+                return None
+            raise
+        if not row or not row[0]:
+            return None
+        parsed = json.loads(str(row[0]))
+        return parsed if isinstance(parsed, dict) else None
+
+    async def _write_key_remote_async(self, key: str, serialized: str) -> None:
+        await self._ensure_table_async()
+        eng = self._ensure_engine()
+        stmt = text(
+            """
+            INSERT INTO system_runtime_state (key, state_json, updated_at)
+            VALUES (:k, :s, CURRENT_TIMESTAMP)
+            ON CONFLICT (key) DO UPDATE
+            SET state_json = EXCLUDED.state_json,
+                updated_at = CURRENT_TIMESTAMP
+            """
+        )
+        async with eng.begin() as conn:
+            await conn.execute(stmt, {"k": key, "s": serialized})
+
+    async def _heartbeat_key_remote_async(
+        self, key: str, expected_instance_id: str, serialized: str
+    ) -> bool:
+        await self._ensure_table_async()
+        eng = self._ensure_engine()
+        needle = f'%"instance_id": "{expected_instance_id}"%'
+        stmt = text(
+            """
+            UPDATE system_runtime_state
+            SET state_json = :s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE key = :k AND state_json LIKE :needle
+            """
+        )
+        async with eng.begin() as conn:
+            res = await conn.execute(stmt, {"k": key, "s": serialized, "needle": needle})
+            return int(getattr(res, "rowcount", 0) or 0) > 0
+
+    def read_key_sync(self, key: str, timeout: float = 5.0) -> Optional[Dict[str, Any]]:
+        """Read a secondary coordination key synchronously (remote Postgres when enabled, else local)."""
+        if self._remote_enabled and self._loop is not None:
+            try:
+                fut = asyncio.run_coroutine_threadsafe(
+                    self._read_key_remote_async(key), self._loop
+                )
+                return fut.result(timeout=timeout)
+            except Exception as exc:
+                logger.debug("Remote KV read failed for %s: %s", key, exc)
+                return None
+        return self._read_kv_local(key)
+
+    def write_key_sync(self, key: str, payload: Dict[str, Any], timeout: float = 5.0) -> bool:
+        """Write a secondary coordination key synchronously (remote Postgres + local mirror)."""
+        serialized = json.dumps(payload, indent=2, sort_keys=True)
+        try:
+            self._write_kv_local(key, serialized)
+        except Exception as exc:
+            logger.debug("Local KV write failed for %s: %s", key, exc)
+        if not self._remote_enabled or self._loop is None:
+            return True
+        try:
+            fut = asyncio.run_coroutine_threadsafe(
+                self._write_key_remote_async(key, serialized), self._loop
+            )
+            fut.result(timeout=timeout)
+            return True
+        except Exception as exc:
+            logger.warning("Remote KV write failed for %s: %s", key, exc)
+            return False
+
+    def heartbeat_key_sync(
+        self,
+        key: str,
+        expected_instance_id: str,
+        payload: Dict[str, Any],
+        timeout: float = 5.0,
+    ) -> bool:
+        """Conditionally update coordination lease only if `expected_instance_id` still owns it."""
+        serialized = json.dumps(payload, indent=2, sort_keys=True)
+        if self._remote_enabled and self._loop is not None:
+            try:
+                fut = asyncio.run_coroutine_threadsafe(
+                    self._heartbeat_key_remote_async(key, expected_instance_id, serialized),
+                    self._loop,
+                )
+                ok = bool(fut.result(timeout=timeout))
+                if ok:
+                    try:
+                        self._write_kv_local(key, serialized)
+                    except Exception:
+                        pass
+                return ok
+            except Exception as exc:
+                logger.debug("Remote KV heartbeat failed for %s: %s", key, exc)
+                return True
+        with self._lock:
+            current = self._read_kv_local(key)
+            if current is not None and str(current.get("instance_id") or "") != str(expected_instance_id):
+                return False
+            self._write_kv_local(key, serialized)
+            return True

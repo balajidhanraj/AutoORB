@@ -367,12 +367,26 @@ def create_app(orchestrator: Any) -> FastAPI:
 
     @app.post("/api/oauth-login")
     def api_oauth_login() -> JSONResponse:
-        token = orchestrator.run_daily_login(force_refresh=True)
+        try:
+            token = orchestrator.run_daily_login(force_refresh=True, claim_if_transferred=True)
+        except TypeError:
+            token = orchestrator.run_daily_login(force_refresh=True)
         return JSONResponse(
             content={
                 "ok": bool(token),
                 "oauth_status": orchestrator.auth.last_login_status,
                 "token_date": orchestrator.auth.last_token_date,
+            }
+        )
+
+    @app.post("/api/session/reclaim")
+    def api_reclaim_session() -> JSONResponse:
+        ok, msg = orchestrator.reclaim_broker_session()
+        return JSONResponse(
+            content={
+                "ok": bool(ok),
+                "message": msg,
+                "snapshot": orchestrator.get_status_snapshot(),
             }
         )
 

@@ -6,9 +6,11 @@ import argparse
 import inspect
 import os
 import re
+import socket
 import threading
 import time
 import urllib.request
+import uuid
 from datetime import date, datetime, time as dt_time, timedelta
 from typing import Any, Dict, Optional, Tuple
 
@@ -51,7 +53,11 @@ logger = get_logger("main")
 class TradingSystemOrchestrator:
     """Coordinates auth, market data streaming, ORB strategy, risk manager, and IST schedule."""
 
-    def __init__(self, settings: Optional[AppSettings] = None) -> None:
+    def __init__(
+        self,
+        settings: Optional[AppSettings] = None,
+        enable_session_lease: Optional[bool] = None,
+    ) -> None:
         self.settings = settings or load_settings()
         setup_logging(self.settings.log_dir)
 
@@ -122,6 +128,22 @@ class TradingSystemOrchestrator:
         self.broker_archive = BrokerArchiveStore(self.settings.data_dir)
         self.option_candles = OptionCandleStore(self.settings.data_dir)
         self.state_store = RuntimeStateStore(self.settings.data_dir)
+        self.instance_host = (
+            os.getenv("RENDER_SERVICE_NAME")
+            or os.getenv("RENDER_EXTERNAL_HOSTNAME")
+            or socket.gethostname()
+            or "autoorb"
+        ).strip()
+        self.instance_id = f"{self.instance_host}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        if enable_session_lease is not None:
+            self._lease_enabled = bool(enable_session_lease)
+        else:
+            self._lease_enabled = bool(getattr(self.state_store, "_remote_enabled", False))
+        self.session_transferred: bool = False
+        self.session_owner_info: Dict[str, Any] = {}
+        self._last_lease_check_monotonic: float = 0.0
+        self._last_lease_heartbeat_monotonic: float = 0.0
+        self._lease_lock = threading.RLock()
         self.auth.register_token_persist_callback(self._on_token_persisted)
         self.risk_manager.register_state_change_callback(self._on_risk_state_changed)
         restored_token_payload = self._restore_runtime_state()
@@ -136,11 +158,141 @@ class TradingSystemOrchestrator:
             name="public-ip-detect",
             daemon=True,
         ).start()
+        if self._lease_enabled and self.settings.shoonya_user_id:
+            self.claim_broker_session(reason="STARTUP")
         if self.settings.shoonya_user_id:
             try:
                 self.auth.load_cached_token(external_payload=restored_token_payload)
             except Exception as exc:
                 logger.debug("Startup cached token check skipped: %s", exc)
+
+    def _broker_lease_key(self) -> str:
+        uid = (self.settings.shoonya_user_id or "DEFAULT").strip().upper()
+        return f"broker_session_owner:{uid}"[:64]
+
+    def _build_lease_payload(self, reason: str = "HEARTBEAT") -> Dict[str, Any]:
+        now_ist = datetime.now(IST).isoformat()
+        return {
+            "instance_id": self.instance_id,
+            "host": self.instance_host,
+            "public_ip": self.public_ip,
+            "mode": self.settings.mode,
+            "user_id": (self.settings.shoonya_user_id or "").strip().upper(),
+            "reason": reason,
+            "claimed_at": str(self.session_owner_info.get("claimed_at") or now_ist)
+            if self.session_owner_info.get("instance_id") == self.instance_id
+            else now_ist,
+            "heartbeat_at": now_ist,
+            "epoch": time.time(),
+        }
+
+    def claim_broker_session(self, reason: str = "STARTUP") -> bool:
+        """Claim active Shoonya broker session ownership so any older instance yields cleanly."""
+        with self._lease_lock:
+            payload = self._build_lease_payload(reason=reason)
+            ok = True
+            if self._lease_enabled:
+                ok = self.state_store.write_key_sync(self._broker_lease_key(), payload)
+            self.session_transferred = False
+            self.session_owner_info = payload
+            self._last_lease_check_monotonic = time.monotonic()
+            self._last_lease_heartbeat_monotonic = self._last_lease_check_monotonic
+            self.client.resume_session()
+            logger.info(
+                "Claimed Shoonya broker session lease (%s, host=%s, reason=%s, ok=%s)",
+                self.instance_id,
+                self.instance_host,
+                reason,
+                ok,
+            )
+            return ok
+
+    def _yield_broker_session(self, new_owner: Dict[str, Any]) -> None:
+        """Transfer connection to a newly started AutoORB system and pause broker activity here."""
+        with self._lease_lock:
+            new_id = str(new_owner.get("instance_id") or "")
+            if self.session_transferred and str(self.session_owner_info.get("instance_id") or "") == new_id:
+                self.session_owner_info = dict(new_owner)
+                return
+            self.session_transferred = True
+            self.session_owner_info = dict(new_owner)
+            owner_host = str(new_owner.get("host") or new_id or "new-instance")
+            owner_ip = str(new_owner.get("public_ip") or "unknown")
+            self.client.pause_session(f"Session transferred to {owner_host} ({new_id})")
+            self.auth.last_login_status = f"TRANSFERRED ({owner_host})"
+            logger.warning(
+                "Broker session transferred to new AutoORB system %s (%s, ip=%s); "
+                "entering STANDBY_TRANSFERRED mode (WS closed, REST polling & auto-reauth paused).",
+                owner_host,
+                new_id,
+                owner_ip,
+            )
+            if self.notifier and self.notifier.enabled and not os.getenv("PYTEST_CURRENT_TEST"):
+                self.notifier.send_async(
+                    f"<b>🔄 AutoORB Session Transferred</b>\n"
+                    f"This instance (<code>{self.instance_host}</code>) yielded Shoonya "
+                    f"<code>{self.settings.shoonya_user_id}</code> to newly started system "
+                    f"<b>{owner_host}</b> (<code>{owner_ip}</code>).\n"
+                    f"WS &amp; auto-trading paused here to prevent 401 conflicts."
+                )
+
+    def check_session_ownership(self, force: bool = False) -> bool:
+        """Verify this instance still owns the distributed broker session lease."""
+        if not self._lease_enabled or not self.settings.shoonya_user_id:
+            return not self.session_transferred
+        now_m = time.monotonic()
+        with self._lease_lock:
+            if not force and (now_m - self._last_lease_check_monotonic) < 10.0:
+                return not self.session_transferred
+            self._last_lease_check_monotonic = now_m
+            owner = self.state_store.read_key_sync(self._broker_lease_key())
+            if isinstance(owner, dict) and owner.get("instance_id"):
+                owner_id = str(owner.get("instance_id") or "")
+                if owner_id != self.instance_id:
+                    self._yield_broker_session(owner)
+                    return False
+                if self.session_transferred:
+                    self.session_transferred = False
+                    self.client.resume_session()
+                self.session_owner_info = dict(owner)
+                if (now_m - self._last_lease_heartbeat_monotonic) >= 60.0:
+                    hb_payload = self._build_lease_payload(reason="HEARTBEAT")
+                    kept = self.state_store.heartbeat_key_sync(
+                        self._broker_lease_key(),
+                        self.instance_id,
+                        hb_payload,
+                    )
+                    self._last_lease_heartbeat_monotonic = now_m
+                    if not kept:
+                        latest = self.state_store.read_key_sync(self._broker_lease_key())
+                        if (
+                            isinstance(latest, dict)
+                            and latest.get("instance_id")
+                            and str(latest["instance_id"]) != self.instance_id
+                        ):
+                            self._yield_broker_session(latest)
+                            return False
+                    else:
+                        self.session_owner_info = hb_payload
+            return not self.session_transferred
+
+    def reclaim_broker_session(self) -> Tuple[bool, str]:
+        """Manually reclaim broker session ownership back onto this AutoORB instance."""
+        self.claim_broker_session(reason="MANUAL_RECLAIM")
+        if self.settings.shoonya_user_id:
+            try:
+                self.run_daily_login(force_refresh=True)
+            except Exception as exc:
+                logger.warning("Session reclaim login note: %s", exc)
+            try:
+                self.run_ws_connect_and_backfill()
+            except Exception as exc:
+                logger.warning("Session reclaim WS note: %s", exc)
+            try:
+                self.client.get_live_broker_snapshot(force=True)
+            except Exception:
+                pass
+        return True, f"Reclaimed Shoonya broker session on {self.instance_host}."
 
     def _on_token_persisted(self, _payload: Dict[str, Any]) -> None:
         self._persist_runtime_state(sync=False, force_remote=False)
@@ -162,6 +314,8 @@ class TradingSystemOrchestrator:
         sync: bool = False,
     ) -> Dict[str, Any]:
         """In LIVE mode, capture all Shoonya broker limits, orders, trades, positions, and holdings to DB."""
+        if self.session_transferred:
+            return {"stored": False, "reason": "session_transferred"}
         if self.settings.mode != "LIVE":
             return {"stored": False, "reason": "not_live_mode"}
         try:
@@ -690,6 +844,8 @@ class TradingSystemOrchestrator:
 
     def _on_raw_tick(self, tick: Dict[str, Any]) -> None:
         """Route incoming Shoonya WebSocket ticks to Spot CandleBuilders or active options."""
+        if self.session_transferred:
+            return
         exch = str(tick.get("e") or "")
         tok = str(tick.get("tk") or "")
         key = f"{exch}|{tok}"
@@ -744,6 +900,8 @@ class TradingSystemOrchestrator:
         all_closed_candles: list[Candle],
     ) -> None:
         """Evaluate closed 5-minute spot candles for ORB + VWAP + RSI breakout."""
+        if self.session_transferred:
+            return
         vix = self.client.get_ltp(INDIA_VIX_KEY)
         if vix is None:
             try:
@@ -813,7 +971,16 @@ class TradingSystemOrchestrator:
             if not all(self.strategy.get_state(n).is_locked for n in INDEX_SPECS):
                 self.run_lock_orb(now_ist)
 
-    def run_daily_login(self, force_refresh: bool = False) -> Optional[str]:
+    def run_daily_login(
+        self,
+        force_refresh: bool = False,
+        claim_if_transferred: bool = False,
+    ) -> Optional[str]:
+        if self.session_transferred:
+            if claim_if_transferred:
+                self.claim_broker_session(reason="MANUAL_OAUTH_LOGIN")
+            else:
+                return None
         token = self.auth.ensure_authenticated(force_refresh=force_refresh)
         if token:
             self.client.get_live_broker_snapshot(force=True)
@@ -1079,6 +1246,8 @@ class TradingSystemOrchestrator:
         return self.mapper.refresh_instrument_cache()
 
     def run_ws_connect_and_backfill(self) -> None:
+        if self.session_transferred:
+            return
         pos_tokens = [
             f"{p.contract.exchange}|{p.contract.token}"
             for p in list(self.risk_manager.positions.values())
@@ -1351,6 +1520,8 @@ class TradingSystemOrchestrator:
         indices: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """Record real 5m OHLCV+OI Shoonya option candles for active ATM+-N contracts into DB."""
+        if self.session_transferred:
+            return {"ok": False, "error": "session_transferred", "bars_upserted": 0}
         eff_indices = tuple(indices) if indices else ("NIFTY", "BANKNIFTY", "SENSEX")
         hints: Dict[str, float] = {}
         for idx_k, spec in INDEX_SPECS.items():
@@ -1453,6 +1624,11 @@ class TradingSystemOrchestrator:
             return False
         attempted_auth = False
         try:
+            if not self.check_session_ownership(force=True):
+                logger.info(
+                    "Skipping Shoonya re-auth because broker session was transferred to another instance"
+                )
+                return False
             current_tok = str(
                 getattr(self.client.api, "access_token", "")
                 or getattr(self.client.api, "susertoken", "")
@@ -1571,6 +1747,8 @@ class TradingSystemOrchestrator:
                             susertoken=susertoken,
                         )
                 if not self.client.ws_connected:
+                    if not os.getenv("PYTEST_CURRENT_TEST"):
+                        time.sleep(0.5)
                     self.client.reconnect_websocket()
                     self._backfill_all_indices()
                 self._persist_runtime_state(sync=False)
@@ -2289,6 +2467,8 @@ class TradingSystemOrchestrator:
     def run_minute_signal_check(self, now_ist: Optional[datetime] = None) -> Dict[str, Any]:
         """Evaluate live 1-minute spot/indicator state and trigger qualified entries."""
         dt = now_ist or datetime.now(IST)
+        if self.session_transferred:
+            return {"time": dt.strftime("%H:%M:%S"), "vix": self.client.get_ltp(INDIA_VIX_KEY), "triggered": [], "transferred": True}
         tick_stale = (
             not self.client.ws_connected
             or self.client.last_tick_monotonic <= 0
@@ -2406,6 +2586,8 @@ class TradingSystemOrchestrator:
 
         # Check outbound public IP every 300s (5 min) and auto-sync Shoonya Backup IP if IP changed
         now_mono = time.monotonic()
+        if not self.check_session_ownership(force=False):
+            return
         if now_mono - self._last_ip_check_monotonic >= 300.0:
             self._last_ip_check_monotonic = now_mono
             threading.Thread(
@@ -3418,6 +3600,18 @@ class TradingSystemOrchestrator:
             },
             "halted": self.risk_manager.halted,
             "halt_reason": self.risk_manager.halt_reason,
+            "session_ownership": {
+                "enabled": bool(self._lease_enabled),
+                "is_owner": not bool(self.session_transferred),
+                "transferred": bool(self.session_transferred),
+                "instance_id": self.instance_id,
+                "host": self.instance_host,
+                "active_owner": dict(self.session_owner_info) if self.session_owner_info else {
+                    "instance_id": self.instance_id,
+                    "host": self.instance_host,
+                    "public_ip": self.public_ip,
+                },
+            },
             "execution_alerts": self.risk_manager.get_execution_alerts(),
             "cached_contracts": self.mapper.cached_count,
             "indices": indices_data,

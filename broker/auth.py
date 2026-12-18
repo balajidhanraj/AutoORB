@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import inspect
 import json
 import threading
 import time
@@ -236,29 +237,46 @@ class ShoonyaAuthenticator:
             return None
 
         try:
-            if ws_susertoken and hasattr(self.api, "_quick_susertoken"):
-                self.api._quick_susertoken = ws_susertoken
+            ws_tok = ws_susertoken or susertoken or candidate_token
+            supports_ws_arg = False
+            try:
+                supports_ws_arg = "ws_susertoken" in inspect.signature(self.api.injectOAuthHeader).parameters
+            except (TypeError, ValueError):
+                supports_ws_arg = False
             if not use_bearer:
+                kwargs_hd: Dict[str, Any] = {"susertoken": susertoken or candidate_token, "use_bearer": False}
+                if supports_ws_arg:
+                    kwargs_hd["ws_susertoken"] = ws_tok
                 self.api.injectOAuthHeader(
                     candidate_token,
                     self.settings.shoonya_user_id,
                     self.settings.shoonya_account_id,
-                    susertoken=susertoken or candidate_token,
-                    use_bearer=False,
+                    **kwargs_hd,
                 )
             elif susertoken and susertoken != candidate_token:
+                kwargs_hd = {"susertoken": susertoken}
+                if supports_ws_arg:
+                    kwargs_hd["ws_susertoken"] = ws_tok
                 self.api.injectOAuthHeader(
                     candidate_token,
                     self.settings.shoonya_user_id,
                     self.settings.shoonya_account_id,
-                    susertoken=susertoken,
+                    **kwargs_hd,
                 )
             else:
-                self.api.injectOAuthHeader(
-                    candidate_token,
-                    self.settings.shoonya_user_id,
-                    self.settings.shoonya_account_id,
-                )
+                if supports_ws_arg:
+                    self.api.injectOAuthHeader(
+                        candidate_token,
+                        self.settings.shoonya_user_id,
+                        self.settings.shoonya_account_id,
+                        ws_susertoken=ws_tok,
+                    )
+                else:
+                    self.api.injectOAuthHeader(
+                        candidate_token,
+                        self.settings.shoonya_user_id,
+                        self.settings.shoonya_account_id,
+                    )
             try:
                 limits = self.api.get_limits(_retry=False)
             except TypeError:
@@ -565,13 +583,20 @@ class ShoonyaAuthenticator:
         raw_q = getattr(self.api, "_quick_susertoken", "")
         quick_ws_tok = raw_q.strip() if isinstance(raw_q, str) else ""
         gen_susertoken = str(token_resp.get("susertoken") or quick_ws_tok or access_token).strip()
+        supports_ws_arg = False
         try:
+            supports_ws_arg = "ws_susertoken" in inspect.signature(self.api.injectOAuthHeader).parameters
+        except (TypeError, ValueError):
+            supports_ws_arg = False
+        try:
+            kwargs_login: Dict[str, Any] = {"susertoken": gen_susertoken, "use_bearer": True}
+            if supports_ws_arg:
+                kwargs_login["ws_susertoken"] = quick_ws_tok or gen_susertoken
             self.api.injectOAuthHeader(
                 access_token,
                 self.settings.shoonya_user_id,
                 self.settings.shoonya_account_id,
-                susertoken=gen_susertoken,
-                use_bearer=True,
+                **kwargs_login,
             )
         except TypeError:
             self.api.injectOAuthHeader(

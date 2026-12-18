@@ -4185,6 +4185,189 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         assert orch.settings.roll_0dte_to_next_expiry is False
 
 
+def test_inject_oauth_header_clears_stale_quick_susertoken(tmp_path: Path) -> None:
+    """Verify injectOAuthHeader and update_credentials overwrite stale QuickAuth tokens."""
+    from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
+
+    api = CompatibleNorenApi(user_id="FA53975")
+    api._quick_susertoken = "STALE_0840_QUICK_TOK"
+    api.injectOAuthHeader(
+        "NEW_BEARER_TOK",
+        "FA53975",
+        "FA53975",
+        susertoken="NEW_SUSER_TOK",
+        use_bearer=True,
+    )
+    assert api._quick_susertoken == "NEW_SUSER_TOK"
+    assert api.susertoken == "NEW_SUSER_TOK"
+    assert api.access_token == "NEW_BEARER_TOK"
+
+    api.injectOAuthHeader("NEW_BEARER_2", "FA53975", "FA53975", use_bearer=True)
+    assert api._quick_susertoken == ""
+    assert api.susertoken == "NEW_BEARER_2"
+
+    settings = _make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975", shoonya_access_token="")
+    client = ShoonyaClient(settings, raw_api=api)
+    api._quick_susertoken = "LEAKED"
+    client.update_credentials(settings)
+    assert api._quick_susertoken == ""
+
+
+def test_ws_auth_rejection_retries_alternate_token_before_urgent_reauth(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Verify WS ck=NOT_OK retries alternate token first, ignores stale sockets, and passes urgent=True only after retry fails."""
+    import json as _json
+    import time as _time
+    import websocket
+    from broker.shoonya_client import CompatibleNorenApi, ShoonyaClient
+
+    created_ws: List[Any] = []
+    sent_connects: List[Dict[str, Any]] = []
+    reauth_calls: List[Tuple[bool, str]] = []
+
+    class _FakeWsApp:
+        def __init__(self, url: str, on_open=None, on_message=None, on_error=None, on_close=None) -> None:
+            self.url = url
+            self.on_open = on_open
+            self.on_message = on_message
+            self.on_error = on_error
+            self.on_close = on_close
+            self.closed = False
+            created_ws.append(self)
+
+        def send(self, raw: str) -> None:
+            sent_connects.append(_json.loads(raw))
+
+        def close(self) -> None:
+            self.closed = True
+
+        def run_forever(self, **_kwargs: Any) -> None:
+            if self.on_open:
+                self.on_open(self)
+
+    monkeypatch.setattr(websocket, "WebSocketApp", _FakeWsApp)
+
+    api = CompatibleNorenApi(user_id="FA53975")
+    api.injectOAuthHeader(
+        "ACCESS_TOK_B",
+        "FA53975",
+        "FA53975",
+        susertoken="SUSER_TOK_A",
+        use_bearer=True,
+        ws_susertoken="SUSER_TOK_A",
+    )
+    api._reauth_callback = lambda urgent=False, failed_token="": (
+        reauth_calls.append((urgent, failed_token)) or False
+    )
+
+    client = ShoonyaClient(_make_settings(tmp_path, mode="LIVE", shoonya_user_id="FA53975"), raw_api=api)
+    client.start_websocket()
+    _time.sleep(0.08)
+    assert len(created_ws) == 1
+    assert sent_connects[0]["susertoken"] == "SUSER_TOK_A"
+
+    # First ck=NOT_OK should retry attempt 2 with ACCESS_TOK_B WITHOUT invoking reauth
+    first_ws = created_ws[0]
+    first_ws.on_message(first_ws, _json.dumps({"t": "ck", "s": "NOT_OK"}))
+    _time.sleep(0.15)
+    assert len(created_ws) == 2
+    assert sent_connects[1]["susertoken"] == "ACCESS_TOK_B"
+    assert reauth_calls == []
+
+    # Second socket succeeds (ck=OK), then late _on_close from stale first_ws must NOT flip ws_connected
+    second_ws = created_ws[1]
+    second_ws.on_message(second_ws, _json.dumps({"t": "ck", "s": "OK"}))
+    assert client.ws_connected is True
+    first_ws.on_close(first_ws)
+    assert client.ws_connected is True
+
+    # New WS cycle where both attempts get ck=NOT_OK -> triggers _reauth_callback(urgent=True, failed_token=...)
+    reauth_calls.clear()
+    created_ws.clear()
+    sent_connects.clear()
+    client.start_websocket()
+    _time.sleep(0.08)
+    created_ws[0].on_message(created_ws[0], _json.dumps({"t": "ck", "s": "NOT_OK"}))
+    _time.sleep(0.15)
+    assert len(created_ws) == 2
+    created_ws[1].on_message(created_ws[1], _json.dumps({"t": "ck", "s": "NOT_OK"}))
+    _time.sleep(0.10)
+    assert len(reauth_calls) == 1
+    assert reauth_calls[0][0] is True
+    assert reauth_calls[0][1] == "ACCESS_TOK_B"
+
+
+def test_multi_instance_session_transfer_and_reclaim(tmp_path: Path) -> None:
+    """When another AutoORB instance starts for the same user_id, old instance yields cleanly and can reclaim via UI API."""
+    from fastapi.testclient import TestClient
+    from database.connection import get_db
+    from ui.dashboard import create_app
+
+    shared_dir = tmp_path / "shared_state"
+    s_a = _make_settings(shared_dir, mode="LIVE", shoonya_user_id="FA53975")
+    s_b = _make_settings(shared_dir, mode="LIVE", shoonya_user_id="FA53975")
+
+    orch_a = TradingSystemOrchestrator(settings=s_a, enable_session_lease=True)
+    assert orch_a.check_session_ownership(force=True) is True
+    assert orch_a.session_transferred is False
+
+    # Simulate Instance A having active auth + WS + counting calls
+    reauth_a_calls = {"n": 0}
+    limits_a_calls = {"n": 0}
+    orch_a.auth.ensure_authenticated = lambda **_kw: (reauth_a_calls.__setitem__("n", reauth_a_calls["n"] + 1) or "TOK")
+    orch_a.client.ws_connected = True
+    orig_get_limits = orch_a.client.api.get_limits
+    orch_a.client.api.get_limits = lambda *_a, **_kw: (limits_a_calls.__setitem__("n", limits_a_calls["n"] + 1) or {"stat": "Ok"})
+
+    # Instance B starts against same shared store -> claims lease
+    orch_b = TradingSystemOrchestrator(settings=s_b, enable_session_lease=True)
+    assert orch_b.instance_id != orch_a.instance_id
+    assert orch_b.check_session_ownership(force=True) is True
+
+    # Instance A detects transfer on ownership check AND skips _handle_reauth & REST snapshots
+    assert orch_a.check_session_ownership(force=True) is False
+    assert orch_a.session_transferred is True
+    assert orch_a.client.session_paused is True
+    assert orch_a.client.ws_connected is False
+    assert orch_a._handle_reauth(urgent=True, failed_token="OLD") is False
+    assert reauth_a_calls["n"] == 0
+    snap_paused = orch_a.client.get_live_broker_snapshot(force=True)
+    assert snap_paused["connected"] is False
+    assert "transferred" in snap_paused["error"].lower()
+    assert limits_a_calls["n"] == 0
+
+    status_a = orch_a.get_status_snapshot()
+    assert status_a["session_ownership"]["transferred"] is True
+    assert status_a["session_ownership"]["is_owner"] is False
+    assert status_a["session_ownership"]["active_owner"]["instance_id"] == orch_b.instance_id
+
+    # Restore mock get_limits and stub reclaim login/ws so unit test never touches external network
+    orch_a.client.api.get_limits = orig_get_limits
+    reclaim_calls = {"login": 0, "ws": 0}
+    orch_a.run_daily_login = lambda force_refresh=False, claim_if_transferred=False: (
+        reclaim_calls.__setitem__("login", reclaim_calls["login"] + 1) or "TOK_RECLAIMED"
+    )
+    orch_a.run_ws_connect_and_backfill = lambda: reclaim_calls.__setitem__("ws", reclaim_calls["ws"] + 1)
+    app_a = create_app(orch_a)
+    app_a.dependency_overrides[get_db] = lambda: None
+    with TestClient(app_a) as client_a:
+        res = client_a.post("/api/session/reclaim")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["ok"] is True
+        assert body["snapshot"]["session_ownership"]["is_owner"] is True
+        assert body["snapshot"]["session_ownership"]["transferred"] is False
+    assert reclaim_calls["login"] == 1 and reclaim_calls["ws"] == 1
+
+    assert orch_a.session_transferred is False
+    assert orch_a.client.session_paused is False
+    assert orch_b.check_session_ownership(force=True) is False
+    assert orch_b.session_transferred is True
+    assert orch_b.client.session_paused is True
+
+
+
 
 
 
