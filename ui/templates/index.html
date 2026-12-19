@@ -2542,30 +2542,27 @@
           backtestTrades = res.trades || [];
           backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
-          if (res.broker_archive && Array.isArray(res.broker_archive.by_date) && res.broker_archive.by_date.length && ('nifty_pnl' in res.broker_archive.by_date[0])) {
-            renderDeskBrokerArchive(res.broker_archive);
-          } else {
-            try {
-              const liveArchRes = await fetch('/api/broker/archive?limit=500');
-              if (liveArchRes.ok) {
-                const liveArch = await liveArchRes.json();
-                const s = liveArch.summary || {};
-                renderDeskBrokerArchive({
-                  archived_days: s.archived_days || 0,
-                  total_orders: s.total_orders || 0,
-                  total_trades: s.total_trades || 0,
-                  live_total_pnl: s.total_pnl || 0,
-                  overlap_bt_net_pnl: (res.broker_archive && res.broker_archive.overlap_bt_net_pnl) || 0,
-                  by_date: liveArch.by_date || [],
-                  start_date: liveArch.start_date || '',
-                  end_date: liveArch.end_date || '',
-                });
-              } else if (res.broker_archive) {
-                renderDeskBrokerArchive(res.broker_archive);
-              }
-            } catch (_err) {
-              if (res.broker_archive) renderDeskBrokerArchive(res.broker_archive);
+          // Always fetch full live Postgres broker archive (unclipped by backtest end_date)
+          try {
+            const liveArchRes = await fetch('/api/broker/archive?limit=500');
+            if (liveArchRes.ok) {
+              const liveArch = await liveArchRes.json();
+              const s = liveArch.summary || {};
+              renderDeskBrokerArchive({
+                archived_days: s.archived_days || 0,
+                total_orders: s.total_orders || 0,
+                total_trades: s.total_trades || 0,
+                live_total_pnl: s.total_pnl || 0,
+                overlap_bt_net_pnl: (res.broker_archive && res.broker_archive.overlap_bt_net_pnl) || 0,
+                by_date: liveArch.by_date || [],
+                start_date: liveArch.start_date || '',
+                end_date: liveArch.end_date || '',
+              });
+            } else if (res.broker_archive) {
+              renderDeskBrokerArchive(res.broker_archive);
             }
+          } catch (_err) {
+            if (res.broker_archive) renderDeskBrokerArchive(res.broker_archive);
           }
           if (!backtestTrades.length && !deskBtAutoRan) {
             deskBtAutoRan = true;
