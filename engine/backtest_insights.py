@@ -438,7 +438,8 @@ def run_strategy_backtest(
     combined_profit_lock_start_mtm: float = 8000.0,
     combined_profit_lock_step_mtm: float = 4000.0,
     combined_profit_lock_ratio: float = 0.50,
-    banknifty_uncapped: bool = True,
+    banknifty_uncapped: bool = False,
+    banknifty_daily_loss_cap: Optional[float] = None,
     sensex_uncapped: bool = False,
     use_weekday_schedule: bool = False,
     index_weekdays: Optional[Dict[str, Sequence[str]]] = None,
@@ -524,9 +525,17 @@ def run_strategy_backtest(
             except Exception:
                 eff_real_bars = None
 
-        if (banknifty_uncapped or sensex_uncapped) and len(valid_indices) > 1:
+        if (banknifty_uncapped or sensex_uncapped or banknifty_daily_loss_cap is not None) and len(valid_indices) > 1:
             per_idx_caps = {
-                idx: (0.0 if uncapped_map.get(idx, False) else float(daily_loss_limit or 0.0))
+                idx: (
+                    0.0
+                    if uncapped_map.get(idx, False)
+                    else (
+                        float(banknifty_daily_loss_cap)
+                        if (idx == "BANKNIFTY" and banknifty_daily_loss_cap is not None)
+                        else float(daily_loss_limit or 0.0)
+                    )
+                )
                 for idx in valid_indices
             }
             raw_trades, _ = run_portfolio_daily_cap_backtest(
