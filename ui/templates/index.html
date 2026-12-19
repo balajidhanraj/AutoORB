@@ -2431,21 +2431,49 @@
           rEl.innerHTML = `<div class="p-2.5 rounded-lg bg-surface-container text-on-surface-variant">No live Shoonya broker archive records in ${esc(rng)}. Click <b>SYNC ARCHIVE</b> during/after live sessions to snapshot orders, trades &amp; P&amp;L.</div>`;
           return;
         }
-        rEl.innerHTML = rows.map(row => {
-          const lp = Number(row.total_pnl || 0);
-          const bp = Number(row.bt_net_pnl || 0);
-          const syms = (row.symbols || []).slice(0, 3).join(', ');
-          return `<div class="p-2 rounded-lg bg-surface-container flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="font-bold text-on-surface">${esc(row.date || '')} <span class="font-normal text-on-surface-variant">(${Number(row.orders_count || 0)}o/${Number(row.trades_count || 0)}t)</span></div>
-              ${syms ? `<div class="text-[10px] text-on-surface-variant truncate">${esc(syms)}</div>` : ''}
-            </div>
-            <div class="text-right shrink-0">
-              <div class="font-bold ${lp >= 0 ? 'text-profit' : 'text-loss'}">Live ${A.fmtSignedINR(lp, 0)}</div>
-              <div class="text-[10px] ${bp >= 0 ? 'text-profit' : 'text-loss'}">BT ${A.fmtSignedINR(bp, 0)} (${Number(row.bt_trades || 0)}t)</div>
-            </div>
-          </div>`;
-        }).join('');
+        // Compute chronological cumulative live P&L (oldest -> newest), then display newest first
+        const asc = [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        let runningCum = 0;
+        const cumByDate = {};
+        asc.forEach(r => {
+          runningCum += Number(r.total_pnl || 0);
+          cumByDate[String(r.date || '')] = runningCum;
+        });
+        const desc = [...asc].reverse();
+        const fmtCell = (val) => {
+          const n = Number(val || 0);
+          if (Math.abs(n) < 0.01) return `<span class="text-on-surface-variant">—</span>`;
+          return `<span class="${n >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(n, 0)}</span>`;
+        };
+        rEl.innerHTML = `<div class="overflow-x-auto rounded-lg bg-surface-container">
+          <table class="w-full text-left font-data-mono-sm text-[10.5px] border-collapse">
+            <thead>
+              <tr class="text-on-surface-variant border-b border-outline-variant/30">
+                <th class="py-1.5 px-2 font-label-caps text-[9.5px]">DATE</th>
+                <th class="py-1.5 px-1.5 text-right font-label-caps text-[9.5px]">NF</th>
+                <th class="py-1.5 px-1.5 text-right font-label-caps text-[9.5px]">BNF</th>
+                <th class="py-1.5 px-1.5 text-right font-label-caps text-[9.5px]">SX</th>
+                <th class="py-1.5 px-1.5 text-right font-label-caps text-[9.5px]">LIVE P&amp;L</th>
+                <th class="py-1.5 px-2 text-right font-label-caps text-[9.5px]">CUM</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${desc.map(row => {
+                const dt = String(row.date || '');
+                const lp = Number(row.total_pnl || 0);
+                const cum = Number(cumByDate[dt] || 0);
+                return `<tr class="border-b border-outline-variant/15 hover:bg-surface-container-high/40">
+                  <td class="py-1.5 px-2 font-bold text-on-surface whitespace-nowrap">${esc(dt)}</td>
+                  <td class="py-1.5 px-1.5 text-right tabular-nums whitespace-nowrap">${fmtCell(row.nifty_pnl)}</td>
+                  <td class="py-1.5 px-1.5 text-right tabular-nums whitespace-nowrap">${fmtCell(row.banknifty_pnl)}</td>
+                  <td class="py-1.5 px-1.5 text-right tabular-nums whitespace-nowrap">${fmtCell(row.sensex_pnl)}</td>
+                  <td class="py-1.5 px-1.5 text-right font-bold tabular-nums whitespace-nowrap ${lp >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(lp, 0)}</td>
+                  <td class="py-1.5 px-2 text-right font-bold tabular-nums whitespace-nowrap ${cum >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(cum, 0)}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
       }
 
       window.setDeskBtToday = () => {
@@ -2514,7 +2542,31 @@
           backtestTrades = res.trades || [];
           backtestMeta = res.meta || {};
           if (res.meta) updateBacktestBadge(res.meta, res.data_source);
-          if (res.broker_archive) renderDeskBrokerArchive(res.broker_archive);
+          if (res.broker_archive && Array.isArray(res.broker_archive.by_date) && res.broker_archive.by_date.length && ('nifty_pnl' in res.broker_archive.by_date[0])) {
+            renderDeskBrokerArchive(res.broker_archive);
+          } else {
+            try {
+              const liveArchRes = await fetch('/api/broker/archive?limit=500');
+              if (liveArchRes.ok) {
+                const liveArch = await liveArchRes.json();
+                const s = liveArch.summary || {};
+                renderDeskBrokerArchive({
+                  archived_days: s.archived_days || 0,
+                  total_orders: s.total_orders || 0,
+                  total_trades: s.total_trades || 0,
+                  live_total_pnl: s.total_pnl || 0,
+                  overlap_bt_net_pnl: (res.broker_archive && res.broker_archive.overlap_bt_net_pnl) || 0,
+                  by_date: liveArch.by_date || [],
+                  start_date: liveArch.start_date || '',
+                  end_date: liveArch.end_date || '',
+                });
+              } else if (res.broker_archive) {
+                renderDeskBrokerArchive(res.broker_archive);
+              }
+            } catch (_err) {
+              if (res.broker_archive) renderDeskBrokerArchive(res.broker_archive);
+            }
+          }
           if (!backtestTrades.length && !deskBtAutoRan) {
             deskBtAutoRan = true;
             await runDesktopBacktest(false);

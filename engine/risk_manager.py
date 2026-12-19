@@ -312,16 +312,15 @@ class RiskManager:
     def get_index_max_daily_loss(
         self, index_name: str, now_dt: Optional[datetime] = None
     ) -> float:
-        """Return effective daily loss limit for an index (0.0 = uncapped under Option 1 BNF)."""
+        """Return effective daily loss limit for an index (NIFTY/SENSEX: Rs 5,000/lot, BANKNIFTY: Rs 8,000/lot)."""
         if self.custom_max_daily_loss is not None and self.custom_max_daily_loss > 0:
             return float(self.custom_max_daily_loss)
         now = now_dt or datetime.now(IST)
         idx = str(index_name or "").strip().upper()
         if getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST":
-            if idx == "BANKNIFTY":
-                return 0.0
             idx_lots = int(self.custom_lots.get(idx) or self.calculate_dynamic_lots(idx, trade_time=now))
-            return float(max(1, idx_lots) * 5000.0)
+            per_lot_cap = 8000.0 if idx == "BANKNIFTY" else 5000.0
+            return float(max(1, idx_lots) * per_lot_cap)
         return self.get_dynamic_max_daily_loss(now)
 
     def get_dynamic_max_daily_loss(self, now_dt: Optional[datetime] = None) -> float:
@@ -1867,7 +1866,7 @@ class RiskManager:
             is_04011 = getattr(self.settings, "strategy_profile", "NIFTY_04011_ST") == "NIFTY_04011_ST"
             if is_04011 and self.custom_max_daily_loss is None:
                 any_triggered = False
-                for capped_idx in ("NIFTY", "SENSEX"):
+                for capped_idx in ("NIFTY", "BANKNIFTY", "SENSEX"):
                     if self.sl_hit_today_by_index.get(capped_idx, False):
                         continue
                     idx_limit = self.get_index_max_daily_loss(capped_idx)

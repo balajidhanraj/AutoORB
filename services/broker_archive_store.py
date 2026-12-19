@@ -620,6 +620,9 @@ class BrokerArchiveStore:
                     "realized_pnl": 0.0,
                     "unrealized_pnl": 0.0,
                     "total_pnl": 0.0,
+                    "nifty_pnl": 0.0,
+                    "banknifty_pnl": 0.0,
+                    "sensex_pnl": 0.0,
                     "_syms": set(),
                 }
             return day_map[d_str]
@@ -648,9 +651,19 @@ class BrokerArchiveStore:
                 continue
             b = _day_bucket(sd)
             b["positions_count"] += 1
-            b["realized_pnl"] = round(b["realized_pnl"] + float(pos.get("rpnl") or 0.0), 2)
-            b["unrealized_pnl"] = round(b["unrealized_pnl"] + float(pos.get("urmtom") or 0.0), 2)
+            pos_rpnl = float(pos.get("rpnl") or 0.0)
+            pos_upnl = float(pos.get("urmtom") or 0.0)
+            pos_tot = pos_rpnl + pos_upnl
+            b["realized_pnl"] = round(b["realized_pnl"] + pos_rpnl, 2)
+            b["unrealized_pnl"] = round(b["unrealized_pnl"] + pos_upnl, 2)
             b["total_pnl"] = round(b["realized_pnl"] + b["unrealized_pnl"], 2)
+            sym_u = str(pos.get("tsym") or "").upper()
+            if sym_u.startswith("BANKNIFTY"):
+                b["banknifty_pnl"] = round(b["banknifty_pnl"] + pos_tot, 2)
+            elif sym_u.startswith("SENSEX"):
+                b["sensex_pnl"] = round(b["sensex_pnl"] + pos_tot, 2)
+            elif sym_u.startswith("NIFTY"):
+                b["nifty_pnl"] = round(b["nifty_pnl"] + pos_tot, 2)
             if pos.get("tsym"):
                 b["_syms"].add(str(pos["tsym"]))
 

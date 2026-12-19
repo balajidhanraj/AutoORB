@@ -3285,9 +3285,9 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
         assert rad1["effective_be_trigger_mtm"] == 2500.0
         assert rad1["effective_be_lock_mtm"] == 150.0
 
-    # BANKNIFTY under NIFTY_04011_ST runs Uncapped (catastrophic safety SL floor, no -5k/-10k MTM kill switch)
+    # BANKNIFTY under NIFTY_04011_ST enforces ₹8,000/lot daily loss cap
     bnf_settings = _make_settings(
-        tmp_path / "bnf_uncapped",
+        tmp_path / "bnf_capped_8k",
         mode="PAPER",
         strategy_profile="NIFTY_04011_ST",
         enable_banknifty_trading=True,
@@ -3312,6 +3312,7 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     )
     bnf_mapper.select_option_contract = MagicMock(return_value=bnf_contract)
     bnf_rm = RiskManager(bnf_settings, bnf_client, bnf_mapper)
+    assert bnf_rm.get_index_max_daily_loss("BANKNIFTY") == 8000.0
     sig_bnf = ORBSignal(
         index_name="BANKNIFTY",
         signal_type="CE",
@@ -3331,13 +3332,13 @@ def test_option1_afternoon_be_quote_retry_halt_banner_and_no_weekly_cap(
     pos_bnf = bnf_rm.execute_entry(sig_bnf, option_ltp=600.0)
     assert pos_bnf is not None
     assert pos_bnf.initial_qty == 30  # default 1 lot for BANKNIFTY
-    assert pos_bnf.sl_trigger_price == 60.0  # deep catastrophic floor (10% of 600), uncapped
+    assert pos_bnf.sl_trigger_price == 60.0  # deep catastrophic exchange floor (10% of 600)
     bnf_key = f"{pos_bnf.contract.exchange}|{pos_bnf.contract.token}"
     bnf_client.update_ltp(bnf_key, 100.0)
     bnf_rm.on_option_tick("BANKNIFTY", 100.0, tick_time=_ist_dt(2026, 12, 4, 10, 0, 0))
     assert pos_bnf.unrealized_pnl == -15000.0
-    assert bnf_rm.check_mtm_kill_switch() is False  # BANKNIFTY does NOT trigger NIFTY daily loss cap
-    assert "BANKNIFTY" in bnf_rm.positions
+    assert bnf_rm.check_mtm_kill_switch() is True  # BANKNIFTY breaches ₹8,000/lot daily loss cap
+    assert "BANKNIFTY" not in bnf_rm.positions
 
     # 5. Global Halt Banner, Disabled Weekly Guard, and Option 1 BE fields across all UI templates
     root = Path(__file__).resolve().parent.parent

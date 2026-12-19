@@ -425,6 +425,7 @@ class OptionCandleStore:
             params[pname] = idx_name
             idx_placeholders.append(f":{pname}")
         where_parts.append(f"index_name IN ({', '.join(idx_placeholders)})")
+        where_parts.append("option_type IN ('CE', 'PE')")
         if start_date is not None:
             where_parts.append("session_date >= :sdate")
             params["sdate"] = start_date.isoformat()
@@ -643,6 +644,35 @@ class OptionCandleStore:
                     if c_bar is not None and c_bar.close > 0:
                         spot_vals.append(float(c_bar.high))
                         spot_vals.append(float(c_bar.low))
+                        ts_ist = (
+                            c_bar.timestamp.astimezone(IST)
+                            if c_bar.timestamp.tzinfo
+                            else IST.localize(c_bar.timestamp)
+                        )
+                        bar_ts = ts_ist.isoformat()
+                        all_rows.append(
+                            {
+                                "candle_key": make_candle_key(
+                                    idx_name, "", 0, "SPOT", interval_lbl, bar_ts
+                                ),
+                                "session_date": ts_ist.date().isoformat(),
+                                "bar_ts": bar_ts,
+                                "index_name": idx_name,
+                                "expiry": "",
+                                "strike": 0,
+                                "option_type": "SPOT",
+                                "interval": interval_lbl,
+                                "exch": spec.spot_exchange,
+                                "tsym": f"{idx_name}_SPOT",
+                                "open": float(c_bar.open),
+                                "high": float(c_bar.high),
+                                "low": float(c_bar.low),
+                                "close": float(c_bar.close),
+                                "volume": int(getattr(c_bar, "volume", 0) or 0),
+                                "oi": 0,
+                                "source": "SHOONYA_TPSERIES",
+                            }
+                        )
             except Exception as exc:
                 errors.append(f"{idx_name} spot TPSeries error: {exc}")
 

@@ -788,7 +788,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "lots": eff_lots,
                 "daily_loss_limit": daily_risk_val,
                 "nifty_daily_loss_limit": daily_risk_val,
-                "banknifty_daily_loss_limit": 0.0 if (req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST") else daily_risk_val,
+                "banknifty_daily_loss_limit": (8000.0 * eff_lots) if (req.daily_loss_limit is None and strat_prof_val == "NIFTY_04011_ST") else daily_risk_val,
                 "sensex_daily_loss_limit": daily_risk_val,
                 "use_weekday_schedule": use_wd_sched,
                 "index_weekdays": eff_wd_map,

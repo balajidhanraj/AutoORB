@@ -205,7 +205,7 @@ def test_record_active_contracts_and_csv_zip_import(tmp_path: Path) -> None:
             spot_hints={"NIFTY": 25800.0, "SENSEX": 84000.0},
         )
         assert res["ok"] is True
-        assert res["bars_upserted"] == 3
+        assert res["bars_upserted"] == 4  # 3 option bars + 1 real NIFTY_SPOT bar
         assert res["contracts_checked"] == 2
         assert res["contracts_with_data"] == 2
 
