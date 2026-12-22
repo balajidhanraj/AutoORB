@@ -1486,6 +1486,7 @@
           const r = await A.api.setWeekdaySchedule(Boolean(enabled));
           snap = r.snapshot || snap;
           renderAll();
+          if (typeof renderBacktest === 'function') renderBacktest();
           A.showToast(r.message || 'Weekday schedule updated');
         } catch (e) { A.showToast(e.message, 'error'); }
       };
@@ -1499,6 +1500,7 @@
           const r = await A.api.setWeekdaySchedule(ws.enabled, ws.index_weekdays);
           snap = r.snapshot || snap;
           renderAll();
+          if (typeof renderBacktest === 'function') renderBacktest();
           A.showToast(r.message || `${idx} schedule updated`);
         } catch (e) { A.showToast(e.message, 'error'); }
       };
@@ -2668,6 +2670,29 @@
         let filtered = backtestTrades.slice();
         if (btIndex !== 'ALL') {
           filtered = filtered.filter(t => String(t.idx || t.index_name || '').toUpperCase() === btIndex);
+        } else {
+          // Match active Strategy Indices checkboxes
+          const enIdx = (snap && snap.enabled_indices) || { NIFTY: true, BANKNIFTY: true, SENSEX: true };
+          filtered = filtered.filter(t => {
+            const k = String(t.idx || t.index_name || '').toUpperCase();
+            return enIdx[k] !== false;
+          });
+        }
+        // Match active Weekday Filter (e.g., Plan B: NF Mon/Tue/Wed/Fri, BNF Tue/Wed/Fri, SX Tue/Thu/Fri)
+        const activeWs = typeof getCurrentWeekdaySchedule === 'function' ? getCurrentWeekdaySchedule() : null;
+        if (activeWs && activeWs.enabled && activeWs.index_weekdays) {
+          const wdNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          filtered = filtered.filter(t => {
+            const k = String(t.idx || t.index_name || '').toUpperCase();
+            const allowed = activeWs.index_weekdays[k];
+            if (!Array.isArray(allowed)) return true;
+            let wd = String(t.weekday || '').slice(0, 3);
+            if (!wd && t.date) {
+              const dObj = new Date(`${String(t.date).slice(0, 10)}T00:00:00Z`);
+              if (!isNaN(dObj.getTime())) wd = wdNames[dObj.getUTCDay()];
+            }
+            return allowed.includes(wd);
+          });
         }
         const activeFrom = (document.getElementById('bt-run-from') && document.getElementById('bt-run-from').value) || '';
         const activeTo = (document.getElementById('bt-run-to') && document.getElementById('bt-run-to').value) || '';
