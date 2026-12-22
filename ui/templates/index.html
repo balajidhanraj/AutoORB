@@ -892,6 +892,7 @@
                 <span id="desk-arch-bt-pnl" class="font-bold text-on-surface tabular-nums">₹0</span>
               </div>
             </div>
+            <div id="desk-arch-live-chart" class="hidden rounded-lg bg-surface-container p-2.5"></div>
             <div id="desk-bt-archive-rows" class="space-y-1.5 max-h-56 overflow-y-auto thin-scroll font-data-mono-sm text-[11px]">
               <div class="text-on-surface-variant">Select a custom date range or Sync Archive to compare live Shoonya fills against backtest.</div>
             </div>
@@ -2426,7 +2427,9 @@
           bEl.className = `font-bold tabular-nums ${btP >= 0 ? 'text-profit' : 'text-loss'}`;
         }
         const rows = Array.isArray(arch.by_date) ? arch.by_date : [];
+        const chartEl = document.getElementById('desk-arch-live-chart');
         if (!rows.length) {
+          if (chartEl) { chartEl.classList.add('hidden'); chartEl.innerHTML = ''; }
           const rng = (arch.start_date || arch.end_date) ? `${arch.start_date || '..'} → ${arch.end_date || '..'}` : 'selected range';
           rEl.innerHTML = `<div class="p-2.5 rounded-lg bg-surface-container text-on-surface-variant">No live Shoonya broker archive records in ${esc(rng)}. Click <b>SYNC ARCHIVE</b> during/after live sessions to snapshot orders, trades &amp; P&amp;L.</div>`;
           return;
@@ -2435,10 +2438,53 @@
         const asc = [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
         let runningCum = 0;
         const cumByDate = {};
+        const pts = [];
         asc.forEach(r => {
-          runningCum += Number(r.total_pnl || 0);
-          cumByDate[String(r.date || '')] = runningCum;
+          const dayPnl = Number(r.total_pnl || 0);
+          runningCum += dayPnl;
+          const dt = String(r.date || '');
+          cumByDate[dt] = runningCum;
+          pts.push({ date: dt, day: dayPnl, cum: runningCum });
         });
+        if (chartEl && pts.length) {
+          const W = 380, H = 108, pL = 6, pR = 6, pT = 10, pB = 18;
+          const vals = [0, ...pts.map(p => p.cum)];
+          const minV = Math.min(...vals), maxV = Math.max(...vals);
+          const span = Math.max(1, maxV - minV);
+          const xAt = (i) => pts.length === 1 ? W / 2 : pL + (i / (pts.length - 1)) * (W - pL - pR);
+          const yAt = (v) => pT + ((maxV - v) / span) * (H - pT - pB);
+          const yZero = yAt(0);
+          const isPos = runningCum >= 0;
+          const strokeCol = isPos ? '#10b981' : '#ef4444';
+          const fillId = isPos ? 'liveCumGradPos' : 'liveCumGradNeg';
+          const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.cum).toFixed(1)}`).join(' ');
+          const areaPath = pts.length > 1
+            ? `${linePath} L${xAt(pts.length - 1).toFixed(1)},${yZero.toFixed(1)} L${xAt(0).toFixed(1)},${yZero.toFixed(1)} Z`
+            : '';
+          const dots = pts.map((p, i) => {
+            const dc = p.day >= 0 ? '#10b981' : '#ef4444';
+            return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(p.cum).toFixed(1)}" r="3.2" fill="${dc}" stroke="#0f172a" stroke-width="1"><title>${esc(p.date)} | Day: ${A.fmtSignedINR(p.day, 0)} | Cum: ${A.fmtSignedINR(p.cum, 0)}</title></circle>`;
+          }).join('');
+          chartEl.innerHTML = `<div class="flex items-center justify-between mb-1 font-label-caps text-[9.5px] text-on-surface-variant">
+              <span>LIVE CUMULATIVE P&amp;L (${pts.length}D)</span>
+              <span class="font-bold tabular-nums ${isPos ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(runningCum, 0)}</span>
+            </div>
+            <svg viewBox="0 0 ${W} ${H}" class="w-full h-[108px] overflow-visible">
+              <defs>
+                <linearGradient id="${fillId}" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.32"/>
+                  <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <line x1="${pL}" y1="${yZero.toFixed(1)}" x2="${W - pR}" y2="${yZero.toFixed(1)}" stroke="#64748b" stroke-opacity="0.45" stroke-dasharray="3 3" stroke-width="1"/>
+              ${areaPath ? `<path d="${areaPath}" fill="url(#${fillId})"/>` : ''}
+              ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="${strokeCol}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+              ${dots}
+              <text x="${pL}" y="${H - 3}" fill="#94a3b8" font-size="9" font-family="monospace">${esc(pts[0].date.slice(5))}</text>
+              <text x="${W - pR}" y="${H - 3}" text-anchor="end" fill="#94a3b8" font-size="9" font-family="monospace">${esc(pts[pts.length - 1].date.slice(5))}</text>
+            </svg>`;
+          chartEl.classList.remove('hidden');
+        }
         const desc = [...asc].reverse();
         const fmtCell = (val) => {
           const n = Number(val || 0);
