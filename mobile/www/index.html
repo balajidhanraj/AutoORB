@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=29"></script>
+  <script src="./static/api_client.js?v=30"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -2170,7 +2170,7 @@
         if (mBtIdx !== 'ALL') {
           filtered = filtered.filter(t => (t.idx || t.index_name || '') === mBtIdx);
         }
-        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('m-bt-lot-capital-root') : { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('m-bt-lot-capital-root') : { NIFTY: 2, BANKNIFTY: 1, SENSEX: 2 };
         const capInfo = A.renderLotCapitalPanel
           ? A.renderLotCapitalPanel('m-bt-lot-capital-root', filtered, {
               compact: true,

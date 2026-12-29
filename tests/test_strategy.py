@@ -1056,7 +1056,7 @@ def test_master_alpha_strategy_pillars(tmp_path: Path) -> None:
     tue_lots = rm.calculate_dynamic_lots("NIFTY", 200.0, tuesday_signal.candle_time)
     assert tue_lots == 4
     mon_lots = rm.calculate_dynamic_lots("NIFTY", 200.0, mon_dt)
-    assert mon_lots == 1
+    assert mon_lots == 2
 
     pos = rm.execute_entry(tuesday_signal, option_ltp=200.0)
     assert pos is not None
@@ -2700,13 +2700,13 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
 
     mon_dt = _ist_dt(2026, 11, 16, 9, 30)
     tue_dt = _ist_dt(2026, 11, 17, 9, 30)
-    assert rm.calculate_dynamic_lots("NIFTY", trade_time=mon_dt) == 1
-    assert rm.calculate_dynamic_lots("NIFTY", trade_time=tue_dt) == 1  # No Tuesday 4-lot boost
-    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
-    rm.custom_lots["NIFTY"] = 2
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=mon_dt) == 2
+    assert rm.calculate_dynamic_lots("NIFTY", trade_time=tue_dt) == 2  # No Tuesday 4-lot boost
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
-    rm.custom_lots.clear()
+    rm.custom_lots["NIFTY"] = 1
     assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 5000.0
+    rm.custom_lots.clear()
+    assert rm.get_dynamic_max_daily_loss(now_dt=mon_dt) == 10000.0
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is True
     assert rm.can_take_new_trade("BANKNIFTY", check_time=mon_dt) is False  # Plan B: BNF Mon OFF
     assert rm.can_take_new_trade("SENSEX", check_time=mon_dt) is False  # Plan B: SX Mon OFF
@@ -2806,15 +2806,15 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     pos = rm.execute_entry(sig, option_ltp=150.0)
     assert pos is not None
     assert pos.contract.strike == 23900  # spot 24105 -> ATM 24100 -> ITM-200 = 23900 CE
-    assert pos.initial_qty == 65
+    assert pos.initial_qty == 130
     assert pos.entry_avg_price == 151.0
-    assert pos.sl_trigger_price == round(151.0 - round(5000.0 / 65, 1), 1)
+    assert pos.sl_trigger_price == round(151.0 - round(10000.0 / 130, 1), 1)
 
     # Pure ST ride: +59 pt gain during morning must NOT trigger partial or early BE exit
     opt_key = f"{pos.contract.exchange}|{pos.contract.token}"
     client.update_ltp(opt_key, 210.0)
     rm.on_option_tick("NIFTY", 210.0, tick_time=_ist_dt(2026, 11, 16, 10, 0))
-    assert pos.remaining_qty == 65
+    assert pos.remaining_qty == 130
     assert pos.state == PositionState.OPEN_FULL
 
     # Forming-bar ST cross must NOT exit; closed-bar ST cross MUST exit with SUPERTREND_TRAIL
@@ -2832,9 +2832,9 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert rm.completed_trades[-1].exit_reason == "SUPERTREND_TRAIL"
     assert rm.can_take_new_trade("NIFTY", check_time=mon_dt) is False  # Max 1/day
 
-    # MTM kill switch halts at -₹5,000 cap for default 1-lot NIFTY_04011_ST
+    # MTM kill switch halts at -₹10,000 cap for default 2-lot NIFTY_04011_ST
     rm_halt = RiskManager(prod_settings, ShoonyaClient(prod_settings), mapper)
-    rm_halt.realized_pnl_today = -5000.0
+    rm_halt.realized_pnl_today = -10000.0
     assert rm_halt.check_mtm_kill_switch() is True
     assert rm_halt.halted is True
     assert "DAILY_LOSS_LIMIT_BREACHED" in (rm_halt.halt_reason or "")
@@ -3468,7 +3468,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=29" in html
+        assert "api_client.js?v=30" in html
         assert "theme.css?v=17" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
@@ -3629,6 +3629,7 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
         strategy_mode="NIFTY_04011_ST",
         pure_supertrend_trail=True,
     )
+    rm.custom_lots["SENSEX"] = 1
     pos_sx = rm.execute_entry(sx_sig, option_ltp=500.0, lots=1)
     pos_bnf = rm.execute_entry(bnf_sig, option_ltp=600.0, lots=1)
     assert pos_sx is not None and pos_bnf is not None

@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=29"></script>
+  <script src="/static/api_client.js?v=30"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -2827,7 +2827,7 @@
           const cutoffDate = dates[Math.max(0, dates.length - days)];
           filtered = filtered.filter(t => t.date >= cutoffDate);
         }
-        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('desk-bt-lot-capital-root') : { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+        const lotMap = A.getLotCapitalState ? A.getLotCapitalState('desk-bt-lot-capital-root') : { NIFTY: 2, BANKNIFTY: 1, SENSEX: 2 };
         const capInfo = A.renderLotCapitalPanel
           ? A.renderLotCapitalPanel('desk-bt-lot-capital-root', filtered, {
               compact: false,
@@ -3584,7 +3584,7 @@
         const r = me.risk || {};
         document.getElementById('pr-cap').value = r.capital || 100000;
         document.getElementById('pr-loss').value = r.max_daily_loss || 3000;
-        document.getElementById('pr-nlots').value = r.nifty_lots || 1;
+        document.getElementById('pr-nlots').value = r.nifty_lots || 2;
         document.getElementById('pr-blots').value = r.banknifty_lots || 1;
         document.getElementById('auth-logged-out').classList.add('hidden');
         document.getElementById('auth-logged-in').classList.remove('hidden');

@@ -2339,7 +2339,7 @@
   }
 
   function _defaultLotMap() {
-    return { NIFTY: 1, BANKNIFTY: 1, SENSEX: 1 };
+    return { NIFTY: 2, BANKNIFTY: 1, SENSEX: 2 };
   }
 
   function _normalizeLotMap(raw) {
@@ -2542,7 +2542,7 @@
       roiRecPct: recommendedCapital > 0 ? (netPnl / recommendedCapital) * 100 : 0,
       dailyLossCapInfo: {
         NIFTY: lots.NIFTY * 5000,
-        BANKNIFTY: 0,
+        BANKNIFTY: lots.BANKNIFTY * 8000,
         SENSEX: lots.SENSEX * 5000
       }
     };
@@ -2575,7 +2575,7 @@
       const unitLot = INDEX_LOT_SIZES[idx];
       const qty = lots * unitLot;
       const capRule = idx === 'BANKNIFTY'
-        ? (lots > 0 ? 'UNCAPPED (10% Floor)' : 'PAUSED (0L)')
+        ? (lots > 0 ? `₹${(lots * 8000).toLocaleString('en-IN')} Cap` : 'PAUSED (0L)')
         : (lots > 0 ? `₹${(lots * 5000).toLocaleString('en-IN')} Cap` : 'PAUSED (0L)');
       const pk = cap.perIndexPeak[idx] || 0;
       const trCnt = cap.idxCounts[idx] || 0;
@@ -2667,8 +2667,8 @@
             <span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps text-[9.5px] font-bold">INSTANT CLIENT-SIDE &bull; NO RERUN</span>
           </div>
           <div class="flex flex-wrap items-center gap-1 font-label-caps text-[9.5px]">
-            <button type="button" data-lc-preset="1,1,1" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-profit font-bold cursor-pointer">1L ALL</button>
-            <button type="button" data-lc-preset="2,1,2" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-on-surface font-bold cursor-pointer">2NF+1BNF+2SX</button>
+            <button type="button" data-lc-preset="1,1,1" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-on-surface font-bold cursor-pointer">1L ALL</button>
+            <button type="button" data-lc-preset="2,1,2" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-profit font-bold cursor-pointer">2NF+1BNF+2SX</button>
             <button type="button" data-lc-preset="2,2,2" class="px-2 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary-fixed text-on-surface font-bold cursor-pointer">2L ALL</button>
           </div>
         </div>
