@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=28"></script>
+  <script src="./static/api_client.js?v=29"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -228,6 +228,10 @@
       <span id="m-header-title" class="font-headline-md text-[15px] font-bold tracking-tight text-on-surface min-w-0 truncate">Radar</span>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <button id="m-btn-zen" type="button" onclick="toggleMobileZenMode()" aria-label="Zen Mode" class="h-8 px-2 flex items-center justify-center gap-1 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright transition-colors cursor-pointer font-label-caps text-[10px] font-bold" title="Zen Mode: Calm 1-Lot View or Hide ₹">
+          <span class="material-symbols-outlined text-[15px]">self_improvement</span>
+          <span id="m-zen-lbl">ZEN</span>
+        </button>
         <button id="m-btn-refresh" type="button" aria-label="Refresh Dashboard" class="w-8 h-8 flex items-center justify-center rounded-xl bg-surface-container-high text-profit hover:bg-surface-bright transition-colors cursor-pointer" title="Refresh Dashboard">
           <span class="material-symbols-outlined text-[18px]">refresh</span>
         </button>
@@ -938,6 +942,7 @@
       </div>
 
       <!-- Slide-to-Confirm Track -->
+      <div id="m-kill-zen-guard" class="hidden p-3 rounded-xl bg-amber-500/15 border border-amber-500/50 font-data-mono-sm text-[11px] text-amber-tactical leading-relaxed"></div>
       <div id="kill-slider-track" class="relative w-full h-14 bg-surface-container-highest rounded-xl flex items-center p-1 select-none overflow-hidden touch-none">
         <div id="kill-slider-progress" class="absolute left-0 top-0 bottom-0 bg-secondary-container/40 rounded-xl w-14"></div>
         <span class="absolute inset-0 flex items-center justify-center font-label-caps uppercase text-on-surface tracking-widest pointer-events-none">Slide to Liquidate &gt;&gt;</span>
@@ -1286,15 +1291,68 @@
       const mlApkWrap = document.getElementById('ml-apk-wrap');
       if (mlApkWrap && A.isNativeCapacitor && A.isNativeCapacitor()) mlApkWrap.classList.add('hidden');
 
+      // ---------- Mobile Zen Mode ----------
+      function syncMobileZenButton() {
+        if (!A.zen) return;
+        const mode = A.zen.getMode();
+        const meta = A.zen.buttonMeta(mode);
+        const btn = document.getElementById('m-btn-zen');
+        const lbl = document.getElementById('m-zen-lbl');
+        if (lbl) lbl.textContent = meta.shortLabel;
+        if (btn) {
+          btn.title = meta.title;
+          btn.className = meta.active
+            ? 'h-8 px-2 flex items-center justify-center gap-1 rounded-xl v2-accent-pill transition-colors cursor-pointer font-label-caps text-[10px] font-bold'
+            : 'h-8 px-2 flex items-center justify-center gap-1 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright transition-colors cursor-pointer font-label-caps text-[10px] font-bold';
+        }
+      }
+
+      window.toggleMobileZenMode = function () {
+        if (!A.zen) return;
+        const next = A.zen.cycleMode();
+        window._mMtmHist = [];
+        syncMobileZenButton();
+        renderMobile();
+        const msg = next === '1LOT'
+          ? 'Zen Mode: 1-Lot View ON'
+          : next === 'HIDE'
+            ? 'Zen Mode: Live ₹ hidden'
+            : 'Zen Mode: OFF';
+        A.showToast(msg, 'info');
+      };
+
+      function openMobileKillSheet() {
+        const guard = document.getElementById('m-kill-zen-guard');
+        if (guard && A.zen) {
+          const txt = A.zen.buildKillGuardSummary(snap);
+          if (txt) {
+            guard.textContent = txt;
+            guard.classList.remove('hidden');
+          } else {
+            guard.classList.add('hidden');
+          }
+        }
+        openSheet('sheet-kill');
+      }
+
       // ---------- Render Mobile State ----------
       function renderMobile() {
         if (!snap || !snap.indices) return;
         if (A.setCachedSnapshot) A.setCachedSnapshot(snap);
         if (A.bg) A.bg.inspectSnapshot(snap);
-        const mtm = Number(snap.mtm_pnl || 0);
-        const real = Number(snap.realized_pnl || 0);
+        syncMobileZenButton();
+        const mZenMode = A.zen ? A.zen.getMode() : 'OFF';
+        const mZMtm = A.zen ? A.zen.normalizeSnapMtm(snap) : {
+          mtm: Number(snap.mtm_pnl || 0),
+          realized: Number(snap.realized_pnl || 0),
+          unrealized: Number(snap.mtm_pnl || 0) - Number(snap.realized_pnl || 0),
+          isNormalized: false
+        };
+        const mtm = mZMtm.mtm;
+        const real = mZMtm.realized;
+        const rawMtm = Number(snap.mtm_pnl || 0);
         const cap = Number(snap.capital || 1);
-        const roi = (mtm / Math.max(1, cap)) * 100;
+        const roi = (rawMtm / Math.max(1, cap)) * 100;
         const broker = snap.broker || {};
         const cash = Number(snap.avail_fund ?? broker.net_available ?? 0);
 
@@ -1375,9 +1433,12 @@
           : 'CLOSED';
 
         const tm = document.getElementById('m-total-mtm');
-        tm.textContent = A.fmtSignedINR(mtm);
-        tm.className = `font-headline-md text-[24px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
-        document.getElementById('m-realized-txt').textContent = `Realized: ${A.fmtSignedINR(real)}`;
+        const mTmFmt = A.zen ? A.zen.formatPnl(mtm, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(mtm), cls: mtm >= 0 ? 'text-profit' : 'text-loss' };
+        tm.textContent = mTmFmt.text;
+        tm.className = `font-headline-md text-[24px] font-bold tracking-tight tabular-nums ${mTmFmt.cls}`;
+        document.getElementById('m-realized-txt').textContent = mZenMode === 'HIDE'
+          ? 'Zen Mode: ₹ hidden'
+          : `Realized: ${A.fmtSignedINR(real)}${mZMtm.isNormalized ? ' (1L)' : ''}`;
         const mCombEl = document.getElementById('m-comb-lock-badge');
         if (mCombEl) {
           const comb = snap.combined_profit_lock || {};
@@ -1396,7 +1457,16 @@
             mCombEl.className = 'font-data-mono-sm text-[10.5px] text-profit shrink-0';
           }
         }
-        if (!window._mMtmHist) window._mMtmHist = [{ time: '09:15', mtm: 0 }];
+        if (!window._mMtmHist || !window._mMtmHist.length) {
+          window._mMtmHist = [{ time: '09:15', mtm: 0 }];
+          (snap.completed_trades || []).forEach((ct) => {
+            const prev = window._mMtmHist[window._mMtmHist.length - 1].mtm;
+            const ctLots = (mZenMode === '1LOT' && A.zen)
+              ? (ct.index_name ? A.zen.getLotsForIndex(ct.index_name, ct.quantity, snap) : A.zen.getLotsForSymbol(ct.tradingsymbol, ct.quantity, snap))
+              : 1;
+            window._mMtmHist.push({ time: String(ct.exit_time || ct.out_t || 'Now').slice(0, 5), mtm: prev + Number(ct.net_pnl || ct.net || 0) / ctLots });
+          });
+        }
         const mNowLbl = String(snap.ist_time || 'Now').slice(0, 5);
         const mLastPt = window._mMtmHist[window._mMtmHist.length - 1];
         if (!mLastPt || mLastPt.mtm !== mtm || mLastPt.time !== mNowLbl) {
@@ -1408,7 +1478,9 @@
           const mtp = document.getElementById('m-v2-theme-picker');
           if (mtp) { mtp.dataset.mounted = '1'; A.renderThemePalettePicker(mtp); }
         }
-        document.getElementById('m-roi-pill').textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}%`;
+        document.getElementById('m-roi-pill').textContent = mZenMode === 'HIDE'
+          ? 'ZEN HIDE'
+          : (mZenMode === '1LOT' ? '1-LOT' : `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}%`);
         document.getElementById('m-cash-val').textContent = A.fmtINR(cash, 0);
         document.getElementById('m-broker-uid').textContent = broker.user_id || snap.user_id || 'Shoonya';
         document.getElementById('m-vix-val').textContent = snap.india_vix ? Number(snap.india_vix).toFixed(2) : '--';
@@ -1527,8 +1599,17 @@
 
           const idxPositions = positions.filter(p => p.index_name === idx);
           const idxClosed = closedTrades.filter(t => (t.index_name || '').toUpperCase() === idx || (t.tradingsymbol || '').toUpperCase().startsWith(idx));
+          const mCardZenMode = A.zen ? A.zen.getMode() : 'OFF';
           const stratPnl = idxPositions.reduce((a, p) => a + Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0), 0) +
                            idxClosed.reduce((a, t) => a + Number(t.net_pnl || 0), 0);
+          const stratPnl1L = idxPositions.reduce((a, p) => {
+            const pL = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+            return a + (Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0)) / pL;
+          }, 0) + idxClosed.reduce((a, t) => {
+            const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
+            return a + Number(t.net_pnl || 0) / tL;
+          }, 0);
+          const stratPnlFmt = A.zen ? A.zen.formatPnl(mCardZenMode === '1LOT' ? stratPnl1L : stratPnl, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(stratPnl), cls: stratPnl >= 0 ? 'text-profit' : 'text-loss' };
           const multOpts = [1, 2, 3, 4, 5, 10, 15, 20];
           if (!multOpts.includes(lots)) multOpts.push(lots);
           multOpts.sort((a, b) => a - b);
@@ -1545,7 +1626,7 @@
                 <span class="font-data-mono-sm text-on-surface-variant block truncate mt-0.5">Spot <b class="${isBear ? 'text-loss' : 'text-profit'}">${A.fmtNum(ltp, 2)}</b> &bull; ${r.total_qty || (lots * lotSize)} qty &bull; Margin ${A.fmtINR(r.est_margin || 0, 0)}${schedDays ? ` &bull; <b class="${isSchedToday ? 'text-profit' : 'text-amber-tactical'}">${esc(schedDays)}</b>` : ''}${is04011 ? ` &bull; <b class="${(idx === 'BANKNIFTY' || lossCap === 0) ? 'text-profit' : 'text-on-surface'}">${(idx === 'BANKNIFTY' || lossCap === 0) ? 'Uncapped' : `Cap ${A.fmtINR(lossCap, 0)}`}</b>` : ''}${(is04011 && Array.isArray(r.effective_profit_lock_tiers) && r.effective_profit_lock_tiers.length > 1) ? ` &bull; Step &ge;${esc(r.be_after_time || '12:00')} <b class="text-profit">${esc(A.formatProfitLockTiers(r.effective_profit_lock_tiers))}</b>` : ((is04011 && Number(r.effective_be_trigger_mtm) > 0) ? ` &bull; BE &ge;${esc(r.be_after_time || '12:00')} <b class="text-profit">+${A.fmtINR(r.effective_be_trigger_mtm, 0)}&rarr;+${A.fmtINR(r.effective_be_lock_mtm || 0, 0)}</b>` : '')}</span>
               </div>
               <div class="text-right shrink-0">
-                <div class="font-data-mono-lg font-bold ${stratPnl >= 0 ? 'text-profit' : 'text-loss'} tabular-nums">${A.fmtSignedINR(stratPnl)}</div>
+                <div class="font-data-mono-lg font-bold ${stratPnlFmt.cls} tabular-nums">${stratPnlFmt.text}</div>
                 <span class="db-status ${!isEnabled ? 'db-status--paused' : (!isSchedToday ? 'db-status--paused' : (idxPositions.length ? 'db-status--ok' : 'db-status--warn'))}">${!isEnabled ? 'PAUSED' : (!isSchedToday ? `OFF (${esc(r.today_weekday || 'SCHED')})` : (idxPositions.length ? 'ENTERED' : esc((r.radar_state || 'SCAN').replace(/_/g, ' '))))}</span>
               </div>
             </div>
@@ -1568,13 +1649,16 @@
 
             ${idxPositions.map(p => {
               const pMtm = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
+              const pLots = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+              const pPts = Number(p.last_ltp || 0) - Number(p.entry_avg_price || 0);
+              const pFmt = A.zen ? A.zen.formatPnl(pMtm, { decimals: 2, lots: pLots, pts: pPts }) : { text: A.fmtSignedINR(pMtm), cls: pMtm >= 0 ? 'text-profit' : 'text-loss' };
               return `<div class="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/30 flex items-center justify-between gap-2 font-data-mono-sm">
                 <div class="min-w-0">
                   <div class="font-bold text-on-surface truncate">${esc(p.tradingsymbol)} (${p.remaining_qty}Q)</div>
                   <div class="text-[10.5px] text-on-surface-variant">Entry ₹${Number(p.entry_avg_price).toFixed(1)} &bull; LTP ₹${Number(p.last_ltp).toFixed(1)} &bull; SL ₹${Number(p.sl_trigger_price).toFixed(1)}${Number(p.profit_lock_level_mtm) > 0 ? ` &bull; <b class="text-profit">Lock +${A.fmtINR(p.profit_lock_level_mtm, 0)}</b>` : ''}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  <span class="font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm)}</span>
+                  <span class="font-bold ${pFmt.cls}">${pFmt.text}</span>
                   <button onclick="mExitPos('${idx}')" type="button" class="db-rowact db-rowact--danger h-6 px-2 text-[10px]">Exit</button>
                 </div>
               </div>`;
@@ -1611,6 +1695,9 @@
         } else {
           posBox.innerHTML = positions.map(p => {
             const pnl = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
+            const pLots = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+            const pPts = Number(p.last_ltp || p.entry_avg_price || 0) - Number(p.entry_avg_price || 0);
+            const pFmt = A.zen ? A.zen.formatPnl(pnl, { decimals: 2, lots: pLots, pts: pPts }) : { text: A.fmtSignedINR(pnl), cls: pnl >= 0 ? 'text-profit' : 'text-loss' };
             const sl = Number(p.sl_trigger_price || 0);
             const t1 = Number(p.target1_price || p.entry_avg_price + 40);
             const ltp = Number(p.last_ltp || p.entry_avg_price);
@@ -1621,7 +1708,7 @@
                   <div class="font-headline-md text-[14px] font-bold text-on-surface truncate">${esc(p.tradingsymbol)}</div>
                   <span class="font-label-caps text-profit block truncate">${esc(p.index_name)} &bull; ${p.remaining_qty} QTY &bull; ${esc(p.state)}</span>
                 </div>
-                <div class="text-right font-data-mono-lg font-bold shrink-0 ${pnl >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pnl)}</div>
+                <div class="text-right font-data-mono-lg font-bold shrink-0 ${pFmt.cls}">${pFmt.text}</div>
               </div>
               <div class="bg-surface-container rounded-lg p-space-sm space-y-2">
                 <div class="flex justify-between font-data-mono-sm"><span>Entry: <b>₹${Number(p.entry_avg_price).toFixed(2)}</b></span><span class="text-profit font-bold">LTP: ₹${ltp.toFixed(2)}</span></div>
@@ -1637,12 +1724,23 @@
         }
 
         document.getElementById('m-closed-cnt').textContent = String(closed.length);
+        const mPosZenMode = A.zen ? A.zen.getMode() : 'OFF';
         const closedSum = closed.reduce((acc, t) => acc + Number(t.net_pnl || 0), 0);
-        document.getElementById('m-closed-pnl').textContent = A.fmtSignedINR(closedSum);
-        document.getElementById('m-closed-list').innerHTML = closed.slice().reverse().map(t => `<div class="rounded-xl bg-surface-container-low p-2.5 flex items-center justify-between gap-2">
+        const closedSum1L = closed.reduce((acc, t) => {
+          const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
+          return acc + Number(t.net_pnl || 0) / tL;
+        }, 0);
+        const mClosedFmt = A.zen ? A.zen.formatPnl(mPosZenMode === '1LOT' ? closedSum1L : closedSum, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(closedSum), cls: closedSum >= 0 ? 'text-profit' : 'text-loss' };
+        document.getElementById('m-closed-pnl').textContent = mClosedFmt.text;
+        document.getElementById('m-closed-list').innerHTML = closed.slice().reverse().map(t => {
+          const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
+          const tPts = Number(t.exit_price || 0) - Number(t.entry_price || 0);
+          const tFmt = A.zen ? A.zen.formatPnl(t.net_pnl, { decimals: 2, lots: tL, pts: tPts }) : { text: A.fmtSignedINR(t.net_pnl), cls: t.net_pnl >= 0 ? 'text-profit' : 'text-loss' };
+          return `<div class="rounded-xl bg-surface-container-low p-2.5 flex items-center justify-between gap-2">
           <div class="min-w-0"><div class="font-body-md font-semibold truncate">${esc(t.tradingsymbol)}</div><div class="font-data-mono-sm text-on-surface-variant truncate">${esc(t.exit_reason)} &bull; ${t.quantity} qty</div></div>
-          <div class="text-right font-data-mono-md font-bold shrink-0 ${t.net_pnl >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(t.net_pnl)}</div>
-        </div>`).join('') || '<div class="text-center text-on-surface-variant font-body-sm py-3">No closed trades today.</div>';
+          <div class="text-right font-data-mono-md font-bold shrink-0 ${tFmt.cls}">${tFmt.text}</div>
+        </div>`;
+        }).join('') || '<div class="text-center text-on-surface-variant font-body-sm py-3">No closed trades today.</div>';
 
         document.getElementById('m-broker-orders-list').innerHTML = orders.map(o => `<div class="rounded-xl bg-surface-container-low p-2.5 flex items-center justify-between gap-2 font-data-mono-sm">
           <div class="min-w-0"><div class="font-bold truncate">${esc(o.tsym)}</div><div class="text-on-surface-variant truncate">${esc(o.trantype)} ${esc(o.fillshares)}/${esc(o.qty)} @ ₹${esc(o.prc)}</div></div>
@@ -1908,8 +2006,8 @@
       document.getElementById('m-mode-pill').addEventListener('click', async () => {
         try { const r = await A.api.toggleMode(); A.showToast(r.message); await pollMobile(); } catch (e) { A.showToast(e.message, 'error'); }
       });
-      document.getElementById('m-btn-kill').addEventListener('click', () => openSheet('sheet-kill'));
-      document.getElementById('mc-btn-kill').addEventListener('click', () => openSheet('sheet-kill'));
+      document.getElementById('m-btn-kill').addEventListener('click', openMobileKillSheet);
+      document.getElementById('mc-btn-kill').addEventListener('click', openMobileKillSheet);
       document.getElementById('m-btn-user').addEventListener('click', () => { syncMAuth(); openSheet('sheet-auth'); });
       document.getElementById('m-pill-orb').addEventListener('click', () => {
         openMobileOrbSheet();

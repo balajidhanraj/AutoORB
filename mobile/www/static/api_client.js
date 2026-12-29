@@ -918,6 +918,15 @@
     const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
     if (!el) return;
     const heightPx = Number(opts.height || 92);
+    const zenMode = (typeof zen !== 'undefined' && zen.getMode) ? zen.getMode() : 'OFF';
+    if (zenMode === 'HIDE') {
+      el.innerHTML = `<div class="v2-eq-wrap flex items-center justify-center rounded-xl bg-surface-container-low/60 border border-outline-variant/25 px-3 text-center" style="height:${heightPx}px">
+        <div class="font-data-mono-sm text-[11px] text-on-surface-variant">
+          <span class="font-bold v2-accent-text">ZEN HIDE ACTIVE</span> &bull; Live &rupee; curve masked &mdash; Strategy &amp; Supertrend running normally
+        </div>
+      </div>`;
+      return;
+    }
     const list = (Array.isArray(points) && points.length >= 2)
       ? points
       : [{ time: '09:15', mtm: 0 }, { time: 'Now', mtm: Number((points && points[0] && points[0].mtm) || 0) }];
@@ -971,7 +980,7 @@
       if (!pt) return;
       dot.setAttribute('cx', pt.x.toFixed(1));
       dot.setAttribute('cy', pt.y.toFixed(1));
-      tip.innerHTML = `<div class="text-[10px] text-on-surface-variant">${escapeHtml(pt.time)} IST</div><div class="font-bold ${pt.mtm >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(pt.mtm, 0)}</div>`;
+      tip.innerHTML = `<div class="text-[10px] text-on-surface-variant">${escapeHtml(pt.time)} IST</div><div class="font-bold ${pt.mtm >= 0 ? 'text-profit' : 'text-loss'}">${fmtSignedINR(pt.mtm, 0)}${zenMode === '1LOT' ? ' (1L)' : ''}</div>`;
       tip.style.display = 'block';
       const tipW = tip.offsetWidth || 105;
       const lx = rel * rect.width;
@@ -3065,6 +3074,153 @@
     }
   }
 
+  // ---------- Zen Mode (1-Lot Normalized View / Hide ₹ / Kill-Switch Guard) ----------
+  const ZEN_STORAGE_KEY = 'autoorb_zen_mode';
+  const zen = {
+    getMode() {
+      try {
+        const v = String(localStorage.getItem(ZEN_STORAGE_KEY) || 'OFF').toUpperCase();
+        return (v === '1LOT' || v === 'HIDE') ? v : 'OFF';
+      } catch (_e) {
+        return 'OFF';
+      }
+    },
+    setMode(mode) {
+      const m = String(mode || 'OFF').toUpperCase();
+      const valid = (m === '1LOT' || m === 'HIDE') ? m : 'OFF';
+      try {
+        localStorage.setItem(ZEN_STORAGE_KEY, valid);
+      } catch (_e) {}
+      return valid;
+    },
+    cycleMode() {
+      const cur = zen.getMode();
+      const next = cur === 'OFF' ? '1LOT' : (cur === '1LOT' ? 'HIDE' : 'OFF');
+      return zen.setMode(next);
+    },
+    getLotsForIndex(indexName, qty, snap) {
+      const idx = String(indexName || '').toUpperCase();
+      const unit = INDEX_LOT_SIZES[idx] || 0;
+      const q = Number(qty || 0);
+      if (unit > 0 && q > 0) {
+        return Math.max(1, Math.round(q / unit));
+      }
+      const cfgLots = Number(snap && snap.indices && snap.indices[idx] && snap.indices[idx].radar && snap.indices[idx].radar.lots);
+      return Math.max(1, Number.isFinite(cfgLots) && cfgLots > 0 ? cfgLots : 1);
+    },
+    getLotsForSymbol(tsym, qty, snap) {
+      const s = String(tsym || '').toUpperCase();
+      let idx = '';
+      if (s.startsWith('BANKNIFTY')) idx = 'BANKNIFTY';
+      else if (s.startsWith('SENSEX')) idx = 'SENSEX';
+      else if (s.startsWith('NIFTY')) idx = 'NIFTY';
+      return zen.getLotsForIndex(idx, qty, snap);
+    },
+    normalizeSnapMtm(snap) {
+      const rawMtm = Number((snap && snap.mtm_pnl) || 0);
+      const rawReal = Number((snap && snap.realized_pnl) || 0);
+      const rawUnreal = rawMtm - rawReal;
+      const mode = zen.getMode();
+      if (mode !== '1LOT') {
+        return {
+          mtm: rawMtm,
+          realized: rawReal,
+          unrealized: rawUnreal,
+          isNormalized: false,
+          badge: mode === 'HIDE' ? 'ZEN HIDE' : ''
+        };
+      }
+      const completed = (snap && Array.isArray(snap.completed_trades)) ? snap.completed_trades : [];
+      const positions = (snap && Array.isArray(snap.positions)) ? snap.positions : [];
+      if (positions.length === 0 && completed.length === 0 && rawMtm !== 0) {
+        const enMap = (snap && snap.enabled_indices) || { NIFTY: true, BANKNIFTY: true, SENSEX: true };
+        const idxEntries = Object.entries((snap && snap.indices) || {}).filter(([k]) => enMap[k] !== false);
+        let lotSum = 0;
+        let lotCnt = 0;
+        idxEntries.forEach(([k, info]) => {
+          const l = Number(info && info.radar && info.radar.lots) || 1;
+          lotSum += Math.max(1, l);
+          lotCnt += 1;
+        });
+        const avgLots = lotCnt > 0 ? Math.max(1, lotSum / lotCnt) : 1;
+        return {
+          mtm: rawMtm / avgLots,
+          realized: rawReal / avgLots,
+          unrealized: rawUnreal / avgLots,
+          isNormalized: true,
+          badge: '1-LOT VIEW'
+        };
+      }
+      let real1L = 0;
+      let unreal1L = 0;
+      completed.forEach((t) => {
+        const lots = t.index_name
+          ? zen.getLotsForIndex(t.index_name, t.quantity, snap)
+          : zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap);
+        real1L += Number(t.net_pnl || 0) / lots;
+      });
+      positions.forEach((p) => {
+        const lots = zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap);
+        real1L += Number(p.realized_pnl || 0) / lots;
+        unreal1L += Number(p.unrealized_pnl || 0) / lots;
+      });
+      return {
+        mtm: real1L + unreal1L,
+        realized: real1L,
+        unrealized: unreal1L,
+        isNormalized: true,
+        badge: '1-LOT VIEW'
+      };
+    },
+    formatPnl(rawVal, opts = {}) {
+      const { decimals = 2, lots = 1, pts = null, maskText = 'ZEN •••' } = opts;
+      const mode = zen.getMode();
+      if (mode === 'HIDE') {
+        if (pts !== null && pts !== undefined && Number.isFinite(Number(pts))) {
+          const pv = Number(pts);
+          return { text: `${pv >= 0 ? '+' : ''}${pv.toFixed(1)} pts`, cls: pv >= 0 ? 'text-profit' : 'text-loss' };
+        }
+        return { text: maskText, cls: 'text-on-surface-variant' };
+      }
+      if (mode === '1LOT') {
+        const v = Number(rawVal || 0) / Math.max(1, Number(lots || 1));
+        return { text: fmtSignedINR(v, decimals), cls: v >= 0 ? 'text-profit' : 'text-loss' };
+      }
+      const v = Number(rawVal || 0);
+      return { text: fmtSignedINR(v, decimals), cls: v >= 0 ? 'text-profit' : 'text-loss' };
+    },
+    buildKillGuardSummary(snap) {
+      const positions = (snap && Array.isArray(snap.positions)) ? snap.positions : [];
+      if (!positions.length) return '';
+      let alignedCount = 0;
+      positions.forEach((p) => {
+        const idx = String(p.index_name || '').toUpperCase();
+        const stDir = Number((snap.indices && snap.indices[idx] && (snap.indices[idx].supertrend_dir ?? (snap.indices[idx].radar && snap.indices[idx].radar.supertrend_dir))) || 0);
+        const sig = String(p.signal_type || p.tradingsymbol || '').toUpperCase();
+        const isCE = sig.includes('CE') || /C\d{4,}$/.test(sig);
+        const isPE = sig.includes('PE') || /P\d{4,}$/.test(sig);
+        if ((isCE && stDir === 1) || (isPE && stDir === -1)) {
+          alignedCount += 1;
+        }
+      });
+      const n = positions.length;
+      if (alignedCount === n) {
+        return `Strategy Guard: All ${n} open position(s) are still inside Supertrend rules. Avoid impulse exits on normal pullbacks — only liquidate in a real emergency.`;
+      }
+      return `Strategy Guard: ${n} open position(s) active. Confirm you want to override AutoORB and square off at market.`;
+    },
+    buttonMeta(mode) {
+      const m = mode || zen.getMode();
+      if (m === '1LOT') {
+        return { label: 'ZEN: 1-LOT', shortLabel: '1L', title: 'Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)', active: true };
+      }
+      if (m === 'HIDE') {
+        return { label: 'ZEN: HIDE ₹', shortLabel: 'HIDE', title: 'Zen Mode: Rupee P&L Hidden (click to turn off)', active: true };
+      }
+      return { label: 'ZEN: OFF', shortLabel: 'ZEN', title: 'Zen Mode Off (click for 1-Lot Normalized View)', active: false };
+    }
+  };
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -3093,6 +3249,7 @@
     setFont,
     icon,
     renderThemePalettePicker,
+    zen,
     bg,
     state,
     showGlobalLoader,

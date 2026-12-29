@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=28"></script>
+  <script src="/static/api_client.js?v=29"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -243,6 +243,7 @@
         <a href="/backtest" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px] v2-accent-text">query_stats</span><span>1Y BT</span></a>
         <a href="/app" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">smartphone</span><span>Mobile</span></a>
         <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Background Alerts"><span class="material-symbols-outlined text-[14px]">notifications_active</span><span class="bg-notify-label hidden sm:inline">Alerts</span></button>
+        <button id="btn-hdr-zen" type="button" onclick="toggleDeskZenMode()" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Zen Mode: Calm 1-Lot View or Hide ₹"><span class="material-symbols-outlined text-[14px]">self_improvement</span><span id="hdr-zen-label">ZEN: OFF</span></button>
         <button id="btn-hdr-user" type="button" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer max-w-[140px] truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text shrink-0">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
         <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
         <button id="btn-hdr-kill" type="button" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_3px_14px_rgba(220,38,38,0.32)] transition-all font-label-caps text-[10px] font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
@@ -329,7 +330,10 @@
               </div>
             </div>
             <div class="flex flex-col items-end gap-1">
-              <span id="rad-roi-badge" class="db-chip up">0.00% ROI</span>
+              <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                <span id="rad-zen-badge" class="hidden px-2 py-0.5 rounded-full v2-accent-pill font-label-caps text-[9.5px] font-bold whitespace-nowrap"></span>
+                <span id="rad-roi-badge" class="db-chip up">0.00% ROI</span>
+              </div>
               <span class="text-[11px] font-data-mono-sm text-on-surface-variant">Capital: <b id="rad-capital" class="text-on-surface tabular-nums">₹1,00,000</b></span>
             </div>
           </div>
@@ -1362,6 +1366,7 @@
         </div>
       </div>
       <p class="font-body-sm text-on-surface-variant">This immediately squares off every active option position at market and halts automated trading.</p>
+      <div id="kill-zen-guard" class="hidden p-3 rounded-xl bg-amber-500/15 border border-amber-500/50 font-data-mono-sm text-[11px] text-amber-tactical leading-relaxed"></div>
       <div class="grid grid-cols-2 gap-2">
         <button onclick="closeModal('modal-kill')" type="button" class="py-2.5 rounded-xl bg-surface-container-high text-on-surface font-bold cursor-pointer">CANCEL</button>
         <button id="btn-confirm-kill" type="button" class="py-2.5 rounded-xl bg-secondary-container text-on-secondary-container font-bold cursor-pointer">EXECUTE KILL</button>
@@ -1629,16 +1634,81 @@
         if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
       };
 
+      // ---------- Zen Mode Controls ----------
+      function syncDeskZenButton() {
+        if (!A.zen) return;
+        const mode = A.zen.getMode();
+        const meta = A.zen.buttonMeta(mode);
+        const btn = document.getElementById('btn-hdr-zen');
+        const lbl = document.getElementById('hdr-zen-label');
+        const badge = document.getElementById('rad-zen-badge');
+        if (lbl) lbl.textContent = meta.label;
+        if (btn) {
+          btn.title = meta.title;
+          btn.className = meta.active
+            ? 'h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap'
+            : 'h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-on-surface-variant hover:text-on-surface';
+        }
+        if (badge) {
+          if (mode === '1LOT') {
+            badge.textContent = '1-LOT VIEW';
+            badge.classList.remove('hidden');
+          } else if (mode === 'HIDE') {
+            badge.textContent = 'ZEN HIDE';
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+        }
+      }
+
+      window.toggleDeskZenMode = function () {
+        if (!A.zen) return;
+        const next = A.zen.cycleMode();
+        mtmHistory.length = 0;
+        syncDeskZenButton();
+        renderAll();
+        const msg = next === '1LOT'
+          ? 'Zen Mode: 1-Lot Normalized View ON (P&L divided by lots)'
+          : next === 'HIDE'
+            ? 'Zen Mode: Live ₹ P&L hidden (open trades show points only)'
+            : 'Zen Mode: OFF (showing raw ₹ P&L)';
+        A.showToast(msg, 'info');
+      };
+
+      function openKillModal() {
+        const guard = document.getElementById('kill-zen-guard');
+        if (guard && A.zen) {
+          const txt = A.zen.buildKillGuardSummary(snap);
+          if (txt) {
+            guard.textContent = txt;
+            guard.classList.remove('hidden');
+          } else {
+            guard.classList.add('hidden');
+          }
+        }
+        openModal('modal-kill');
+      }
+
       // ---------- Render Snapshot ----------
       function renderAll() {
         if (!snap || !snap.indices) return;
         if (A.setCachedSnapshot) A.setCachedSnapshot(snap);
         if (A.bg) A.bg.inspectSnapshot(snap);
-        const mtm = Number(snap.mtm_pnl || 0);
-        const realized = Number(snap.realized_pnl || 0);
-        const unrealized = mtm - realized;
+        syncDeskZenButton();
+        const zenMode = A.zen ? A.zen.getMode() : 'OFF';
+        const zMtm = A.zen ? A.zen.normalizeSnapMtm(snap) : {
+          mtm: Number(snap.mtm_pnl || 0),
+          realized: Number(snap.realized_pnl || 0),
+          unrealized: Number(snap.mtm_pnl || 0) - Number(snap.realized_pnl || 0),
+          isNormalized: false
+        };
+        const mtm = zMtm.mtm;
+        const realized = zMtm.realized;
+        const unrealized = zMtm.unrealized;
+        const rawMtm = Number(snap.mtm_pnl || 0);
         const cap = Number(snap.capital || 1);
-        const roi = (mtm / Math.max(1, cap)) * 100;
+        const roi = (rawMtm / Math.max(1, cap)) * 100;
         const broker = snap.broker || {};
         const availCash = Number(snap.avail_fund ?? broker.net_available ?? 0);
 
@@ -1713,8 +1783,9 @@
         document.getElementById('hdr-ws-label').textContent = snap.ws_connected ? 'FEED SYNC' : 'REST POLL';
         document.getElementById('hdr-phase').textContent = (snap.schedule && snap.schedule.phase) || 'STANDBY';
         const hdrMtm = document.getElementById('hdr-mtm');
-        hdrMtm.textContent = A.fmtSignedINR(mtm);
-        hdrMtm.className = `font-data-mono-lg text-data-mono-lg font-bold leading-none tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
+        const hdrFmt = A.zen ? A.zen.formatPnl(mtm, { decimals: 0, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(mtm), cls: mtm >= 0 ? 'text-profit' : 'text-loss' };
+        hdrMtm.textContent = hdrFmt.text;
+        hdrMtm.className = `font-data-mono-lg text-data-mono-lg font-bold leading-none tabular-nums ${hdrFmt.cls}`;
         document.getElementById('hdr-cash').textContent = A.fmtINR(availCash, 0);
 
         const bDot = document.getElementById('hdr-broker-dot');
@@ -1758,15 +1829,21 @@
         }
 
         const radMtm = document.getElementById('rad-total-mtm');
-        radMtm.textContent = A.fmtSignedINR(mtm);
-        radMtm.className = `font-display-lg text-[28px] font-bold tracking-tight tabular-nums whitespace-nowrap ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
-        document.getElementById('rad-mtm-split').textContent = `(R: ${A.fmtSignedINR(realized)} | UR: ${A.fmtSignedINR(unrealized)})`;
+        const radFmt = A.zen ? A.zen.formatPnl(mtm, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(mtm), cls: mtm >= 0 ? 'text-profit' : 'text-loss' };
+        radMtm.textContent = radFmt.text;
+        radMtm.className = `font-display-lg text-[28px] font-bold tracking-tight tabular-nums whitespace-nowrap ${radFmt.cls}`;
+        document.getElementById('rad-mtm-split').textContent = zenMode === 'HIDE'
+          ? '(Zen Mode: ₹ hidden • Strategy active)'
+          : `(R: ${A.fmtSignedINR(realized)} | UR: ${A.fmtSignedINR(unrealized)}${zMtm.isNormalized ? ' • 1L' : ''})`;
         const tLbl = String(snap.ist_time || 'Now').slice(0, 5);
         if (!mtmHistory.length) {
           mtmHistory.push({ time: '09:15', mtm: 0 });
           (snap.completed_trades || []).forEach((ct) => {
             const prev = mtmHistory[mtmHistory.length - 1].mtm;
-            mtmHistory.push({ time: String(ct.exit_time || ct.out_t || tLbl).slice(0, 5), mtm: prev + Number(ct.net_pnl || ct.net || 0) });
+            const ctLots = (zenMode === '1LOT' && A.zen)
+              ? (ct.index_name ? A.zen.getLotsForIndex(ct.index_name, ct.quantity, snap) : A.zen.getLotsForSymbol(ct.tradingsymbol, ct.quantity, snap))
+              : 1;
+            mtmHistory.push({ time: String(ct.exit_time || ct.out_t || tLbl).slice(0, 5), mtm: prev + Number(ct.net_pnl || ct.net || 0) / ctLots });
           });
         }
         const lastPt = mtmHistory[mtmHistory.length - 1];
@@ -1783,8 +1860,16 @@
           }
         }
         const roiBadge = document.getElementById('rad-roi-badge');
-        roiBadge.textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}% ROI`;
-        roiBadge.className = `db-chip ${roi >= 0 ? 'up' : 'down'}`;
+        if (zenMode === 'HIDE') {
+          roiBadge.textContent = 'ZEN HIDE';
+          roiBadge.className = 'db-chip';
+        } else if (zenMode === '1LOT') {
+          roiBadge.textContent = '1-LOT VIEW';
+          roiBadge.className = 'db-chip';
+        } else {
+          roiBadge.textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(2)}% ROI`;
+          roiBadge.className = `db-chip ${roi >= 0 ? 'up' : 'down'}`;
+        }
         document.getElementById('rad-capital').textContent = A.fmtINR(cap, 0);
         const lockEl = document.getElementById('rad-order-lock-mode');
         if (lockEl) {
@@ -1980,11 +2065,22 @@
             : '--';
 
           // Positions & P&L specific to this deployed strategy
+          const zenMode = A.zen ? A.zen.getMode() : 'OFF';
           const idxPositions = positions.filter(p => p.index_name === idx);
           const idxClosed = closedTrades.filter(t => (t.index_name || '').toUpperCase() === idx || (t.tradingsymbol || '').toUpperCase().startsWith(idx));
           const openPnl = idxPositions.reduce((acc, p) => acc + Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0), 0);
           const closedPnl = idxClosed.reduce((acc, t) => acc + Number(t.net_pnl || 0), 0);
           const stratPnl = openPnl + closedPnl;
+          const openPnl1L = idxPositions.reduce((acc, p) => {
+            const pL = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+            return acc + (Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0)) / pL;
+          }, 0);
+          const closedPnl1L = idxClosed.reduce((acc, t) => {
+            const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
+            return acc + Number(t.net_pnl || 0) / tL;
+          }, 0);
+          const stratPnlDisp = zenMode === '1LOT' ? (openPnl1L + closedPnl1L) : stratPnl;
+          const stratPnlFmt = A.zen ? A.zen.formatPnl(stratPnlDisp, { decimals: 0, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(stratPnl, 0), cls: stratPnl >= 0 ? 'text-profit' : 'text-loss' };
           const runCounter = idxPositions.length + idxClosed.length + 1;
 
           // Status badge class & label
@@ -2086,13 +2182,16 @@
             <!-- Active Position / Live P&L Banner -->
             ${idxPositions.length > 0 ? idxPositions.map(p => {
               const pMtm = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
+              const pLots = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+              const pPts = Number(p.last_ltp || 0) - Number(p.entry_avg_price || 0);
+              const pFmt = A.zen ? A.zen.formatPnl(pMtm, { decimals: 0, lots: pLots, pts: pPts }) : { text: A.fmtSignedINR(pMtm, 0), cls: pMtm >= 0 ? 'text-profit' : 'text-loss' };
               return `<div class="p-2.5 rounded-xl bg-primary-container/10 border border-primary-container/35 flex items-center justify-between gap-2 font-data-mono-sm">
                 <div class="min-w-0">
                   <div class="font-bold text-on-surface truncate">${esc(p.tradingsymbol)}</div>
                   <div class="text-[10px] text-on-surface-variant">Entry ₹${Number(p.entry_avg_price).toFixed(1)} &bull; LTP ₹${Number(p.last_ltp).toFixed(1)} &bull; SL ₹${Number(p.sl_trigger_price).toFixed(1)}${Number(p.profit_lock_level_mtm) > 0 ? ` &bull; <b class="text-profit">Lock +${A.fmtINR(p.profit_lock_level_mtm, 0)}</b>` : ''}</div>
                 </div>
                 <div class="text-right shrink-0">
-                  <div class="font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm, 0)}</div>
+                  <div class="font-bold ${pFmt.cls}">${pFmt.text}</div>
                   <div class="flex gap-1 mt-0.5 justify-end">
                     <button onclick="openSlModal('${esc(p.index_name)}','${esc(p.tradingsymbol)}',${p.sl_trigger_price},${p.entry_avg_price},${p.last_ltp})" type="button" class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] font-bold cursor-pointer">SL</button>
                     <button onclick="exitPos('${esc(p.index_name)}')" type="button" class="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[9px] font-bold cursor-pointer">EXIT</button>
@@ -2101,7 +2200,7 @@
               </div>`;
             }).join('') : `<div class="flex items-center justify-between text-[10.5px] font-data-mono-sm px-2.5 py-1.5 rounded-xl bg-surface-container-low/50 border border-outline-variant/20">
               <span class="text-on-surface-variant truncate">${esc(r.actual_symbol_ce || r.candidate_ce || 'ATM Ready')}</span>
-              <b class="tabular-nums shrink-0 ${stratPnl >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(stratPnl, 0)}</b>
+              <b class="tabular-nums shrink-0 ${stratPnlFmt.cls}">${stratPnlFmt.text}</b>
             </div>`}
 
             <!-- Collapsible Extra Details (Gates & Quick Manual CE/PE) -->
@@ -2148,19 +2247,27 @@
 
       // ---------- Positions & Order Books ----------
       function renderPositionsTab() {
-        const mtm = Number(snap.mtm_pnl || 0);
-        const realized = Number(snap.realized_pnl || 0);
-        const unrealized = mtm - realized;
+        const zMtm = A.zen ? A.zen.normalizeSnapMtm(snap) : {
+          mtm: Number(snap.mtm_pnl || 0),
+          realized: Number(snap.realized_pnl || 0),
+          unrealized: Number(snap.mtm_pnl || 0) - Number(snap.realized_pnl || 0),
+          isNormalized: false
+        };
+        const rawMtm = Number(snap.mtm_pnl || 0);
+        const mtm = zMtm.mtm;
+        const realized = zMtm.realized;
+        const unrealized = zMtm.unrealized;
         const maxLoss = Number(snap.max_daily_loss || 10000);
-        const ddUsed = mtm < 0 ? Math.min(100, (Math.abs(mtm) / Math.max(1, maxLoss)) * 100) : 0;
-        const bufferRem = Math.max(0, maxLoss + mtm);
+        const ddUsed = rawMtm < 0 ? Math.min(100, (Math.abs(rawMtm) / Math.max(1, maxLoss)) * 100) : 0;
+        const bufferRem = Math.max(0, maxLoss + rawMtm);
 
         document.getElementById('pos-ist-clock').textContent = snap.ist_time || '--';
         const pNet = document.getElementById('pos-net-pnl');
-        pNet.textContent = A.fmtSignedINR(mtm);
-        pNet.className = `font-display-lg text-[24px] xl:text-[28px] font-bold tracking-tight tabular-nums ${mtm >= 0 ? 'text-profit' : 'text-loss'}`;
-        document.getElementById('pos-realized-pnl').textContent = A.fmtSignedINR(realized);
-        document.getElementById('pos-unrealized-pnl').textContent = A.fmtSignedINR(unrealized);
+        const pNetFmt = A.zen ? A.zen.formatPnl(mtm, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(mtm), cls: mtm >= 0 ? 'text-profit' : 'text-loss' };
+        pNet.textContent = pNetFmt.text;
+        pNet.className = `font-display-lg text-[24px] xl:text-[28px] font-bold tracking-tight tabular-nums ${pNetFmt.cls}`;
+        document.getElementById('pos-realized-pnl').textContent = A.zen ? A.zen.formatPnl(realized, { decimals: 2, maskText: 'ZEN •••' }).text : A.fmtSignedINR(realized);
+        document.getElementById('pos-unrealized-pnl').textContent = A.zen ? A.zen.formatPnl(unrealized, { decimals: 2, maskText: 'ZEN •••' }).text : A.fmtSignedINR(unrealized);
 
         const maxLossInfoPos = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `-${A.fmtINR(maxLoss)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
         document.getElementById('pos-max-loss').textContent = maxLossInfoPos.compact;
@@ -2202,6 +2309,9 @@
             </tr></thead>
             <tbody>${positions.map(p => {
               const pMtm = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
+              const pLots = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
+              const pPts = Number(p.last_ltp || 0) - Number(p.entry_avg_price || 0);
+              const pFmt = A.zen ? A.zen.formatPnl(pMtm, { decimals: 2, lots: pLots, pts: pPts }) : { text: A.fmtSignedINR(pMtm), cls: pMtm >= 0 ? 'text-profit' : 'text-loss' };
               return `<tr class="border-b border-outline-variant/20 hover:bg-surface-container/60">
                 <td class="py-2.5 pr-3 font-bold text-on-surface">${esc(p.tradingsymbol)} <span class="text-profit text-[10px]">(${esc(p.index_name)})</span></td>
                 <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded bg-primary-container/15 text-profit font-label-caps">${esc(p.state)}</span></td>
@@ -2210,7 +2320,7 @@
                 <td class="py-2.5 pr-3 font-bold text-profit">₹${Number(p.last_ltp).toFixed(2)}</td>
                 <td class="py-2.5 pr-3">₹${Number(p.breakeven_target).toFixed(1)} / ₹${Number(p.target1_price).toFixed(1)}</td>
                 <td class="py-2.5 pr-3 text-loss font-bold">₹${Number(p.sl_trigger_price).toFixed(2)}</td>
-                <td class="py-2.5 pr-3 font-bold ${pMtm >= 0 ? 'text-profit' : 'text-loss'}">${A.fmtSignedINR(pMtm)}</td>
+                <td class="py-2.5 pr-3 font-bold ${pFmt.cls}">${pFmt.text}</td>
                 <td class="py-2.5 text-right space-x-1">
                   <button onclick="openSlModal('${esc(p.index_name)}','${esc(p.tradingsymbol)}',${p.sl_trigger_price},${p.entry_avg_price},${p.last_ltp})" type="button" class="px-2 py-1 rounded bg-surface-container-high hover:bg-surface-bright text-on-surface font-label-caps cursor-pointer">ADJUST SL</button>
                   <button onclick="exitPos('${esc(p.index_name)}')" type="button" class="px-2 py-1 rounded bg-secondary-container text-on-secondary-container font-label-caps font-bold cursor-pointer">EXIT</button>
@@ -2252,14 +2362,23 @@
           if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-on-surface-variant">No broker net positions found.</div>'; return; }
           box.innerHTML = `<table class="w-full text-left font-data-mono-sm tabular-nums">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps"><th class="py-2">Symbol</th><th>Prod</th><th>Net Qty</th><th>Avg</th><th>LTP</th><th>RPnL</th></tr></thead>
-            <tbody>${rows.map(p => `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(p.exch)}:${esc(p.tsym)}</td><td>${esc(p.prd)}</td><td>${esc(p.netqty)}</td><td>₹${esc(p.netavgprc)}</td><td>₹${esc(p.lp)}</td><td>₹${esc(p.rpnl)}</td></tr>`).join('')}</tbody>
+            <tbody>${rows.map(p => {
+              const rpLots = A.zen ? A.zen.getLotsForSymbol(p.tsym, Math.abs(Number(p.netqty || p.daybuyqty || 0)), snap) : 1;
+              const rpFmt = A.zen ? A.zen.formatPnl(Number(p.rpnl || 0), { decimals: 2, lots: rpLots, maskText: 'ZEN •••' }) : { text: `₹${esc(p.rpnl)}`, cls: '' };
+              return `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(p.exch)}:${esc(p.tsym)}</td><td>${esc(p.prd)}</td><td>${esc(p.netqty)}</td><td>₹${esc(p.netavgprc)}</td><td>₹${esc(p.lp)}</td><td class="${rpFmt.cls}">${rpFmt.text}</td></tr>`;
+            }).join('')}</tbody>
           </table>`;
         } else {
           const rows = (snap.completed_trades || []).filter(t => !q || JSON.stringify(t).toLowerCase().includes(q));
           if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-on-surface-variant">No completed trades logged today.</div>'; return; }
           box.innerHTML = `<table class="w-full text-left font-data-mono-sm tabular-nums">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps"><th class="py-2">Symbol</th><th>Side</th><th>Qty</th><th>Entry &rarr; Exit</th><th>Slip</th><th>Net PnL</th><th>Reason</th><th>Time</th></tr></thead>
-            <tbody>${rows.map(t => `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(t.tradingsymbol)}</td><td>${esc(t.signal_type)}</td><td>${t.quantity}</td><td>₹${Number(t.entry_price).toFixed(2)} &rarr; ₹${Number(t.exit_price).toFixed(2)}</td><td class="${Number(t.total_slippage_pts||0)>0?'text-amber-tactical':'text-profit'}">${Number(t.total_slippage_pts||0)>=0?'+':''}${Number(t.total_slippage_pts||0).toFixed(2)}pt</td><td class="font-bold ${t.net_pnl>=0?'text-profit':'text-loss'}">${A.fmtSignedINR(t.net_pnl)}</td><td>${esc(t.exit_reason)}</td><td>${esc(t.exit_time)}</td></tr>`).join('')}</tbody>
+            <tbody>${rows.map(t => {
+              const tLots = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
+              const tPts = Number(t.exit_price || 0) - Number(t.entry_price || 0);
+              const tFmt = A.zen ? A.zen.formatPnl(t.net_pnl, { decimals: 2, lots: tLots, pts: tPts }) : { text: A.fmtSignedINR(t.net_pnl), cls: t.net_pnl >= 0 ? 'text-profit' : 'text-loss' };
+              return `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(t.tradingsymbol)}</td><td>${esc(t.signal_type)}</td><td>${t.quantity}</td><td>₹${Number(t.entry_price).toFixed(2)} &rarr; ₹${Number(t.exit_price).toFixed(2)}</td><td class="${Number(t.total_slippage_pts||0)>0?'text-amber-tactical':'text-profit'}">${Number(t.total_slippage_pts||0)>=0?'+':''}${Number(t.total_slippage_pts||0).toFixed(2)}pt</td><td class="font-bold ${tFmt.cls}">${tFmt.text}</td><td>${esc(t.exit_reason)}</td><td>${esc(t.exit_time)}</td></tr>`;
+            }).join('')}</tbody>
           </table>`;
         }
       }
@@ -3124,9 +3243,9 @@
       document.getElementById('btn-hdr-guide').addEventListener('click', () => openModal('modal-guide'));
       document.getElementById('btn-hdr-broker').addEventListener('click', () => openModal('modal-broker'));
       document.getElementById('btn-ana-switch-acct').addEventListener('click', () => openModal('modal-broker'));
-      document.getElementById('btn-hdr-kill').addEventListener('click', () => openModal('modal-kill'));
-      document.getElementById('btn-pos-kill-all').addEventListener('click', () => openModal('modal-kill'));
-      document.getElementById('btn-ana-kill').addEventListener('click', () => openModal('modal-kill'));
+      document.getElementById('btn-hdr-kill').addEventListener('click', openKillModal);
+      document.getElementById('btn-pos-kill-all').addEventListener('click', openKillModal);
+      document.getElementById('btn-ana-kill').addEventListener('click', openKillModal);
       document.getElementById('btn-hdr-user').addEventListener('click', () => { syncUserModal(); openModal('modal-auth'); });
 
       document.getElementById('btn-confirm-kill').addEventListener('click', async () => {
