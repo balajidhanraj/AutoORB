@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html class="dark" lang="en">
+<html data-theme="light" lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Shoonya Automated ORB Terminal — Obsidian Velocity</title>
+  <meta name="theme-color" content="#ECEFF4"/>
+  <title>Shoonya Automated ORB Terminal — AutoORB 3D</title>
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png"/>
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png"/>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg"/>
@@ -12,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=17"/>
+  <link rel="stylesheet" href="/static/theme.css?v=18"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=32"></script>
+  <script src="/static/api_client.js?v=33"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -144,112 +145,107 @@
     </footer>
   </section>
 
-  <!-- AUTOORB v2 UNIFIED WORKSPACE SHELL (Left Sidebar + Main Canvas) -->
+  <!-- AUTOORB v3 HYBRID 3D WORKSPACE SHELL (Option 2 Floating Pill Dock + Option 1 Sculpted Ceramic Canvas) -->
   <div id="desk-v2-shell" class="v2-shell">
 
-  <!-- LEFT VERTICAL SIDEBAR (Option 2 style — Hidden until authenticated) -->
-  <header id="desk-app-header" class="hidden v2-sidebar">
-    <div class="flex flex-col gap-4">
-      <!-- Brand Header -->
-      <div class="flex items-center justify-between gap-2 px-1">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <img src="/static/icon-192.png" alt="AutoORB" class="w-8 h-8 rounded-xl object-cover shadow-[0_0_16px_rgba(var(--v2-accent-rgb),0.45)]"/>
-          <div class="flex flex-col min-w-0">
-            <span class="font-headline-md text-[16px] font-bold tracking-tight text-on-surface leading-none">AutoORB</span>
-            <span class="font-label-caps text-[9.5px] v2-accent-text uppercase tracking-wider leading-none mt-1">Plan B &bull; ITM (-200/-300)</span>
-          </div>
-        </div>
-        <span class="tt-brainfx" title="AutoORB Live Engine"><span></span><span></span><span></span></span>
-      </div>
-
-      <!-- Live Feed + Mode Strip -->
-      <div class="p-2.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/25 space-y-2">
-        <div class="flex items-center justify-between gap-1.5 text-[10.5px] font-data-mono-sm">
-          <span class="inline-flex items-center gap-1.5">
-            <span id="hdr-ws-dot" class="h-ticker__dot"></span>
-            <span id="hdr-ws-label" class="font-semibold text-on-surface">LIVE FEED</span>
-          </span>
-          <span id="hdr-ping" class="text-on-surface-variant tabular-nums">--ms</span>
-        </div>
-        <div class="flex items-center justify-between gap-1.5">
-          <button id="btn-hdr-broker" type="button" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-[10px] font-label-caps font-bold cursor-pointer truncate" title="Broker Session &amp; Multi-Account">
-            <span id="hdr-broker-dot" class="w-2 h-2 rounded-full bg-amber-tactical shrink-0"></span>
-            <span id="hdr-broker-label" class="text-on-surface truncate">SHOONYA</span>
-          </button>
-          <button id="hdr-mode-pill" type="button" class="px-2.5 py-1 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold cursor-pointer hover:opacity-85">PAPER</button>
-        </div>
-        <div class="flex items-center justify-between text-[10px] font-data-mono-sm text-on-surface-variant pt-1 border-t border-outline-variant/20">
-          <span>MTM: <b id="hdr-mtm" class="text-profit tabular-nums">₹0</b></span>
-          <span>Cash: <b id="hdr-cash" class="text-on-surface tabular-nums">₹0</b></span>
-        </div>
-        <span id="hdr-phase" class="hidden">STANDBY</span>
-        <span id="hdr-sebi-id" class="hidden">--</span>
-      </div>
-
-      <!-- 4 Clean Vertical Navigation Tabs (Option 2 style with crisp icons) -->
-      <nav id="desktop-nav" class="flex flex-col gap-1">
-        <button data-tab="radar" type="button" class="desk-tab v2-nav-item is-active">
-          <span class="material-symbols-outlined text-[18px]">space_dashboard</span>
-          <span>Live Desk</span>
-        </button>
-        <button data-tab="positions" type="button" class="desk-tab v2-nav-item">
-          <span class="material-symbols-outlined text-[18px]">layers</span>
-          <span class="flex-1">Positions &amp; Books</span>
-          <span id="nav-pos-badge" class="hidden px-1.5 py-0.5 rounded-full bg-primary-container text-on-primary-fixed font-label-caps text-[9px] font-bold">0</span>
-        </button>
-        <button data-tab="analytics" type="button" class="desk-tab v2-nav-item">
-          <span class="material-symbols-outlined text-[18px]">monitoring</span>
-          <span>Backtest &amp; Settings</span>
-        </button>
-        <button data-tab="logs" type="button" class="desk-tab v2-nav-item">
-          <span class="material-symbols-outlined text-[18px]">terminal</span>
-          <span>System Logs</span>
-        </button>
-      </nav>
-
-      <!-- Live Index Ticker Mini-List -->
-      <div class="px-2.5 py-2 rounded-xl bg-surface-container-low/60 border border-outline-variant/20 space-y-1.5 font-data-mono-sm text-[11px]">
-        <div>
-          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">NIFTY</span><b id="hdr-index-range" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
-          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-index-hl" class="tabular-nums">--</span></div>
-        </div>
-        <div class="pt-1 border-t border-outline-variant/15">
-          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">BNF</span><b id="hdr-bnf-ticker" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
-          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-bnf-hl" class="tabular-nums">--</span></div>
-        </div>
-        <div class="pt-1 border-t border-outline-variant/15">
-          <div class="flex items-center justify-between gap-2"><span class="text-on-surface-variant font-semibold">SENSEX</span><b id="hdr-sx-ticker" class="text-profit tabular-nums whitespace-nowrap">--</b></div>
-          <div class="flex items-center justify-between text-[9.5px] text-on-surface-variant/85 whitespace-nowrap"><span>H / L</span><span id="hdr-sx-hl" class="tabular-nums">--</span></div>
-        </div>
-        <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/20"><span class="text-on-surface-variant font-semibold">INDIA VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums whitespace-nowrap">--</b></div>
+  <!-- OPTION 2 DETACHED FLOATING VERTICAL PILL DOCK (Hidden until authenticated) -->
+  <header id="desk-app-header" class="hidden v2-sidebar" aria-label="Primary Navigation Dock">
+    <div class="v2-sidebar-brand">
+      <div class="v2-sidebar-orb" title="AutoORB 3D Terminal">
+        <img src="/static/icon-192.png" alt="AutoORB" class="w-9 h-9 rounded-full object-cover"/>
       </div>
     </div>
+
+    <div class="v2-sidebar-divider"></div>
+
+    <!-- 4 Circular Floating Pill Tabs with Hover Tooltips & Orb Active Halo -->
+    <nav id="desktop-nav" aria-label="Workspace Tabs">
+      <button data-tab="radar" data-tip="Live Desk" aria-label="Live Desk" type="button" class="desk-tab v2-nav-item is-active">
+        <span class="material-symbols-outlined text-[22px]">space_dashboard</span>
+      </button>
+      <button data-tab="positions" data-tip="Positions &amp; Books" aria-label="Positions and Books" type="button" class="desk-tab v2-nav-item">
+        <span class="material-symbols-outlined text-[22px]">layers</span>
+        <span id="nav-pos-badge" class="hidden v2-nav-badge-float">0</span>
+      </button>
+      <button data-tab="analytics" data-tip="Backtest &amp; Settings" aria-label="Backtest and Settings" type="button" class="desk-tab v2-nav-item">
+        <span class="material-symbols-outlined text-[22px]">monitoring</span>
+      </button>
+      <button data-tab="logs" data-tip="System Logs" aria-label="System Logs" type="button" class="desk-tab v2-nav-item">
+        <span class="material-symbols-outlined text-[22px]">terminal</span>
+      </button>
+    </nav>
   </header>
 
   <!-- MAIN WORKSPACE (Hidden until authenticated) -->
   <main id="desk-app-main" class="hidden flex-1 min-w-0 py-3.5 pb-10 px-4 lg:px-6 max-w-[1460px] mx-auto w-full">
 
-    <!-- GLOBAL TOP UTILITY BAR (Replaces bottom sidebar controls & fills top-right workspace cleanly) -->
-    <div id="desk-top-utility-bar" class="mb-3 px-3 py-2 rounded-xl bg-surface-container-low/90 border border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-      <div class="flex items-center gap-2 min-w-0">
-        <div id="desk-v2-theme-picker"></div>
-        <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">light_mode</span></button>
+    <!-- SCULPTED 3D FLOATING TOP CERAMIC UTILITY & LIVE TICKER BAR -->
+    <div id="desk-top-utility-bar" class="clay-topbar mb-4 px-4 py-2.5 flex flex-col gap-2">
+      <!-- Row 1: Brand + Mode/Broker/Feed + Theme Toggle + Actions + Kill Switch -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <div class="flex items-center gap-2 pr-2 border-r border-outline-variant/25">
+            <img src="/static/icon-192.png" alt="AutoORB" class="w-7 h-7 rounded-full object-cover shadow-md"/>
+            <div class="flex flex-col leading-none">
+              <span class="font-headline-md text-[15px] font-bold tracking-tight text-on-surface">AutoORB</span>
+              <span class="font-label-caps text-[8.5px] v2-accent-text uppercase tracking-wider mt-0.5">Plan B &bull; ITM</span>
+            </div>
+            <span class="tt-brainfx" title="AutoORB Live Engine"><span></span><span></span><span></span></span>
+          </div>
+
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full clay-well text-[10px] font-data-mono-sm">
+            <span id="hdr-ws-dot" class="h-ticker__dot"></span>
+            <span id="hdr-ws-label" class="font-semibold text-on-surface">LIVE FEED</span>
+            <span id="hdr-ping" class="text-on-surface-variant tabular-nums">--ms</span>
+          </span>
+
+          <button id="btn-hdr-broker" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full clay-pill text-[10px] font-label-caps font-bold cursor-pointer truncate" title="Broker Session &amp; Multi-Account">
+            <span id="hdr-broker-dot" class="w-2 h-2 rounded-full bg-amber-tactical shrink-0"></span>
+            <span id="hdr-broker-label" class="text-on-surface truncate">SHOONYA</span>
+          </button>
+
+          <button id="hdr-mode-pill" type="button" class="px-3 py-1 rounded-full v2-accent-pill font-label-caps text-[10px] font-bold cursor-pointer hover:opacity-90">PAPER</button>
+
+          <span id="hdr-phase" class="hidden">STANDBY</span>
+          <span id="hdr-sebi-id" class="hidden">--</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+          <button id="btn-desk-theme-toggle" type="button" onclick="toggleDeskTheme()" class="clay-theme-toggle" title="Switch Light Studio 3D / Obsidian Clay Dark">
+            <span id="desk-theme-icon" class="material-symbols-outlined text-[15px]">dark_mode</span>
+            <span id="desk-theme-lbl">LIGHT</span>
+          </button>
+          <div id="desk-v2-theme-picker" class="hidden xl:block"></div>
+          <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">dark_mode</span></button>
+          <button id="btn-hdr-refresh" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
+          <button id="btn-hdr-manual" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
+          <button id="btn-hdr-config" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Timings"><span class="material-symbols-outlined text-[16px] text-on-surface-variant">tune</span></button>
+          <button id="btn-hdr-guide" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Guide"><span class="material-symbols-outlined text-[16px] text-amber-tactical">menu_book</span></button>
+          <a href="/backtest" class="h-8 px-2.5 rounded-full clay-pill font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px] v2-accent-text">query_stats</span><span>1Y BT</span></a>
+          <a href="/app" class="h-8 px-2.5 rounded-full clay-pill font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">smartphone</span><span>Mobile</span></a>
+          <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-8 px-2.5 rounded-full v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Background Alerts"><span class="material-symbols-outlined text-[14px]">notifications_active</span><span class="bg-notify-label hidden sm:inline">Alerts</span></button>
+          <button id="btn-hdr-zen" type="button" onclick="toggleDeskZenMode()" class="h-8 px-2.5 rounded-full v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)"><span class="material-symbols-outlined text-[14px]">self_improvement</span><span id="hdr-zen-label">ZEN: 1-LOT</span></button>
+          <button id="btn-hdr-user" type="button" class="h-8 px-2.5 rounded-full clay-pill text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer max-w-[130px] truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text shrink-0">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
+          <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 w-8 rounded-full clay-pill text-loss inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
+          <button id="btn-hdr-kill" type="button" class="clay-kill-btn h-8 px-3.5 rounded-full flex items-center justify-center gap-1.5 font-label-caps text-[10px] font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
+            <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
+            <span>SQUARE OFF</span>
+          </button>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-        <button id="btn-hdr-refresh" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
-        <button id="btn-hdr-manual" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
-        <button id="btn-hdr-config" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Timings"><span class="material-symbols-outlined text-[16px] text-on-surface-variant">tune</span></button>
-        <button id="btn-hdr-guide" type="button" class="h-8 w-8 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 text-on-surface flex items-center justify-center cursor-pointer" title="Strategy Guide"><span class="material-symbols-outlined text-[16px] text-amber-tactical">menu_book</span></button>
-        <a href="/backtest" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px] v2-accent-text">query_stats</span><span>1Y BT</span></a>
-        <a href="/app" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">smartphone</span><span>Mobile</span></a>
-        <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Background Alerts"><span class="material-symbols-outlined text-[14px]">notifications_active</span><span class="bg-notify-label hidden sm:inline">Alerts</span></button>
-        <button id="btn-hdr-zen" type="button" onclick="toggleDeskZenMode()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)"><span class="material-symbols-outlined text-[14px]">self_improvement</span><span id="hdr-zen-label">ZEN: 1-LOT</span></button>
-        <button id="btn-hdr-user" type="button" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer max-w-[140px] truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text shrink-0">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
-        <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
-        <button id="btn-hdr-kill" type="button" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_3px_14px_rgba(220,38,38,0.32)] transition-all font-label-caps text-[10px] font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
-          <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
-          <span>KILL SWITCH</span>
-        </button>
+
+      <!-- Row 2: Carved Ceramic Live Index & Account Ticker Well -->
+      <div class="clay-well px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 font-data-mono-sm text-[10.5px]">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-on-surface-variant font-bold">NF</span><b id="hdr-index-range" class="text-profit tabular-nums">--</b><span class="text-[9.5px] text-on-surface-variant/80">H/L <span id="hdr-index-hl" class="tabular-nums">--</span></span></span>
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-on-surface-variant font-bold">BNF</span><b id="hdr-bnf-ticker" class="text-profit tabular-nums">--</b><span class="text-[9.5px] text-on-surface-variant/80">H/L <span id="hdr-bnf-hl" class="tabular-nums">--</span></span></span>
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-on-surface-variant font-bold">SX</span><b id="hdr-sx-ticker" class="text-profit tabular-nums">--</b><span class="text-[9.5px] text-on-surface-variant/80">H/L <span id="hdr-sx-hl" class="tabular-nums">--</span></span></span>
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-on-surface-variant font-bold">VIX</span><b id="hdr-vix-ticker" class="v2-accent-text tabular-nums">--</b></span>
+        </div>
+        <div class="flex items-center gap-3 ml-auto whitespace-nowrap">
+          <span class="text-on-surface-variant">MTM: <b id="hdr-mtm" class="text-profit tabular-nums">₹0</b></span>
+          <span class="text-on-surface-variant">Cash: <b id="hdr-cash" class="text-on-surface tabular-nums">₹0</b></span>
+        </div>
       </div>
     </div>
 
@@ -314,10 +310,10 @@
         </div>
       </div>
 
-      <!-- AutoORB v2 Asymmetric Hero Row: Option 3 Hero Net MTM Intraday Chart + 2 Stacked Glass KPI Cards -->
+      <!-- AutoORB v3 Sculpted 3D Clay Hero Bento: Vault MTM + Extruded Ribbon Chart + KPI Slabs -->
       <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <!-- Left 7 cols: Editorial Today Net MTM + Live Intraday Area Chart (Option 3 style) -->
-        <div class="xl:col-span-7 v2-glass p-4 flex flex-col justify-between gap-2">
+        <!-- Left 7 cols: Sculpted Ceramic Vault + 3D Ribbon Intraday MTM Dish -->
+        <div class="xl:col-span-7 clay-stage p-5 flex flex-col justify-between gap-3">
           <div class="flex items-start justify-between gap-3 flex-wrap">
             <div>
               <div class="flex items-center gap-1.5 font-label-caps text-on-surface-variant uppercase font-bold tracking-wider">
@@ -325,21 +321,21 @@
                 <span>TODAY NET MTM P&amp;L</span>
               </div>
               <div class="flex items-baseline gap-3 mt-1 flex-wrap">
-                <span id="rad-total-mtm" class="font-display-lg text-[28px] font-bold text-profit tracking-tight tabular-nums whitespace-nowrap">₹0.00</span>
+                <span id="rad-total-mtm" class="font-display-lg text-[30px] font-bold text-profit tracking-tight tabular-nums whitespace-nowrap">₹0.00</span>
                 <span id="rad-mtm-split" class="font-data-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">(R: ₹0.00 | UR: ₹0.00)</span>
               </div>
             </div>
             <div class="flex flex-col items-end gap-1">
               <div class="flex items-center gap-1.5 flex-wrap justify-end">
-                <span id="rad-zen-badge" class="hidden px-2 py-0.5 rounded-full v2-accent-pill font-label-caps text-[9.5px] font-bold whitespace-nowrap"></span>
-                <span id="rad-roi-badge" class="db-chip up">0.00% ROI</span>
+                <span id="rad-zen-badge" class="hidden px-2.5 py-0.5 rounded-full v2-accent-pill font-label-caps text-[9.5px] font-bold whitespace-nowrap"></span>
+                <span id="rad-roi-badge" class="db-chip up clay-pill">0.00% ROI</span>
               </div>
               <span class="text-[11px] font-data-mono-sm text-on-surface-variant">Capital: <b id="rad-capital" class="text-on-surface tabular-nums">₹1,00,000</b></span>
             </div>
           </div>
-          <!-- Live Intraday MTM Area Curve -->
-          <div id="desk-v2-mtm-chart" class="w-full min-h-[92px]"></div>
-          <div class="flex items-center justify-between text-[11px] font-data-mono-sm text-on-surface-variant pt-1.5 border-t border-outline-variant/20">
+          <!-- Carved Ceramic Dish holding Glossy 3D Extruded Ribbon MTM Curve -->
+          <div id="desk-v2-mtm-chart" class="clay-well p-2.5 w-full min-h-[104px]"></div>
+          <div class="flex items-center justify-between text-[11px] font-data-mono-sm text-on-surface-variant pt-1">
             <span id="rad-order-lock-mode">Concurrent NF + BNF + SX: <b class="text-profit">ON</b></span>
             <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-[13px] v2-accent-text">schedule</span>09:15 &rarr; 15:20 IST</span>
           </div>
@@ -480,7 +476,7 @@
       <!-- Top Telemetry & Controls Strip -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-desktop items-stretch">
         <!-- Net Day P&L -->
-        <div class="lg:col-span-4 bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl flex flex-col justify-between relative overflow-hidden">
+        <div class="lg:col-span-4 v2-glass p-space-md flex flex-col justify-between relative overflow-hidden">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-space-xs">
               <span class="w-1.5 h-3 bg-primary-container rounded-full"></span>
@@ -505,7 +501,7 @@
         </div>
 
         <!-- Capital Protection Circuit -->
-        <div class="lg:col-span-5 bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl flex flex-col justify-between">
+        <div class="lg:col-span-5 v2-glass p-space-md flex flex-col justify-between">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-space-xs">
               <span class="material-symbols-outlined text-profit text-[18px]">shield</span>
@@ -551,7 +547,7 @@
         </div>
 
         <!-- Routing Engine & Actions -->
-        <div class="lg:col-span-3 bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl flex flex-col justify-between">
+        <div class="lg:col-span-3 v2-glass p-space-md flex flex-col justify-between">
           <div class="flex items-center justify-between">
             <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">ROUTING ENGINE</span>
             <span id="pos-ws-state" class="font-data-mono-sm text-data-mono-sm text-profit font-bold">NOREN-WS</span>
@@ -566,7 +562,7 @@
               <span class="font-label-caps text-label-caps uppercase">EXPORT CSV</span>
             </a>
           </div>
-          <button id="btn-pos-kill-all" type="button" class="w-full h-10 px-space-md bg-secondary-container hover:bg-error-container text-on-secondary-container rounded font-bold flex items-center justify-center gap-space-xs shadow-[0_0_16px_rgba(212,0,75,0.35)] transition-all cursor-pointer">
+          <button id="btn-pos-kill-all" type="button" class="clay-kill-btn w-full h-10 px-space-md rounded-full font-bold flex items-center justify-center gap-space-xs transition-all cursor-pointer">
             <span class="material-symbols-outlined text-[18px]">dangerous</span>
             <span class="font-label-caps text-label-caps uppercase tracking-widest">EMERGENCY SQUARE OFF ALL</span>
           </button>
@@ -574,7 +570,7 @@
       </div>
 
       <!-- Panel 1: Active Strategy Bracket Positions -->
-      <div class="bg-surface-container-low glass-panel rounded-xl shadow-2xl p-space-md flex flex-col gap-space-sm">
+      <div class="v2-glass p-space-md flex flex-col gap-space-sm">
         <div class="flex flex-wrap items-center justify-between gap-space-sm">
           <div class="flex items-center gap-space-md">
             <div class="flex items-center gap-space-xs">
@@ -588,7 +584,7 @@
       </div>
 
       <!-- Panel 2: Shoonya Broker Books & History -->
-      <div class="bg-surface-container-low glass-panel rounded-xl shadow-2xl p-space-md flex flex-col gap-space-sm">
+      <div class="v2-glass p-space-md flex flex-col gap-space-sm">
         <div class="flex flex-wrap items-center justify-between gap-space-sm border-b border-outline-variant/40 pb-2">
           <div class="flex items-center gap-2">
             <button data-book="orders" type="button" class="book-tab px-3 py-1.5 rounded bg-surface-container-high text-primary font-label-caps text-label-caps font-bold cursor-pointer">Shoonya OrderBook (<span id="cnt-orders">0</span>)</button>
@@ -609,7 +605,7 @@
 
     <!-- ==================== TAB 3: TERMINAL & LIVE LOGS ==================== -->
     <section id="view-logs" class="desk-view hidden flex-col gap-space-md">
-      <div class="bg-surface-container-low glass-panel rounded-xl p-space-md flex flex-col gap-space-sm">
+      <div class="v2-glass p-space-md flex flex-col gap-space-sm">
         <div class="flex flex-wrap items-center justify-between gap-space-sm">
           <div class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-primary-container animate-pulse"></span>
@@ -653,7 +649,7 @@
       </div>
 
       <!-- Monospace Terminal Canvas -->
-      <div class="bg-surface-container-lowest glass-panel rounded-xl overflow-hidden shadow-2xl">
+      <div class="v2-glass overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2 bg-surface-container-high/70 border-b border-outline-variant/30">
           <div class="flex items-center gap-1.5">
             <span class="w-2.5 h-2.5 rounded-full bg-secondary-container"></span>
@@ -663,7 +659,7 @@
           </div>
           <span class="font-label-caps text-label-caps text-profit">STREAMING ACTIVE</span>
         </div>
-        <div id="desk-terminal-body" class="p-3 font-data-mono-sm text-data-mono-sm h-[clamp(240px,calc(100vh-300px),480px)] overflow-y-auto thin-scroll space-y-1 select-text"></div>
+        <div id="desk-terminal-body" class="clay-well m-2 p-3 font-data-mono-sm text-data-mono-sm h-[clamp(240px,calc(100vh-300px),480px)] overflow-y-auto thin-scroll space-y-1 select-text"></div>
         <form id="desk-cli-form" class="flex items-center gap-2 px-4 py-2 bg-surface-container-low border-t border-outline-variant/30">
           <span class="font-data-mono-sm text-profit font-bold">orb&gt;</span>
           <input id="desk-cli-input" type="text" placeholder="Type CLI command: :help, :status, :refresh, :clear, :mode, :oauth, :reset" class="flex-1 bg-transparent font-data-mono-sm text-data-mono-sm text-on-surface focus:outline-none"/>
@@ -674,7 +670,7 @@
     <!-- ==================== TAB 4: ANALYTICS & STRATEGY CONTROLS ==================== -->
     <section id="view-analytics" class="desk-view hidden flex-col gap-space-lg">
       <!-- Top Backtest KPI Ribbon -->
-      <div class="w-full bg-surface-container-low glass-panel rounded-xl p-space-md shadow-md flex flex-col gap-space-md">
+      <div class="w-full clay-stage p-space-md flex flex-col gap-space-md">
         <div class="flex flex-wrap items-center justify-between gap-space-md">
           <div class="flex items-center gap-space-md min-w-0 flex-1">
             <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-profit shrink-0">
@@ -738,7 +734,7 @@
         <!-- Left 2/3 -->
         <div class="lg:col-span-8 flex flex-col gap-space-lg">
           <!-- Cumulative Alpha Curve Card -->
-          <div class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md flex flex-col gap-space-md">
+          <div class="v2-glass p-space-lg flex flex-col gap-space-md">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span class="font-label-caps text-label-caps text-profit uppercase">ON-THE-FLY FINVASIA ENGINE &amp; RUNNER</span>
@@ -835,7 +831,7 @@
           </div>
 
           <!-- Capital Presets & Daily IST Schedule Milestones -->
-          <div class="bg-surface-container-low glass-panel rounded-xl p-space-lg shadow-md space-y-space-md">
+          <div class="v2-glass p-space-lg space-y-space-md">
             <h3 class="font-headline-md text-headline-md text-on-surface">Allocated Capital &amp; Daily IST Schedule</h3>
             <div class="bg-surface-container rounded-lg p-space-md space-y-2">
               <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">ALLOCATED CAPITAL PRESETS</span>
@@ -1589,21 +1585,29 @@
         const isDark = A.getTheme() === 'dark';
         const icon = document.getElementById('hdr-theme-icon');
         if (icon) icon.textContent = isDark ? 'light_mode' : 'dark_mode';
+        const deskIcon = document.getElementById('desk-theme-icon');
+        if (deskIcon) deskIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+        const deskLbl = document.getElementById('desk-theme-lbl');
+        if (deskLbl) deskLbl.textContent = isDark ? 'DARK' : 'LIGHT';
         const dlIcon = document.getElementById('dl-theme-icon');
         if (dlIcon) dlIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
         const dlLbl = document.getElementById('dl-theme-lbl');
         if (dlLbl) dlLbl.textContent = isDark ? 'DARK' : 'LIGHT';
       }
-      syncThemeIcon();
-      document.getElementById('btn-hdr-theme').addEventListener('click', () => {
+      window.toggleDeskTheme = function () {
         A.toggleTheme();
         syncThemeIcon();
+        const tp = document.getElementById('desk-v2-theme-picker');
+        if (tp && A.renderThemePalettePicker) A.renderThemePalettePicker(tp);
+      };
+      syncThemeIcon();
+      document.getElementById('btn-hdr-theme').addEventListener('click', () => {
+        window.toggleDeskTheme();
       });
       const dlThemeBtn = document.getElementById('dl-theme-btn');
       if (dlThemeBtn) {
         dlThemeBtn.addEventListener('click', () => {
-          A.toggleTheme();
-          syncThemeIcon();
+          window.toggleDeskTheme();
         });
       }
 
@@ -2122,7 +2126,8 @@
           const fillLeft = Math.min(50, needlePct);
           const fillWidth = Math.max(4, Math.abs(needlePct - 50));
 
-          return `<div class="v2-tile p-4 flex flex-col justify-between gap-3 ${!isEnabled ? 'opacity-65' : ''}">
+          const clayDepthCls = idxPositions.length > 0 ? 'clay-pod-front' : (!isEnabled || !isSchedToday ? 'clay-pod-back' : 'clay-pod-mid');
+          return `<div class="v2-tile ${clayDepthCls} p-4 flex flex-col justify-between gap-3">
             <!-- Tile Header: Icon, Index Name, Active Toggle & Status Pill -->
             <div class="flex items-start justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">

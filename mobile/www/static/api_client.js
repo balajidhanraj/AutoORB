@@ -311,11 +311,11 @@
   }
 
   function getTheme() {
-    return localStorage.getItem('autoorb_theme') || 'dark';
+    return localStorage.getItem('autoorb_theme') || 'light';
   }
 
   function setTheme(themeName) {
-    const next = themeName === 'light' ? 'light' : 'dark';
+    const next = themeName === 'dark' ? 'dark' : 'light';
     localStorage.setItem('autoorb_theme', next);
     if (typeof document !== 'undefined') {
       if (next === 'light') {
@@ -326,6 +326,8 @@
         document.documentElement.classList.add('dark');
       }
       document.documentElement.setAttribute('data-accent', getAccent());
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#ECEFF4' : '#0E121C');
     }
     return next;
   }
@@ -850,19 +852,26 @@
     const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${coords[coords.length - 1].x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
     const last = coords[coords.length - 1];
 
+    const shId = `clayEqSh_${Math.random().toString(36).slice(2, 8)}`;
     el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
       <svg class="block w-full h-full" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.34"/>
+            <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.30"/>
             <stop offset="100%" stop-color="${lineColor}" stop-opacity="0.0"/>
           </linearGradient>
+          <filter id="${shId}" x="-5%" y="-10%" width="110%" height="145%">
+            <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="${lineColor}" flood-opacity="0.35"/>
+          </filter>
         </defs>
         <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" stroke-width="1"/>
         <path d="${area}" fill="url(#${gradId})"/>
-        <polyline points="${poly}" stroke="${lineColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <g filter="url(#${shId})">
+          <polyline points="${poly}" stroke="${lineColor}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <polyline points="${poly}" stroke="rgba(255,255,255,0.45)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-1)"/>
         <line data-eq-xhair x1="0" y1="${padY}" x2="0" y2="${h - padY}" stroke="rgba(148,163,184,0.55)" stroke-dasharray="3 3" stroke-width="1.2" style="display:none"/>
-        <circle data-eq-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="${lineColor}" stroke-width="2.5"/>
+        <circle data-eq-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="5" fill="${lineColor}" stroke="#FFFFFF" stroke-width="2.5"/>
       </svg>
       <div data-eq-tip class="v2-eq-tooltip"></div>
     </div>`;
@@ -951,18 +960,25 @@
     const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
     const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${last.x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
 
+    const shId = `clayMtmSh_${Math.random().toString(36).slice(2, 8)}`;
     el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
       <svg class="block w-full h-full" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
         <defs>
           <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${stroke}" stop-opacity="0.32"/>
+            <stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>
             <stop offset="100%" stop-color="${stroke}" stop-opacity="0.0"/>
           </linearGradient>
+          <filter id="${shId}" x="-5%" y="-15%" width="110%" height="160%">
+            <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="${stroke}" flood-opacity="0.38"/>
+          </filter>
         </defs>
-        <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3" stroke-width="1"/>
+        <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.24)" stroke-dasharray="3 3" stroke-width="1"/>
         <path d="${area}" fill="url(#${gid})"/>
-        <polyline points="${poly}" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3.8" fill="#FFFFFF" stroke="${stroke}" stroke-width="2.2"/>
+        <g filter="url(#${shId})">
+          <polyline points="${poly}" stroke="${stroke}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <polyline points="${poly}" stroke="rgba(255,255,255,0.48)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-1)"/>
+        <circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.8" fill="${stroke}" stroke="#FFFFFF" stroke-width="2.4"/>
       </svg>
       <div data-mtm-tip class="v2-eq-tooltip"></div>
     </div>`;
@@ -1623,14 +1639,20 @@
     return `<svg viewBox="0 0 ${W} ${H}" class="block w-full h-auto max-w-full" preserveAspectRatio="xMidYMid meet">
       <defs>
         <linearGradient id="insRunEqGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#10b981" stop-opacity="0.38"/>
+          <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>
           <stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/>
         </linearGradient>
+        <filter id="insClayRibbonSh" x="-5%" y="-10%" width="110%" height="145%">
+          <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="#10b981" flood-opacity="0.35"/>
+        </filter>
       </defs>
       ${gridHtml}
       <path d="${areaD}" fill="url(#insRunEqGrad)"/>
-      <polyline points="${poly}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4" fill="#10b981"/>
+      <g filter="url(#insClayRibbonSh)">
+        <polyline points="${poly}" fill="none" stroke="#10b981" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <polyline points="${poly}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-1)"/>
+      <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="5" fill="#10b981" stroke="#ffffff" stroke-width="2.2"/>
       ${xLbls}
       ${dotsHtml}
     </svg>`;
@@ -3265,19 +3287,19 @@
     const synChip = `<span class="${chipBase} ${synGood ? chipOn : chipOff}">${synGood ? '✓ ' : ''}SYNC ${synCnt}/3 ${escapeHtml(synDir)}</span>`;
 
     if (compact) {
-      el.innerHTML = `<div class="rounded-xl bg-surface-container-low/80 border border-outline-variant/25 p-2.5 space-y-1.5">
+      el.innerHTML = `<div class="clay-trend-bar space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-label-caps text-[9.5px] font-bold ${pillCls}"><span class="material-symbols-outlined text-[13px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-caps text-[9.5px] font-bold clay-pill ${pillCls}"><span class="material-symbols-outlined text-[13px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
           <span class="font-label-caps text-[9px] text-on-surface-variant uppercase">Hold-Your-Nerve</span>
         </div>
         <div class="font-body-sm text-[11px] text-on-surface-variant leading-snug">${escapeHtml(tm.advice || '')}</div>
         <div class="flex flex-wrap gap-1">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
       </div>`;
     } else {
-      el.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
+      el.innerHTML = `<div class="clay-trend-bar flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-wrap">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
-          <span class="font-data-mono-sm text-[11px] text-on-surface-variant truncate">${escapeHtml(tm.advice || '')}</span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 clay-pill ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
+          <span class="font-data-mono-sm text-[11px] text-on-surface truncate">${escapeHtml(tm.advice || '')}</span>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
       </div>`;
