@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=30"></script>
+  <script src="/static/api_client.js?v=31"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -243,7 +243,7 @@
         <a href="/backtest" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px] v2-accent-text">query_stats</span><span>1Y BT</span></a>
         <a href="/app" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"><span class="material-symbols-outlined text-[14px]">smartphone</span><span>Mobile</span></a>
         <button id="btn-desk-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Background Alerts"><span class="material-symbols-outlined text-[14px]">notifications_active</span><span class="bg-notify-label hidden sm:inline">Alerts</span></button>
-        <button id="btn-hdr-zen" type="button" onclick="toggleDeskZenMode()" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/25 font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Zen Mode: Calm 1-Lot View or Hide ₹"><span class="material-symbols-outlined text-[14px]">self_improvement</span><span id="hdr-zen-label">ZEN: OFF</span></button>
+        <button id="btn-hdr-zen" type="button" onclick="toggleDeskZenMode()" class="h-8 px-2.5 rounded-lg v2-accent-pill font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)"><span class="material-symbols-outlined text-[14px]">self_improvement</span><span id="hdr-zen-label">ZEN: 1-LOT</span></button>
         <button id="btn-hdr-user" type="button" class="h-8 px-2.5 rounded-lg bg-surface-container hover:bg-surface-high border border-outline-variant/30 text-on-surface font-label-caps text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer max-w-[140px] truncate"><span class="material-symbols-outlined text-[15px] v2-accent-text shrink-0">person</span><span id="hdr-user-label" class="truncate">ACCOUNT</span></button>
         <button id="btn-hdr-logout" type="button" onclick="signOutUser()" class="h-8 px-2 rounded-lg bg-secondary-container/20 border border-secondary/30 text-loss hover:bg-secondary-container/35 inline-flex items-center justify-center cursor-pointer" title="Sign Out"><span class="material-symbols-outlined text-[15px]">logout</span></button>
         <button id="btn-hdr-kill" type="button" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-error-container text-on-secondary-container flex items-center justify-center gap-1.5 shadow-[0_3px_14px_rgba(220,38,38,0.32)] transition-all font-label-caps text-[10px] font-bold cursor-pointer whitespace-nowrap" title="Emergency Exit All &amp; Kill Switch">
@@ -1668,11 +1668,9 @@
         mtmHistory.length = 0;
         syncDeskZenButton();
         renderAll();
-        const msg = next === '1LOT'
-          ? 'Zen Mode: 1-Lot Normalized View ON (P&L divided by lots)'
-          : next === 'HIDE'
-            ? 'Zen Mode: Live ₹ P&L hidden (open trades show points only)'
-            : 'Zen Mode: OFF (showing raw ₹ P&L)';
+        const msg = next === 'HIDE'
+          ? 'Zen Mode: Live ₹ P&L hidden (open trades show points only)'
+          : 'Zen Mode: 1-Lot Normalized View ON (P&L divided by lots)';
         A.showToast(msg, 'info');
       };
 
@@ -1696,7 +1694,7 @@
         if (A.setCachedSnapshot) A.setCachedSnapshot(snap);
         if (A.bg) A.bg.inspectSnapshot(snap);
         syncDeskZenButton();
-        const zenMode = A.zen ? A.zen.getMode() : 'OFF';
+        const zenMode = A.zen ? A.zen.getMode() : '1LOT';
         const zMtm = A.zen ? A.zen.normalizeSnapMtm(snap) : {
           mtm: Number(snap.mtm_pnl || 0),
           realized: Number(snap.realized_pnl || 0),
@@ -2065,7 +2063,7 @@
             : '--';
 
           // Positions & P&L specific to this deployed strategy
-          const zenMode = A.zen ? A.zen.getMode() : 'OFF';
+          const zenMode = A.zen ? A.zen.getMode() : '1LOT';
           const idxPositions = positions.filter(p => p.index_name === idx);
           const idxClosed = closedTrades.filter(t => (t.index_name || '').toUpperCase() === idx || (t.tradingsymbol || '').toUpperCase().startsWith(idx));
           const openPnl = idxPositions.reduce((acc, p) => acc + Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0), 0);

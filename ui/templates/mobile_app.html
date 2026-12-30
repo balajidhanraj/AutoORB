@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=30"></script>
+  <script src="/static/api_client.js?v=31"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -228,9 +228,9 @@
       <span id="m-header-title" class="font-headline-md text-[15px] font-bold tracking-tight text-on-surface min-w-0 truncate">Radar</span>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="m-btn-zen" type="button" onclick="toggleMobileZenMode()" aria-label="Zen Mode" class="h-8 px-2 flex items-center justify-center gap-1 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright transition-colors cursor-pointer font-label-caps text-[10px] font-bold" title="Zen Mode: Calm 1-Lot View or Hide ₹">
+        <button id="m-btn-zen" type="button" onclick="toggleMobileZenMode()" aria-label="Zen Mode" class="h-8 px-2 flex items-center justify-center gap-1 rounded-xl v2-accent-pill transition-colors cursor-pointer font-label-caps text-[10px] font-bold" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)">
           <span class="material-symbols-outlined text-[15px]">self_improvement</span>
-          <span id="m-zen-lbl">ZEN</span>
+          <span id="m-zen-lbl">1L</span>
         </button>
         <button id="m-btn-refresh" type="button" aria-label="Refresh Dashboard" class="w-8 h-8 flex items-center justify-center rounded-xl bg-surface-container-high text-profit hover:bg-surface-bright transition-colors cursor-pointer" title="Refresh Dashboard">
           <span class="material-symbols-outlined text-[18px]">refresh</span>
@@ -1313,11 +1313,9 @@
         window._mMtmHist = [];
         syncMobileZenButton();
         renderMobile();
-        const msg = next === '1LOT'
-          ? 'Zen Mode: 1-Lot View ON'
-          : next === 'HIDE'
-            ? 'Zen Mode: Live ₹ hidden'
-            : 'Zen Mode: OFF';
+        const msg = next === 'HIDE'
+          ? 'Zen Mode: Live ₹ hidden'
+          : 'Zen Mode: 1-Lot View ON';
         A.showToast(msg, 'info');
       };
 
@@ -1341,7 +1339,7 @@
         if (A.setCachedSnapshot) A.setCachedSnapshot(snap);
         if (A.bg) A.bg.inspectSnapshot(snap);
         syncMobileZenButton();
-        const mZenMode = A.zen ? A.zen.getMode() : 'OFF';
+        const mZenMode = A.zen ? A.zen.getMode() : '1LOT';
         const mZMtm = A.zen ? A.zen.normalizeSnapMtm(snap) : {
           mtm: Number(snap.mtm_pnl || 0),
           realized: Number(snap.realized_pnl || 0),
@@ -1599,7 +1597,7 @@
 
           const idxPositions = positions.filter(p => p.index_name === idx);
           const idxClosed = closedTrades.filter(t => (t.index_name || '').toUpperCase() === idx || (t.tradingsymbol || '').toUpperCase().startsWith(idx));
-          const mCardZenMode = A.zen ? A.zen.getMode() : 'OFF';
+          const mCardZenMode = A.zen ? A.zen.getMode() : '1LOT';
           const stratPnl = idxPositions.reduce((a, p) => a + Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0), 0) +
                            idxClosed.reduce((a, t) => a + Number(t.net_pnl || 0), 0);
           const stratPnl1L = idxPositions.reduce((a, p) => {
@@ -1724,7 +1722,7 @@
         }
 
         document.getElementById('m-closed-cnt').textContent = String(closed.length);
-        const mPosZenMode = A.zen ? A.zen.getMode() : 'OFF';
+        const mPosZenMode = A.zen ? A.zen.getMode() : '1LOT';
         const closedSum = closed.reduce((acc, t) => acc + Number(t.net_pnl || 0), 0);
         const closedSum1L = closed.reduce((acc, t) => {
           const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;

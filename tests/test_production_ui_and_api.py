@@ -67,7 +67,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=17" in html
-            assert "/static/api_client.js?v=30" in html
+            assert "/static/api_client.js?v=31" in html
             assert "btn-hdr-zen" in html
             assert "toggleDeskZenMode" in html
             assert "kill-zen-guard" in html
@@ -104,7 +104,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=17" in mhtml
-                assert "/static/api_client.js?v=30" in mhtml
+                assert "/static/api_client.js?v=31" in mhtml
                 assert "m-btn-zen" in mhtml
                 assert "toggleMobileZenMode" in mhtml
                 assert "m-kill-zen-guard" in mhtml
@@ -371,7 +371,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=17" in content
-    assert "./static/api_client.js?v=30" in content
+    assert "./static/api_client.js?v=31" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content

@@ -918,7 +918,7 @@
     const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
     if (!el) return;
     const heightPx = Number(opts.height || 92);
-    const zenMode = (typeof zen !== 'undefined' && zen.getMode) ? zen.getMode() : 'OFF';
+    const zenMode = (typeof zen !== 'undefined' && zen.getMode) ? zen.getMode() : '1LOT';
     if (zenMode === 'HIDE') {
       el.innerHTML = `<div class="v2-eq-wrap flex items-center justify-center rounded-xl bg-surface-container-low/60 border border-outline-variant/25 px-3 text-center" style="height:${heightPx}px">
         <div class="font-data-mono-sm text-[11px] text-on-surface-variant">
@@ -3079,15 +3079,15 @@
   const zen = {
     getMode() {
       try {
-        const v = String(localStorage.getItem(ZEN_STORAGE_KEY) || 'OFF').toUpperCase();
-        return (v === '1LOT' || v === 'HIDE') ? v : 'OFF';
+        const v = String(localStorage.getItem(ZEN_STORAGE_KEY) || '1LOT').toUpperCase();
+        return v === 'HIDE' ? 'HIDE' : '1LOT';
       } catch (_e) {
-        return 'OFF';
+        return '1LOT';
       }
     },
     setMode(mode) {
-      const m = String(mode || 'OFF').toUpperCase();
-      const valid = (m === '1LOT' || m === 'HIDE') ? m : 'OFF';
+      const m = String(mode || '1LOT').toUpperCase();
+      const valid = m === 'HIDE' ? 'HIDE' : '1LOT';
       try {
         localStorage.setItem(ZEN_STORAGE_KEY, valid);
       } catch (_e) {}
@@ -3095,7 +3095,7 @@
     },
     cycleMode() {
       const cur = zen.getMode();
-      const next = cur === 'OFF' ? '1LOT' : (cur === '1LOT' ? 'HIDE' : 'OFF');
+      const next = cur === '1LOT' ? 'HIDE' : '1LOT';
       return zen.setMode(next);
     },
     getLotsForIndex(indexName, qty, snap) {
@@ -3211,13 +3211,10 @@
     },
     buttonMeta(mode) {
       const m = mode || zen.getMode();
-      if (m === '1LOT') {
-        return { label: 'ZEN: 1-LOT', shortLabel: '1L', title: 'Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)', active: true };
-      }
       if (m === 'HIDE') {
-        return { label: 'ZEN: HIDE ₹', shortLabel: 'HIDE', title: 'Zen Mode: Rupee P&L Hidden (click to turn off)', active: true };
+        return { label: 'ZEN: HIDE ₹', shortLabel: 'HIDE', title: 'Zen Mode: Rupee P&L Hidden (click for 1-Lot View)', active: true };
       }
-      return { label: 'ZEN: OFF', shortLabel: 'ZEN', title: 'Zen Mode Off (click for 1-Lot Normalized View)', active: false };
+      return { label: 'ZEN: 1-LOT', shortLabel: '1L', title: 'Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)', active: true };
     }
   };
 
