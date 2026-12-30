@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=31"></script>
+  <script src="/static/api_client.js?v=32"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -451,6 +451,9 @@
 
         <!-- Per-Index Weekday Schedule Bar (Plan B + Wed 0.75%) -->
         <div id="desk-weekday-sched-bar" class="px-4 py-2.5 bg-surface-container-low/60 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-data-mono-sm"></div>
+
+        <!-- Advisory Hold-Your-Nerve Trend / Rally Meter (NR7 + Prev-Day + CPR + Sync) -->
+        <div id="desk-trend-meter-bar" class="px-4 py-2.5 bg-surface-container-low/40 border-b border-outline-variant/25"></div>
 
         <!-- Hidden Legacy ATM panel container (auto-hidden under Plan B NIFTY_04011_ST) -->
         <div id="desk-atm-panel" class="hidden px-4 py-2 bg-surface-container/50 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 text-body-sm"></div>
@@ -1916,6 +1919,7 @@
         if (trailSub) trailSub.textContent = trailInfo.subline;
 
         renderDesktopWeekdaySchedules();
+        if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('desk-trend-meter-bar', snap.trend_meter, { compact: false });
         renderRadarCards();
         renderRadarEvents();
         renderPositionsTab();

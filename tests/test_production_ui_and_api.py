@@ -67,7 +67,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=17" in html
-            assert "/static/api_client.js?v=31" in html
+            assert "/static/api_client.js?v=32" in html
+            assert "desk-trend-meter-bar" in html
             assert "btn-hdr-zen" in html
             assert "toggleDeskZenMode" in html
             assert "kill-zen-guard" in html
@@ -104,7 +105,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=17" in mhtml
-                assert "/static/api_client.js?v=31" in mhtml
+                assert "/static/api_client.js?v=32" in mhtml
+                assert "m-trend-meter-bar" in mhtml
                 assert "m-btn-zen" in mhtml
                 assert "toggleMobileZenMode" in mhtml
                 assert "m-kill-zen-guard" in mhtml
@@ -182,6 +184,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                     assert "autoorb_zen_mode" in sres.text
                     assert "normalizeSnapMtm" in sres.text
                     assert "buildKillGuardSummary" in sres.text
+                    assert "renderTrendMeterStrip" in sres.text
 
             logs_res = client.get("/api/logs")
             assert logs_res.status_code == 200
@@ -371,7 +374,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=17" in content
-    assert "./static/api_client.js?v=31" in content
+    assert "./static/api_client.js?v=32" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -672,5 +675,63 @@ def test_backtest_right_column_layout_and_custom_date_broker_archive(tmp_path: P
     finally:
         bi.clear_in_memory_cache()
         asyncio.run(engine.dispose())
+
+
+def test_trend_meter_nr7_cpr_and_sync(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from engine.candle_builder import Candle
+
+    ist = ZoneInfo("Asia/Kolkata")
+    orch, _app, engine = _build_test_client(tmp_path)
+    try:
+        # Build 7 prior trading days where Day 6 is wide (CPR spans 24800..25200)
+        # and Day 7 (latest prev day) is NR7 + tight (<0.65%) + Inside CPR!
+        today = datetime.now(ist).date()
+        # Generate 7 strictly earlier weekdays
+        prev_dates = []
+        d_cur = today - timedelta(days=1)
+        while len(prev_dates) < 7:
+            if d_cur.weekday() < 5:
+                prev_dates.append(d_cur)
+            d_cur -= timedelta(days=1)
+        prev_dates.reverse()
+
+        ranges = [
+            (25000.0, 25300.0, 24900.0, 25100.0),  # 400pt
+            (25100.0, 25350.0, 24950.0, 25150.0),  # 400pt
+            (25150.0, 25450.0, 25000.0, 25200.0),  # 450pt
+            (25200.0, 25500.0, 25050.0, 25250.0),  # 450pt
+            (25250.0, 25550.0, 25100.0, 25300.0),  # 450pt
+            (25000.0, 25400.0, 24700.0, 25300.0),  # Day 6: wide, PP=25133, BC=25050, TC=25217
+            (25130.0, 25200.0, 25080.0, 25140.0),  # Day 7: 120pt (~0.48%), PP=25140, BC=25140, TC=25140 -> NR7 + TIGHT + INSIDE CPR!
+        ]
+        nf_builder = orch.candle_builders["NIFTY"]
+        for d_val, (o_v, h_v, l_v, c_v) in zip(prev_dates, ranges):
+            t1 = datetime(d_val.year, d_val.month, d_val.day, 9, 15, tzinfo=ist)
+            t2 = datetime(d_val.year, d_val.month, d_val.day, 15, 20, tzinfo=ist)
+            nf_builder._candles[t1] = Candle(timestamp=t1, open=o_v, high=h_v, low=l_v, close=(o_v + c_v) / 2.0, volume=100, is_closed=True)
+            nf_builder._candles[t2] = Candle(timestamp=t2, open=(o_v + c_v) / 2.0, high=h_v, low=l_v, close=c_v, volume=100, is_closed=True)
+
+        # Simulate all 3 indices breaking above their upper bands
+        indices_data = {
+            "NIFTY": {"spot_ltp": 25300.0, "band_upper": 25250.0, "band_lower": 25050.0},
+            "BANKNIFTY": {"spot_ltp": 63500.0, "band_upper": 63400.0, "band_lower": 62900.0},
+            "SENSEX": {"spot_ltp": 82800.0, "band_upper": 82700.0, "band_lower": 82000.0},
+        }
+        tm = orch.build_trend_meter(indices_data, [], now_ist=datetime(today.year, today.month, today.day, 10, 0, tzinfo=ist))
+        assert tm["ready"] is True
+        assert tm["level"] == "HIGH"
+        assert tm["nr7"] is True
+        assert tm["tight_prev_day"] is True
+        assert tm["cpr"]["inside_cpr"] is True
+        assert tm["cpr"]["open_vs_cpr"] == "ABOVE"
+        assert tm["synced"]["count"] == 3
+        assert tm["synced"]["direction"] == "CE"
+        assert "NR7" in tm["signals"]
+        assert "3/3 SYNCED CE" in tm["signals"]
+    finally:
+        asyncio.run(engine.dispose())
+
 
 

@@ -22,7 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=17"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=31"></script>
+  <script src="/static/api_client.js?v=32"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -381,6 +381,9 @@
 
       <!-- ATM Option Chart Protection & Live View Panel -->
       <div id="m-atm-panel" class="px-3"></div>
+
+      <!-- Advisory Hold-Your-Nerve Trend / Rally Meter -->
+      <div id="m-trend-meter-bar" class="px-3"></div>
 
       <!-- Deployed Strategy Cards -->
       <div id="m-radar-cards" class="px-3 space-y-2.5"></div>
@@ -1494,6 +1497,7 @@
         document.getElementById('m-ping-txt').textContent = A.state.lastPingMs ? `Sync: ${A.state.lastPingMs}ms` : 'Sync: --';
 
         renderMobileAtmPanel();
+        if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('m-trend-meter-bar', snap.trend_meter, { compact: true });
         renderMobileRadarCards();
         renderMobilePositions();
         renderMobileControls();

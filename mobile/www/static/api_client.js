@@ -3205,6 +3205,11 @@
       });
       const n = positions.length;
       if (alignedCount === n) {
+        const tm = snap && snap.trend_meter;
+        if (tm && tm.level === 'HIGH') {
+          const tags = Array.isArray(tm.signals) && tm.signals.length ? tm.signals.join(' + ') : 'COILED / SYNCED';
+          return `HIGH RALLY DAY (${tags}): All ${n} open position(s) are still inside Supertrend rules. Avoid cutting a big trend winner early — only liquidate in a real emergency.`;
+        }
         return `Strategy Guard: All ${n} open position(s) are still inside Supertrend rules. Avoid impulse exits on normal pullbacks — only liquidate in a real emergency.`;
       }
       return `Strategy Guard: ${n} open position(s) active. Confirm you want to override AutoORB and square off at market.`;
@@ -3217,6 +3222,67 @@
       return { label: 'ZEN: 1-LOT', shortLabel: '1L', title: 'Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)', active: true };
     }
   };
+
+  function renderTrendMeterStrip(containerOrId, tm, opts = {}) {
+    const el = typeof containerOrId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(containerOrId) : null)
+      : containerOrId;
+    if (!el) return;
+    const compact = Boolean(opts.compact);
+    if (!tm || typeof tm !== 'object') {
+      el.innerHTML = '';
+      return;
+    }
+    const lvl = String(tm.level || 'WAITING').toUpperCase();
+    const isHigh = lvl === 'HIGH';
+    const isCaution = lvl === 'CAUTION';
+    const pillCls = isHigh
+      ? 'bg-primary-container/20 text-profit border border-primary-container/50'
+      : isCaution
+        ? 'bg-amber-500/15 text-amber-tactical border border-amber-500/50'
+        : 'bg-surface-container text-on-surface border border-outline-variant/40';
+    const ico = isHigh ? 'rocket_launch' : (isCaution ? 'warning' : 'insights');
+    const cpr = tm.cpr || {};
+    const syn = tm.synced || {};
+    const chipBase = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-data-mono-sm text-[10px] font-bold border whitespace-nowrap';
+    const chipOn = 'bg-primary-container/15 text-profit border-primary-container/40';
+    const chipWarn = 'bg-amber-500/15 text-amber-tactical border-amber-500/40';
+    const chipOff = 'bg-surface-container text-on-surface-variant border-outline-variant/25';
+
+    const nr7Chip = tm.nr7
+      ? `<span class="${chipBase} ${chipOn}">✓ NR7</span>`
+      : `<span class="${chipBase} ${chipOff}">NR7: NO${tm.nr7_days && tm.nr7_days < 7 ? ` (${tm.nr7_days}/7d)` : ''}</span>`;
+    const rngPctTxt = tm.ready ? `${Number(tm.prev_range_pct || 0).toFixed(2)}%` : '--';
+    const rngChip = `<span class="${chipBase} ${tm.tight_prev_day ? chipOn : chipOff}">${tm.tight_prev_day ? '✓ ' : ''}PREV RNG ${rngPctTxt}</span>`;
+    const cprLabel = tm.ready
+      ? `${cpr.inside_cpr ? 'INSIDE CPR • ' : ''}CPR ${Number(cpr.width_pts || 0).toFixed(0)}pt (${escapeHtml(cpr.type || '')} • ${escapeHtml(cpr.open_vs_cpr || '')})`
+      : 'CPR: --';
+    const cprCls = (cpr.open_vs_cpr === 'INSIDE') ? chipWarn : ((cpr.inside_cpr || cpr.type === 'NARROW') ? chipOn : chipOff);
+    const cprChip = `<span class="${chipBase} ${cprCls}">${cprLabel}</span>`;
+    const synDir = String(syn.direction || 'NONE');
+    const synCnt = Number(syn.count || 0);
+    const synGood = synCnt >= 2 && (synDir === 'CE' || synDir === 'PE');
+    const synChip = `<span class="${chipBase} ${synGood ? chipOn : chipOff}">${synGood ? '✓ ' : ''}SYNC ${synCnt}/3 ${escapeHtml(synDir)}</span>`;
+
+    if (compact) {
+      el.innerHTML = `<div class="rounded-xl bg-surface-container-low/80 border border-outline-variant/25 p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-label-caps text-[9.5px] font-bold ${pillCls}"><span class="material-symbols-outlined text-[13px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
+          <span class="font-label-caps text-[9px] text-on-surface-variant uppercase">Hold-Your-Nerve</span>
+        </div>
+        <div class="font-body-sm text-[11px] text-on-surface-variant leading-snug">${escapeHtml(tm.advice || '')}</div>
+        <div class="flex flex-wrap gap-1">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
+      </div>`;
+    } else {
+      el.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
+          <span class="font-data-mono-sm text-[11px] text-on-surface-variant truncate">${escapeHtml(tm.advice || '')}</span>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
+      </div>`;
+    }
+  }
 
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
@@ -3246,6 +3312,7 @@
     setFont,
     icon,
     renderThemePalettePicker,
+    renderTrendMeterStrip,
     zen,
     bg,
     state,
