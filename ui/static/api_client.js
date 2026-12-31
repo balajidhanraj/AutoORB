@@ -369,30 +369,31 @@
     const curAccent = getAccent();
     const curFont = getFont();
     const inline = Boolean(opts && opts.inline);
+    const hideModeBtn = Boolean(opts && opts.hideModeBtn);
     const activeFontObj = FONT_THEMES.find(f => f.id === curFont) || FONT_THEMES[0];
     const sansOpts = FONT_THEMES.filter(f => f.group === 'Sans-Serif').map(f => `<option value="${f.id}" ${f.id === curFont ? 'selected' : ''}>${f.label}</option>`).join('');
     const scriptOpts = FONT_THEMES.filter(f => f.group === 'Scripting').map(f => `<option value="${f.id}" ${f.id === curFont ? 'selected' : ''}>${f.label}</option>`).join('');
 
-    const fontSelectHtml = `<div class="${inline ? 'flex items-center gap-1' : 'flex items-center gap-1.5 pt-1'}">
+    const modeBtnHtml = hideModeBtn ? '' : `<button type="button" data-v2-mode-btn class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full clay-pill text-on-surface text-[11px] font-semibold cursor-pointer whitespace-nowrap" title="Switch Dark / Light mode">
+          ${icon(mode === 'dark' ? 'sun' : 'moon', 'w-3.5 h-3.5 text-amber-tactical')}
+          <span>${mode === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>`;
+    const swatchesHtml = `<div class="inline-flex items-center gap-1.5 shrink-0">
+          ${ACCENT_THEMES.map(a => `<button type="button" data-v2-accent="${a.id}" class="v2-swatch ${a.id === curAccent ? 'is-active' : ''}" style="background:${a.swatch}" title="${a.label} Theme"></button>`).join('')}
+        </div>`;
+    const fontSelectHtml = `<div class="${inline ? 'inline-flex items-center gap-1 shrink-0' : 'flex items-center gap-1.5 pt-1'}">
       <span class="font-label-caps text-[9.5px] text-on-surface-variant shrink-0" title="UI Typography &amp; Scripting Font">Aa</span>
-      <select data-v2-font-select class="v2-font-select ${inline ? 'max-w-[132px]' : 'w-full min-w-0 flex-1'}" style="font-family:${activeFontObj.family}" title="Select UI / Scripting Font">
+      <select data-v2-font-select class="v2-font-select ${inline ? 'max-w-[116px]' : 'w-full min-w-0 flex-1'}" style="font-family:${activeFontObj.family}" title="Select UI / Scripting Font">
         <optgroup label="Sans-Serif">${sansOpts}</optgroup>
         <optgroup label="Scripting &amp; Cursive">${scriptOpts}</optgroup>
       </select>
     </div>`;
 
-    el.innerHTML = `<div class="${inline ? 'flex items-center gap-2' : 'space-y-1.5'}">
-      <div class="flex items-center justify-between gap-2">
-        <button type="button" data-v2-mode-btn class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/40 text-on-surface text-[11px] font-semibold cursor-pointer hover:border-primary-container transition-colors" title="Switch Dark / Light mode">
-          ${icon(mode === 'dark' ? 'sun' : 'moon', 'w-3.5 h-3.5 text-amber-tactical')}
-          <span>${mode === 'dark' ? 'Light' : 'Dark'}</span>
-        </button>
-        <div class="inline-flex items-center gap-1.5">
-          ${ACCENT_THEMES.map(a => `<button type="button" data-v2-accent="${a.id}" class="v2-swatch ${a.id === curAccent ? 'is-active' : ''}" style="background:${a.swatch}" title="${a.label} Theme"></button>`).join('')}
-        </div>
-      </div>
-      ${fontSelectHtml}
-    </div>`;
+    if (inline) {
+      el.innerHTML = `<div class="inline-flex items-center gap-2 whitespace-nowrap h-8">${modeBtnHtml}${swatchesHtml}${fontSelectHtml}</div>`;
+    } else {
+      el.innerHTML = `<div class="space-y-1.5"><div class="flex items-center justify-between gap-2">${modeBtnHtml}${swatchesHtml}</div>${fontSelectHtml}</div>`;
+    }
     const mBtn = el.querySelector('[data-v2-mode-btn]');
     if (mBtn) {
       mBtn.onclick = () => {
@@ -3287,9 +3288,35 @@
     if (!el) return;
     const compact = Boolean(opts.compact);
     if (!tm || typeof tm !== 'object') {
-      el.innerHTML = '';
+      if (el.dataset.tmSig !== '') {
+        el.dataset.tmSig = '';
+        el.innerHTML = '';
+      }
       return;
     }
+    const cpr = tm.cpr || {};
+    const syn = tm.synced || {};
+    const tmSig = JSON.stringify([
+      compact,
+      tm.level,
+      tm.headline,
+      tm.advice,
+      Boolean(tm.nr7),
+      tm.nr7_days,
+      Boolean(tm.tight_prev_day),
+      tm.prev_range_pct,
+      Boolean(tm.ready),
+      Boolean(cpr.inside_cpr),
+      cpr.width_pts,
+      cpr.type,
+      cpr.open_vs_cpr,
+      syn.direction,
+      syn.count,
+    ]);
+    if (el.dataset.tmSig === tmSig && el.children.length > 0) {
+      return;
+    }
+    el.dataset.tmSig = tmSig;
     const lvl = String(tm.level || 'WAITING').toUpperCase();
     const isHigh = lvl === 'HIGH';
     const isCaution = lvl === 'CAUTION';
@@ -3302,8 +3329,6 @@
         ? 'bg-amber-500/20 text-amber-tactical border border-amber-400/55'
         : 'bg-sky-500/15 text-on-surface border border-sky-400/40';
     const ico = isHigh ? 'rocket_launch' : (isCaution ? 'warning' : 'insights');
-    const cpr = tm.cpr || {};
-    const syn = tm.synced || {};
     const synDir = String(syn.direction || 'NONE');
     const synCnt = Number(syn.count || 0);
     const synGood = synCnt >= 2 && (synDir === 'CE' || synDir === 'PE');

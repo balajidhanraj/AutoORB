@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=22"/>
+  <link rel="stylesheet" href="/static/theme.css?v=23"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=35"></script>
+  <script src="/static/api_client.js?v=36"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -211,11 +211,11 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-          <button id="btn-desk-theme-toggle" type="button" onclick="toggleDeskTheme()" class="clay-theme-toggle" title="Switch Light Studio 3D / Obsidian Clay Dark">
+          <button id="btn-desk-theme-toggle" type="button" onclick="toggleDeskTheme()" class="clay-theme-toggle shrink-0" title="Switch Light Studio 3D / Obsidian Clay Dark">
             <span id="desk-theme-icon" class="material-symbols-outlined text-[15px]">dark_mode</span>
             <span id="desk-theme-lbl">LIGHT</span>
           </button>
-          <div id="desk-v2-theme-picker" class="hidden xl:block"></div>
+          <div id="desk-v2-theme-picker" class="hidden xl:inline-flex items-center h-8 shrink-0"></div>
           <button id="btn-hdr-theme" type="button" class="hidden" aria-hidden="true"><span id="hdr-theme-icon">dark_mode</span></button>
           <button id="btn-hdr-refresh" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Refresh Quotes"><span class="material-symbols-outlined text-[16px] v2-accent-text">refresh</span></button>
           <button id="btn-hdr-manual" type="button" class="h-8 w-8 rounded-full clay-pill text-on-surface flex items-center justify-center cursor-pointer" title="Manual Order Ticket"><span class="material-symbols-outlined text-[16px] text-profit">bolt</span></button>
@@ -1598,7 +1598,7 @@
         A.toggleTheme();
         syncThemeIcon();
         const tp = document.getElementById('desk-v2-theme-picker');
-        if (tp && A.renderThemePalettePicker) A.renderThemePalettePicker(tp);
+        if (tp && A.renderThemePalettePicker) A.renderThemePalettePicker(tp, undefined, { inline: true, hideModeBtn: true });
       };
       syncThemeIcon();
       document.getElementById('btn-hdr-theme').addEventListener('click', () => {
@@ -1861,7 +1861,7 @@
           const tp = document.getElementById('desk-v2-theme-picker');
           if (tp) {
             tp.dataset.mounted = '1';
-            A.renderThemePalettePicker(tp, undefined, { inline: true });
+            A.renderThemePalettePicker(tp, undefined, { inline: true, hideModeBtn: true });
           }
         }
         const roiBadge = document.getElementById('rad-roi-badge');
