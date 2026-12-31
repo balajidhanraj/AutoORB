@@ -20,9 +20,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=19"/>
+  <link rel="stylesheet" href="/static/theme.css?v=20"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=34"></script>
+  <script src="/static/api_client.js?v=35"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -213,37 +213,35 @@
     </div>
   </section>
 
-  <!-- FIXED MOBILE HEADER (OnePlus 12R curved-edge safe width) -->
+  <!-- FIXED MOBILE HEADER (OnePlus 12R curved-edge safe width, clean centered title) -->
   <header id="m-app-header" class="hidden fixed top-0 left-0 right-0 z-40 pt-safe glass-header">
     <div class="h-14 mob-safe-shell flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 min-w-0 shrink-0">
-        <div class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container">
+      <div class="flex items-center gap-1 min-w-0 shrink-0">
+        <div class="flex items-center gap-1 px-1.5 py-0.5 rounded-full clay-well">
           <span id="m-ws-dot" class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
-          <span id="m-ws-txt" class="font-label-caps uppercase text-profit">WS</span>
+          <span id="m-ws-txt" class="font-label-caps text-[9.5px] uppercase text-profit">WS</span>
         </div>
-        <button id="m-mode-pill" type="button" class="px-1.5 py-0.5 rounded bg-secondary-container/20 font-label-caps uppercase text-profit font-bold cursor-pointer">PAPER</button>
-        <span id="m-ist-time" class="hidden sm:inline-block font-data-mono-sm text-on-surface-variant tabular-nums">--:--:--</span>
+        <button id="m-mode-pill" type="button" class="px-1.5 py-0.5 rounded-full bg-secondary-container/20 font-label-caps text-[9.5px] uppercase text-profit font-bold cursor-pointer whitespace-nowrap">PAPER</button>
+        <span id="m-ist-time" class="hidden">--:--:--</span>
       </div>
 
-      <span id="m-header-title" class="font-headline-md text-[15px] font-bold tracking-tight text-on-surface min-w-0 truncate">Radar</span>
+      <span id="m-header-title" class="flex-1 text-center font-headline-md text-[15px] font-bold tracking-tight text-on-surface min-w-0 truncate px-1">Radar</span>
 
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button id="m-btn-theme-hdr" type="button" aria-label="Toggle Light/Dark Mode" class="w-8 h-8 flex items-center justify-center rounded-full clay-pill text-on-surface cursor-pointer" title="Toggle Light / Dark 3D Theme">
-          <span id="m-hdr-theme-icon" class="material-symbols-outlined text-[16px]">dark_mode</span>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="m-btn-theme-hdr" type="button" aria-label="Toggle Light/Dark Mode" class="w-[30px] h-[30px] flex items-center justify-center rounded-full clay-pill text-on-surface cursor-pointer" title="Toggle Light / Dark 3D Theme">
+          <span id="m-hdr-theme-icon" class="material-symbols-outlined text-[15px]">dark_mode</span>
         </button>
-        <button id="m-btn-zen" type="button" onclick="toggleMobileZenMode()" aria-label="Zen Mode" class="h-8 px-2 flex items-center justify-center gap-1 rounded-full v2-accent-pill transition-colors cursor-pointer font-label-caps text-[10px] font-bold" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)">
-          <span class="material-symbols-outlined text-[15px]">self_improvement</span>
+        <button id="m-btn-zen" type="button" onclick="toggleMobileZenMode()" aria-label="Zen Mode" class="h-[30px] px-2 flex items-center justify-center gap-0.5 rounded-full v2-accent-pill transition-colors cursor-pointer font-label-caps text-[9.5px] font-bold whitespace-nowrap" title="Zen Mode: Showing 1-Lot Normalized P&L (click to hide ₹)">
+          <span class="material-symbols-outlined text-[14px]">self_improvement</span>
           <span id="m-zen-lbl">1L</span>
         </button>
-        <button id="m-btn-refresh" type="button" aria-label="Refresh Dashboard" class="w-8 h-8 flex items-center justify-center rounded-full clay-pill text-profit transition-colors cursor-pointer" title="Refresh Dashboard">
-          <span class="material-symbols-outlined text-[17px]">refresh</span>
+        <button id="m-btn-refresh" type="button" aria-label="Refresh Dashboard" class="w-[30px] h-[30px] flex items-center justify-center rounded-full clay-pill text-profit transition-colors cursor-pointer" title="Refresh Dashboard">
+          <span class="material-symbols-outlined text-[16px]">refresh</span>
         </button>
-        <button id="m-btn-kill" type="button" aria-label="Emergency Kill Switch" class="clay-kill-btn w-8 h-8 flex items-center justify-center rounded-full cursor-pointer">
-          <span class="material-symbols-outlined text-[17px]">power_settings_new</span>
+        <button id="m-btn-kill" type="button" aria-label="Emergency Kill Switch" class="clay-kill-btn w-[30px] h-[30px] flex items-center justify-center rounded-full cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]">power_settings_new</span>
         </button>
-        <button id="m-btn-user" type="button" aria-label="Account Profile" class="w-8 h-8 rounded-full clay-pill text-profit flex items-center justify-center cursor-pointer">
-          <span class="material-symbols-outlined text-[17px]">person</span>
-        </button>
+        <button id="m-btn-user" type="button" aria-hidden="true" class="hidden"></button>
       </div>
     </div>
   </header>
@@ -340,40 +338,23 @@
         </div>
       </div>
 
-      <!-- Quick Action 3D Glass Pills -->
-      <div class="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar">
-        <button id="m-pill-refresh" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-profit font-bold cursor-pointer">
-          <span class="material-symbols-outlined text-[14px]">refresh</span>
-          <span class="font-label-caps">Refresh</span>
+      <!-- Clean Single Primary Action: 1Y Backtest & Insights -->
+      <div>
+        <button id="m-pill-backtest" onclick="openMobileBacktest()" type="button" class="w-full py-2.5 px-4 rounded-2xl v2-accent-pill font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md">
+          <span class="material-symbols-outlined text-[17px]">bar_chart</span>
+          <span class="font-label-caps text-[11px] font-bold tracking-wider">1Y BACKTEST &amp; INSIGHTS</span>
+          <span class="material-symbols-outlined text-[16px]">chevron_right</span>
         </button>
-        <button id="btn-mob-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full v2-accent-pill font-bold cursor-pointer">
-          <span class="material-symbols-outlined text-[14px]">notifications_active</span>
-          <span class="bg-notify-label font-label-caps">BG LIVE</span>
-        </button>
-        <button id="m-pill-orb" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface cursor-pointer">
-          <span class="material-symbols-outlined text-[14px] text-profit">tune</span>
-          <span id="m-pill-orb-txt" class="font-label-caps">ORB 30m</span>
-        </button>
-        <button id="m-pill-cutoff" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface cursor-pointer">
-          <span class="material-symbols-outlined text-[14px] text-amber-tactical">timelapse</span>
-          <span id="m-pill-cut-txt" class="font-label-caps">Cutoff 13:15</span>
-        </button>
-        <button id="m-pill-backtest" onclick="openMobileBacktest()" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full v2-accent-pill font-bold cursor-pointer">
-          <span class="material-symbols-outlined text-[14px]">bar_chart</span>
-          <span class="font-label-caps font-bold">Backtest</span>
-        </button>
-        <button id="m-pill-manual" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-fixed font-bold shadow-md cursor-pointer">
-          <span class="material-symbols-outlined text-[15px]">bolt</span>
-          <span class="font-label-caps font-bold">One-Click</span>
-        </button>
-        <button id="m-pill-theme" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface-variant cursor-pointer">
-          <span class="material-symbols-outlined text-[14px]">palette</span>
-          <span id="m-pill-theme-txt" class="font-label-caps">Dark</span>
-        </button>
-        <button id="m-pill-guide" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface-variant cursor-pointer">
-          <span class="material-symbols-outlined text-[14px]">menu_book</span>
-          <span class="font-label-caps">Guide</span>
-        </button>
+        <!-- Hidden legacy pill anchors so existing JS listeners/labels remain null-safe -->
+        <div class="hidden" aria-hidden="true">
+          <button id="m-pill-refresh" type="button"></button>
+          <button id="btn-mob-bg-notify" type="button"><span class="bg-notify-label"></span></button>
+          <button id="m-pill-orb" type="button"><span id="m-pill-orb-txt"></span></button>
+          <button id="m-pill-cutoff" type="button"><span id="m-pill-cut-txt"></span></button>
+          <button id="m-pill-manual" type="button"></button>
+          <button id="m-pill-theme" type="button"><span id="m-pill-theme-txt">Dark</span></button>
+          <button id="m-pill-guide" type="button"></button>
+        </div>
       </div>
 
       <!-- AutoORB Deployed Strategies Header -->
@@ -711,24 +692,24 @@
 
   </main>
 
-  <!-- FIXED MOBILE BOTTOM NAVIGATION (OPTION 2 FLOATING CAPSULE DOCK + ORB ACTIVE HALO) -->
-  <nav id="m-app-nav" class="hidden fixed bottom-2.5 left-3 right-3 z-40 pb-safe v2-mobile-dock">
-    <div class="h-14 max-w-lg mx-auto px-2 grid grid-cols-4 items-center gap-1">
+  <!-- FIXED MOBILE BOTTOM NAVIGATION (OPTION 2 FLOATING CAPSULE DOCK — Full Screen Fit) -->
+  <nav id="m-app-nav" class="hidden fixed z-40 v2-mobile-dock">
+    <div class="h-[52px] w-full grid grid-cols-4 items-stretch gap-1">
       <button data-mtab="radar" type="button" class="m-nav-btn is-active flex flex-col items-center justify-center gap-0.5 cursor-pointer">
-        <span class="material-symbols-outlined text-[20px]">radar</span>
-        <span class="font-label-caps text-[9.5px]">Radar</span>
+        <span class="material-symbols-outlined text-[20px] leading-none">radar</span>
+        <span class="font-label-caps text-[9.5px] leading-none">Radar</span>
       </button>
       <button data-mtab="positions" type="button" class="m-nav-btn flex flex-col items-center justify-center gap-0.5 text-on-surface-variant cursor-pointer">
-        <span class="material-symbols-outlined text-[20px]">account_balance_wallet</span>
-        <span class="font-label-caps text-[9.5px]">Positions</span>
+        <span class="material-symbols-outlined text-[20px] leading-none">account_balance_wallet</span>
+        <span class="font-label-caps text-[9.5px] leading-none">Positions</span>
       </button>
       <button data-mtab="logs" type="button" class="m-nav-btn flex flex-col items-center justify-center gap-0.5 text-on-surface-variant cursor-pointer">
-        <span class="material-symbols-outlined text-[20px]">terminal</span>
-        <span class="font-label-caps text-[9.5px]">Logs</span>
+        <span class="material-symbols-outlined text-[20px] leading-none">terminal</span>
+        <span class="font-label-caps text-[9.5px] leading-none">Logs</span>
       </button>
       <button data-mtab="controls" type="button" class="m-nav-btn flex flex-col items-center justify-center gap-0.5 text-on-surface-variant cursor-pointer">
-        <span class="material-symbols-outlined text-[20px]">tune</span>
-        <span class="font-label-caps text-[9.5px]">Controls</span>
+        <span class="material-symbols-outlined text-[20px] leading-none">tune</span>
+        <span class="font-label-caps text-[9.5px] leading-none">Controls</span>
       </button>
     </div>
   </nav>

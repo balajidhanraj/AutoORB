@@ -496,7 +496,13 @@
       btn.dataset.origHtml = btn.innerHTML;
       btn.disabled = true;
       btn.classList.add('autoorb-btn-loading');
-      const rawText = (loadingText || btn.textContent || '').replace(/\s+/g, ' ').trim();
+      let fallbackText = '';
+      if (!loadingText) {
+        const clone = btn.cloneNode(true);
+        clone.querySelectorAll('.material-symbols-outlined, svg').forEach((n) => n.remove());
+        fallbackText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+      }
+      const rawText = (loadingText || fallbackText).replace(/\s+/g, ' ').trim();
       const isCompact = btn.offsetWidth > 0 && btn.offsetWidth < 54;
       if (isCompact || rawText.length <= 2) {
         btn.innerHTML = '<span class="autoorb-spinner"></span>';
