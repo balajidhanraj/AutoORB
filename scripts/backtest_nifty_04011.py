@@ -573,6 +573,7 @@ def run_portfolio_daily_cap_backtest(
     real_option_bars: Optional[Dict[Tuple[Any, ...], Tuple[float, float, float, float]]] = None,
     itm_offsets_by_idx: Optional[Dict[str, int]] = None,
     roll_0dte_to_next_expiry: bool = False,
+    atm_on_0dte_roll: bool = True,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Simulate synchronous bar-by-bar 5m ST(10,4) + Option 1 Profit Lock with per-index or portfolio caps."""
     holidays = set(NSE_HOLIDAYS_2026)
@@ -642,6 +643,13 @@ def run_portfolio_daily_cap_backtest(
                 ref_date=d,
                 holidays=holidays,
                 roll_0dte_to_next=bool(roll_0dte_to_next_expiry),
+            )
+            for idx in indices
+        }
+        rolled_0dte_by_idx = {
+            idx: (
+                bool(roll_0dte_to_next_expiry)
+                and get_target_expiry(idx, ref_date=d, holidays=holidays, roll_0dte_to_next=False) == d
             )
             for idx in indices
         }
@@ -879,6 +887,8 @@ def run_portfolio_daily_cap_backtest(
                     spec = BACKTEST_INDEX_SPECS[idx]
                     qty = spec.lot_size * lots
                     itm_off = max(0, int((itm_offsets_by_idx or {}).get(idx, 0) or 0))
+                    if atm_on_0dte_roll and rolled_0dte_by_idx.get(idx, False):
+                        itm_off = 0
                     strike = compute_itm_strike(bar.close, spec.strike_step, sig, itm_offset_pts=itm_off)
                     real_in = _lookup_real_bar(idx, expiry_by_idx[idx], strike, sig, ts)
                     if real_in is not None:

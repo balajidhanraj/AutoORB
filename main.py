@@ -1920,6 +1920,7 @@ class TradingSystemOrchestrator:
                 "banknifty_itm_offset": int(getattr(s, "banknifty_itm_offset", 300)),
                 "sensex_itm_offset": int(getattr(s, "sensex_itm_offset", 300)),
                 "roll_0dte_to_next_expiry": bool(getattr(s, "roll_0dte_to_next_expiry", True)),
+                "atm_on_0dte_roll": bool(getattr(s, "atm_on_0dte_roll", True)),
                 "use_weekday_schedule": bool(getattr(s, "use_weekday_schedule", True)),
                 "index_weekdays": self.risk_manager.get_weekday_schedule()["index_weekdays"],
                 "index_weekday_band_pct": self.risk_manager.get_weekday_schedule()["index_weekday_band_pct"],
@@ -2094,6 +2095,7 @@ class TradingSystemOrchestrator:
             "use_weekday_schedule",
             "combined_profit_lock_enabled",
             "roll_0dte_to_next_expiry",
+            "atm_on_0dte_roll",
         )
         parsed_bools = {k: self._coerce_bool(clean[k]) for k in bool_keys if k in clean}
 
@@ -2178,7 +2180,7 @@ class TradingSystemOrchestrator:
                 "banknifty_itm_offset",
                 "sensex_itm_offset",
             )
-        ) or ("roll_0dte_to_next_expiry" in parsed_bools):
+        ) or ("roll_0dte_to_next_expiry" in parsed_bools) or ("atm_on_0dte_roll" in parsed_bools):
             self.mapper.clear_premium_cache()
 
         return orb_or_ind_changed
@@ -3043,12 +3045,18 @@ class TradingSystemOrchestrator:
             if hasattr(self.settings, "get_target_premium")
             else float(getattr(spec, "target_premium", 0.0))
         )
-        itm_off = (
-            int(self.settings.get_itm_offset(index_name))
-            if hasattr(self.settings, "get_itm_offset")
-            else 0
-        )
+        if hasattr(self.mapper, "get_effective_itm_offset"):
+            itm_off = int(self.mapper.get_effective_itm_offset(index_name, ref_date=now_ist.date()))
+        elif hasattr(self.settings, "get_itm_offset"):
+            itm_off = int(self.settings.get_itm_offset(index_name))
+        else:
+            itm_off = 0
         roll_0dte = bool(getattr(self.settings, "roll_0dte_to_next_expiry", True))
+        atm_on_0dte_roll = bool(getattr(self.settings, "atm_on_0dte_roll", True))
+        is_rolled_0dte = bool(
+            hasattr(self.mapper, "is_rolled_0dte")
+            and self.mapper.is_rolled_0dte(index_name, ref_date=now_ist.date())
+        )
         try:
             active_exp_iso = self.mapper._resolve_expiry(index_name, ref_date=now_ist.date()).isoformat()
         except Exception:
@@ -3360,6 +3368,8 @@ class TradingSystemOrchestrator:
             "target_premium": round(target_prem, 2),
             "itm_offset": itm_off,
             "roll_0dte_to_next_expiry": roll_0dte,
+            "atm_on_0dte_roll": atm_on_0dte_roll,
+            "is_rolled_0dte": is_rolled_0dte,
             "active_expiry": active_exp_iso,
             "selected_ce_strike": disp_ce_strike,
             "selected_pe_strike": disp_pe_strike,

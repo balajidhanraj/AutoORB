@@ -141,6 +141,22 @@ def get_target_expiry(
     return candidate
 
 
+def is_0dte_expiry_day(
+    index_name: str,
+    ref_date: Optional[date] = None,
+    holidays: Optional[Set[date]] = None,
+) -> bool:
+    """Return True if ref_date is the same-day (0-DTE) expiry for index_name."""
+    today = ref_date or datetime.now(IST).date()
+    same_exp = get_target_expiry(
+        index_name,
+        ref_date=today,
+        holidays=holidays,
+        roll_0dte_to_next=False,
+    )
+    return same_exp == today
+
+
 def _norm_cdf(x: float) -> float:
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
 
@@ -265,6 +281,33 @@ class InstrumentMapper:
         """Return True if 0-DTE expiry-day orders should automatically roll to the next expiry."""
         return bool(getattr(self.settings, "roll_0dte_to_next_expiry", False))
 
+    def _should_use_atm_on_0dte_roll(self) -> bool:
+        """Return True if rolled 0-DTE orders should use ATM (offset=0) instead of ITM offset."""
+        return bool(getattr(self.settings, "atm_on_0dte_roll", True))
+
+    def is_rolled_0dte(self, index_name: str, ref_date: Optional[date] = None) -> bool:
+        """Return True if ref_date is a 0-DTE expiry day being rolled to the next expiry."""
+        if not self._should_roll_0dte():
+            return False
+        today = ref_date or datetime.now(IST).date()
+        cur_today = datetime.now(IST).date()
+        if ref_date is None or ref_date == cur_today:
+            avail = self._available_expiries.get(index_name) or []
+            if avail:
+                return today in avail
+        return is_0dte_expiry_day(index_name, ref_date=today)
+
+    def get_effective_itm_offset(self, index_name: str, ref_date: Optional[date] = None) -> int:
+        """Return configured ITM offset, or 0 (ATM) when a 0-DTE day rolls to next expiry."""
+        base_off = (
+            max(0, int(self.settings.get_itm_offset(index_name)))
+            if self.settings is not None and hasattr(self.settings, "get_itm_offset")
+            else 0
+        )
+        if base_off > 0 and self._should_use_atm_on_0dte_roll() and self.is_rolled_0dte(index_name, ref_date=ref_date):
+            return 0
+        return base_off
+
     def _resolve_expiry(self, index_name: str, ref_date: Optional[date] = None) -> date:
         today = datetime.now(IST).date()
         roll = self._should_roll_0dte()
@@ -305,10 +348,10 @@ class InstrumentMapper:
 
         if itm_offset is not None:
             eff_itm = max(0, int(itm_offset))
-        elif self.settings is not None and hasattr(self.settings, "get_itm_offset"):
-            eff_itm = max(0, int(self.settings.get_itm_offset(index_name)))
         else:
-            eff_itm = 0
+            if self._should_use_atm_on_0dte_roll() and self.is_rolled_0dte(index_name, ref_date=ref_date):
+                return atm
+            eff_itm = self.get_effective_itm_offset(index_name, ref_date=ref_date)
         if eff_itm > 0:
             return compute_itm_strike(spot_price, step, opt, eff_itm)
 

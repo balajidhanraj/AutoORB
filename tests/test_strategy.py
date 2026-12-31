@@ -4122,7 +4122,7 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
     assert c_same.expiry == date(2026, 12, 15) and c_same.tradingsymbol == "NIFTY15DEC26C25600"
     prod_settings.roll_0dte_to_next_expiry = True
 
-    # 4. Live RiskManager NIFTY_04011_ST entry picks ITM-200 + next expiry on Dec 15 (0-DTE) & Plan B schedule
+    # 4. Live RiskManager NIFTY_04011_ST entry picks ATM on 0-DTE roll (Dec 15 -> Dec 22), ITM-200 on non-0-DTE (Dec 16)
     rm = RiskManager(prod_settings, client, mapper)
     sig_nf = ORBSignal(
         index_name="NIFTY",
@@ -4136,16 +4136,48 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         india_vix=14.5,
         strategy_mode="NIFTY_04011_ST",
     )
-    pos = rm.execute_entry(sig_nf, lots=1, option_ltp=275.0)
+    # Default atm_on_0dte_roll=True -> ATM 25800 on 0-DTE Dec 15 roll to Dec 22
+    assert prod_settings.atm_on_0dte_roll is True
+    pos = rm.execute_entry(sig_nf, lots=1, option_ltp=195.0)
     assert pos is not None
-    assert pos.contract.strike == 25600
+    assert pos.contract.strike == 25800
     assert pos.contract.expiry == date(2026, 12, 22)
+
+    # Disabling atm_on_0dte_roll restores ITM-200 (25600) on 0-DTE Dec 15 roll
+    prod_settings.atm_on_0dte_roll = False
+    rm_itm = RiskManager(prod_settings, client, mapper)
+    pos_itm_0dte = rm_itm.execute_entry(sig_nf, lots=1, option_ltp=275.0)
+    assert pos_itm_0dte is not None
+    assert pos_itm_0dte.contract.strike == 25600
+    assert pos_itm_0dte.contract.expiry == date(2026, 12, 22)
+    prod_settings.atm_on_0dte_roll = True
+
+    # Non-0-DTE day (Wed Dec 16) still uses ITM-200 (25600) even with atm_on_0dte_roll=True
+    sig_nf_non0 = ORBSignal(
+        index_name="NIFTY",
+        signal_type="CE",
+        candle_time=_ist_dt(2026, 12, 16, 9, 30, 0),
+        spot_close=25805.0,
+        orh=25800.0,
+        orl=25650.0,
+        vwap=25740.0,
+        rsi=65.0,
+        india_vix=14.5,
+        strategy_mode="NIFTY_04011_ST",
+    )
+    assert mapper.get_effective_itm_offset("NIFTY", ref_date=date(2026, 12, 16)) == 200
+    rm_non0 = RiskManager(prod_settings, client, mapper)
+    pos_non0 = rm_non0.execute_entry(sig_nf_non0, lots=1, option_ltp=275.0)
+    assert pos_non0 is not None
+    assert pos_non0.contract.strike == 25600
+    assert pos_non0.contract.expiry == date(2026, 12, 22)
+
     assert rm.is_index_scheduled_today("NIFTY", check_time=_ist_dt(2026, 12, 15, 9, 30, 0)) is True
     assert rm.is_index_scheduled_today("NIFTY", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is False
     assert rm.is_index_scheduled_today("BANKNIFTY", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is False
     assert rm.is_index_scheduled_today("SENSEX", check_time=_ist_dt(2026, 12, 17, 9, 30, 0)) is True
 
-    # 5. Backtest engine uses ITM offset & 0-DTE -> next expiry roll on Tue Dec 15
+    # 5. Backtest engine uses ATM on 0-DTE roll by default, ITM-200 when atm_on_0dte_roll=False
     candles = []
     for i in range(20):
         ts = _ist_dt(2026, 12, 15, 9, 15, 0) + timedelta(minutes=5 * i)
@@ -4153,6 +4185,21 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         candles.append(Candle(timestamp=ts, open=px - 5.0, high=px + 10.0, low=px - 10.0, close=px, volume=1000))
     st_map = _build_supertrend_series(candles, period=10, multiplier=4.0)
     vix_map = {c.timestamp: 14.5 for c in candles}
+    bt_trades_atm, _ = run_portfolio_daily_cap_backtest(
+        indices=("NIFTY",),
+        lots=1,
+        daily_loss_cap=5000.0,
+        candles_by_idx={"NIFTY": candles},
+        st10_4_by_idx={"NIFTY": st_map},
+        vix_map=vix_map,
+        itm_offsets_by_idx={"NIFTY": 200},
+        roll_0dte_to_next_expiry=True,
+        atm_on_0dte_roll=True,
+    )
+    assert len(bt_trades_atm) == 1
+    assert bt_trades_atm[0]["strike"] == 25900  # spot_in=25925 -> ATM = 25900 CE on 0-DTE roll
+    assert bt_trades_atm[0]["tradingsymbol"] == "NIFTY22DEC26C25900"
+
     bt_trades, _ = run_portfolio_daily_cap_backtest(
         indices=("NIFTY",),
         lots=1,
@@ -4162,12 +4209,13 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         vix_map=vix_map,
         itm_offsets_by_idx={"NIFTY": 200},
         roll_0dte_to_next_expiry=True,
+        atm_on_0dte_roll=False,
     )
     assert len(bt_trades) == 1
     assert bt_trades[0]["strike"] == 25700  # spot_in=25925 -> atm=25900 -> ITM-200 = 25700 CE
     assert bt_trades[0]["tradingsymbol"] == "NIFTY22DEC26C25700"  # Rolled past 0-DTE Dec 15
 
-    # 6. Strategy config API reads & updates ITM offsets, 0-DTE roll, and Plan B flag
+    # 6. Strategy config API reads & updates ITM offsets, 0-DTE roll, atm_on_0dte_roll, and Plan B flag
     orch = TradingSystemOrchestrator(settings=prod_settings)
     app = create_app(orch)
     app.dependency_overrides[get_db] = lambda: None
@@ -4180,11 +4228,13 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         assert cfg["banknifty_itm_offset"] == 300
         assert cfg["sensex_itm_offset"] == 300
         assert cfg["roll_0dte_to_next_expiry"] is True
+        assert cfg["atm_on_0dte_roll"] is True
 
-        p = api_c.post("/api/settings/strategy", json={"nifty_itm_offset": 150, "roll_0dte_to_next_expiry": False})
+        p = api_c.post("/api/settings/strategy", json={"nifty_itm_offset": 150, "roll_0dte_to_next_expiry": False, "atm_on_0dte_roll": False})
         assert p.status_code == 200 and p.json()["ok"] is True
         assert orch.settings.nifty_itm_offset == 150
         assert orch.settings.roll_0dte_to_next_expiry is False
+        assert orch.settings.atm_on_0dte_roll is False
 
 
 def test_inject_oauth_header_clears_stale_quick_susertoken(tmp_path: Path) -> None:

@@ -765,10 +765,16 @@ class RiskManager:
                 else float(getattr(spec, "target_premium", 0.0))
             )
             if signal.strategy_mode == "NIFTY_04011_ST" and target_prem <= 0:
-                itm_off = (
-                    int(self.settings.get_itm_offset(signal.index_name))
-                    if hasattr(self.settings, "get_itm_offset")
-                    else 0
+                sig_date = signal.candle_time.date()
+                if hasattr(self.mapper, "get_effective_itm_offset"):
+                    itm_off = int(self.mapper.get_effective_itm_offset(signal.index_name, ref_date=sig_date))
+                elif hasattr(self.settings, "get_itm_offset"):
+                    itm_off = int(self.settings.get_itm_offset(signal.index_name))
+                else:
+                    itm_off = 0
+                rolled_0dte = bool(
+                    hasattr(self.mapper, "is_rolled_0dte")
+                    and self.mapper.is_rolled_0dte(signal.index_name, ref_date=sig_date)
                 )
                 target_strike = compute_itm_strike(
                     signal.spot_close,
@@ -780,7 +786,7 @@ class RiskManager:
                     index_name=signal.index_name,
                     strike=target_strike,
                     option_type=signal.signal_type,
-                    ref_date=signal.candle_time.date(),
+                    ref_date=sig_date,
                     allow_searchscrip=(option_ltp is None),
                 )
                 if itm_off > 0:
@@ -794,6 +800,16 @@ class RiskManager:
                         signal.spot_close,
                         contract.expiry.isoformat(),
                         bool(getattr(self.settings, "roll_0dte_to_next_expiry", True)),
+                    )
+                elif rolled_0dte:
+                    logger.info(
+                        "[%s] ATM (0-DTE roll) selected %s %d %s (spot=%.2f, expiry=%s, roll_0dte=True)",
+                        signal.index_name,
+                        contract.tradingsymbol,
+                        contract.strike,
+                        signal.signal_type,
+                        signal.spot_close,
+                        contract.expiry.isoformat(),
                     )
             else:
                 contract = self.mapper.select_option_contract(

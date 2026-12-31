@@ -178,6 +178,7 @@ class StrategyConfigRequest(BaseModel):
     banknifty_itm_offset: Optional[int] = None
     sensex_itm_offset: Optional[int] = None
     roll_0dte_to_next_expiry: Optional[bool] = None
+    atm_on_0dte_roll: Optional[bool] = None
     use_weekday_schedule: Optional[bool] = None
     index_weekdays: Optional[Dict[str, List[str]]] = None
     index_weekday_band_pct: Optional[Dict[str, Dict[str, float]]] = None
@@ -241,6 +242,7 @@ class BacktestRunRequest(BaseModel):
     banknifty_itm_offset: Optional[int] = None
     sensex_itm_offset: Optional[int] = None
     roll_0dte_to_next_expiry: Optional[bool] = None
+    atm_on_0dte_roll: Optional[bool] = None
 
 
 def create_app(orchestrator: Any) -> FastAPI:
@@ -698,6 +700,7 @@ def create_app(orchestrator: Any) -> FastAPI:
             bnf_itm_val = max(0, int(pick("banknifty_itm_offset", 300)))
             sx_itm_val = max(0, int(pick("sensex_itm_offset", 300)))
             roll_0dte_val = bool(pick("roll_0dte_to_next_expiry", True))
+            atm_0dte_val = bool(pick("atm_on_0dte_roll", True))
             eff_wd_map = (
                 req.index_weekdays
                 if req.index_weekdays is not None
@@ -771,6 +774,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 banknifty_itm_offset=bnf_itm_val,
                 sensex_itm_offset=sx_itm_val,
                 roll_0dte_to_next_expiry=roll_0dte_val,
+                atm_on_0dte_roll=atm_0dte_val,
             )
             trades.sort(key=lambda t: (t["date"], t["in_t"]))
             summary = compute_metrics(trades)
@@ -808,6 +812,7 @@ def create_app(orchestrator: Any) -> FastAPI:
                 "banknifty_itm_offset": bnf_itm_val,
                 "sensex_itm_offset": sx_itm_val,
                 "roll_0dte_to_next_expiry": roll_0dte_val,
+                "atm_on_0dte_roll": atm_0dte_val,
                 "start_date": req.start_date or (trades[0]["date"] if trades else data_meta.get("coverage_start", "")),
                 "end_date": req.end_date or (trades[-1]["date"] if trades else data_meta.get("coverage_end", "")),
                 "data_source": data_meta["source"],

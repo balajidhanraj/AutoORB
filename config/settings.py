@@ -375,6 +375,7 @@ class AppSettings(BaseModel):
     banknifty_itm_offset: int = Field(default=300)
     sensex_itm_offset: int = Field(default=300)
     roll_0dte_to_next_expiry: bool = Field(default=True)
+    atm_on_0dte_roll: bool = Field(default=True)
     tuesday_expiry_boost: bool = Field(default=False)
     max_weekly_losses: int = Field(default=0)
     entry_slippage_buffer: float = Field(default=2.5)
@@ -565,6 +566,7 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         banknifty_itm_offset=int(os.getenv("BANKNIFTY_ITM_OFFSET", "300") or 300),
         sensex_itm_offset=int(os.getenv("SENSEX_ITM_OFFSET", "300") or 300),
         roll_0dte_to_next_expiry=_parse_bool(os.getenv("ROLL_0DTE_TO_NEXT_EXPIRY"), default=True),
+        atm_on_0dte_roll=_parse_bool(os.getenv("ATM_ON_0DTE_ROLL"), default=True),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),
         max_weekly_losses=int(os.getenv("MAX_WEEKLY_LOSSES", "0") or 0),
         signal_check_interval_sec=float(os.getenv("SIGNAL_CHECK_INTERVAL_SEC", "60.0") or 60.0),

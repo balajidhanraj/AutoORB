@@ -451,6 +451,7 @@ def run_strategy_backtest(
     banknifty_itm_offset: int = 300,
     sensex_itm_offset: int = 300,
     roll_0dte_to_next_expiry: bool = True,
+    atm_on_0dte_roll: bool = True,
     **dual_kwargs: Any,
 ) -> List[Dict[str, Any]]:
     """Run strategy-specific backtest across NIFTY_04011_ST, DUAL_ORB_HYBRID, or GANN_BOX_5M."""
@@ -574,6 +575,7 @@ def run_strategy_backtest(
                     "SENSEX": max(0, int(sensex_itm_offset or 0)),
                 },
                 roll_0dte_to_next_expiry=bool(roll_0dte_to_next_expiry),
+                atm_on_0dte_roll=bool(atm_on_0dte_roll),
             )
             raw_trades = sorted(raw_trades, key=lambda r: (r["sort_ts"], r["index_name"]))
         else:
@@ -609,6 +611,7 @@ def run_strategy_backtest(
                     "SENSEX": max(0, int(sensex_itm_offset or 0)),
                 },
                 roll_0dte_to_next_expiry=bool(roll_0dte_to_next_expiry),
+                atm_on_0dte_roll=bool(atm_on_0dte_roll),
             )
 
         out: List[Dict[str, Any]] = []
