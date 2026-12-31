@@ -15,7 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="/static/theme.css?v=25"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=37"></script>
+  <script src="/static/api_client.js?v=38"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -1518,6 +1518,12 @@
         } catch (e) { A.showToast(e.message, 'error'); }
       };
 
+      window.confirmOverrideIndexToday = (idx, day) => {
+        if (confirm(`Override Plan B and enable ${idx} for ${day}?`)) {
+          toggleIndexWeekdayDay(idx, day);
+        }
+      };
+
       window.resetWeekdaySchedulePlanB = async () => {
         try {
           const r = await A.api.setWeekdaySchedule(true, PLAN_B_WEEKDAYS, PLAN_B_BAND_OVERRIDES);
@@ -2182,6 +2188,8 @@
               </div>
               <div class="w-28 h-10">${A.buildSparklineSvg(spotHistory[idx], bandHi, bandLo, !isBear)}</div>
             </div>
+
+            ${A.renderIndexTrendTag ? A.renderIndexTrendTag(idx, snap.trend_meter, { isOffToday: isEnabled && !isSchedToday, todayWeekday: r.today_weekday || '', overrideFn: 'confirmOverrideIndexToday', compact: false }) : ''}
 
             <!-- Glowing 09:15 Breakout Band Track -->
             <div class="p-2.5 rounded-xl bg-surface-container-low/75 border border-outline-variant/25 space-y-2">

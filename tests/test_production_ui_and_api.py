@@ -68,7 +68,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=25" in html
             assert "btn-dock-profile" in html
-            assert "/static/api_client.js?v=37" in html
+            assert "/static/api_client.js?v=38" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html
             assert "clay-stage" in html
@@ -109,7 +109,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=25" in mhtml
-                assert "/static/api_client.js?v=37" in mhtml
+                assert "/static/api_client.js?v=38" in mhtml
                 assert "mob-spatial" in mhtml
                 assert "mob-safe-shell" in mhtml
                 assert "spatial3d: true" in mhtml
@@ -194,6 +194,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                     assert "normalizeSnapMtm" in sres.text
                     assert "buildKillGuardSummary" in sres.text
                     assert "renderTrendMeterStrip" in sres.text
+                    assert "renderIndexTrendTag" in sres.text
                     assert "feDropShadow" in sres.text
                     assert "trend-radar-3d" in sres.text
                     assert "spatial3d" in sres.text
@@ -387,7 +388,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=25" in content
-    assert "./static/api_client.js?v=37" in content
+    assert "./static/api_client.js?v=38" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -726,6 +727,40 @@ def test_trend_meter_nr7_cpr_and_sync(tmp_path: Path) -> None:
             nf_builder._candles[t1] = Candle(timestamp=t1, open=o_v, high=h_v, low=l_v, close=(o_v + c_v) / 2.0, volume=100, is_closed=True)
             nf_builder._candles[t2] = Candle(timestamp=t2, open=(o_v + c_v) / 2.0, high=h_v, low=l_v, close=c_v, volume=100, is_closed=True)
 
+        # BANKNIFTY: Day 7 has a 0.72% range (tight under BNF <0.80% threshold + NR7)
+        bnf_ranges = [
+            (63000.0, 63600.0, 62900.0, 63200.0),  # 700pt (~1.11%)
+            (63100.0, 63800.0, 63000.0, 63300.0),  # 800pt (~1.26%)
+            (63200.0, 63900.0, 63100.0, 63400.0),  # 800pt (~1.26%)
+            (63200.0, 64000.0, 63100.0, 63500.0),  # 900pt (~1.42%)
+            (63300.0, 64000.0, 63200.0, 63600.0),  # 800pt (~1.26%)
+            (63100.0, 63900.0, 62900.0, 63400.0),  # 1000pt (~1.58%)
+            (63200.0, 63450.0, 62995.0, 63200.0),  # 455pt (~0.72%) -> NR7 + TIGHT for BNF
+        ]
+        bnf_builder = orch.candle_builders["BANKNIFTY"]
+        for d_val, (o_v, h_v, l_v, c_v) in zip(prev_dates, bnf_ranges):
+            t1 = datetime(d_val.year, d_val.month, d_val.day, 9, 15, tzinfo=ist)
+            t2 = datetime(d_val.year, d_val.month, d_val.day, 15, 20, tzinfo=ist)
+            bnf_builder._candles[t1] = Candle(timestamp=t1, open=o_v, high=h_v, low=l_v, close=(o_v + c_v) / 2.0, volume=100, is_closed=True)
+            bnf_builder._candles[t2] = Candle(timestamp=t2, open=(o_v + c_v) / 2.0, high=h_v, low=l_v, close=c_v, volume=100, is_closed=True)
+
+        # SENSEX: Day 7 has a wide 1.35% range (not NR7, not tight, not inside CPR, opens ABOVE CPR)
+        sx_ranges = [
+            (82000.0, 82500.0, 81800.0, 82100.0),  # 700pt (~0.85%)
+            (82100.0, 82600.0, 81900.0, 82200.0),  # 700pt (~0.85%)
+            (82000.0, 82500.0, 81850.0, 82150.0),  # 650pt (~0.79%)
+            (82100.0, 82650.0, 81950.0, 82250.0),  # 700pt (~0.85%)
+            (82200.0, 82700.0, 82000.0, 82300.0),  # 700pt (~0.85%)
+            (82000.0, 82600.0, 81900.0, 82100.0),  # 700pt, wide-ish prev CPR
+            (81900.0, 83000.0, 81890.0, 82220.0),  # 1110pt (~1.35%), TC>BC and not inside prev CPR -> NORMAL
+        ]
+        sx_builder = orch.candle_builders["SENSEX"]
+        for d_val, (o_v, h_v, l_v, c_v) in zip(prev_dates, sx_ranges):
+            t1 = datetime(d_val.year, d_val.month, d_val.day, 9, 15, tzinfo=ist)
+            t2 = datetime(d_val.year, d_val.month, d_val.day, 15, 20, tzinfo=ist)
+            sx_builder._candles[t1] = Candle(timestamp=t1, open=o_v, high=h_v, low=l_v, close=(o_v + c_v) / 2.0, volume=100, is_closed=True)
+            sx_builder._candles[t2] = Candle(timestamp=t2, open=(o_v + c_v) / 2.0, high=h_v, low=l_v, close=c_v, volume=100, is_closed=True)
+
         # Simulate all 3 indices breaking above their upper bands
         indices_data = {
             "NIFTY": {"spot_ltp": 25300.0, "band_upper": 25250.0, "band_lower": 25050.0},
@@ -743,6 +778,12 @@ def test_trend_meter_nr7_cpr_and_sync(tmp_path: Path) -> None:
         assert tm["synced"]["direction"] == "CE"
         assert "NR7" in tm["signals"]
         assert "3/3 SYNCED CE" in tm["signals"]
+        assert tm["per_index"]["NIFTY"]["level"] == "HIGH"
+        assert tm["per_index"]["BANKNIFTY"]["level"] == "HIGH"
+        assert tm["per_index"]["BANKNIFTY"]["tight_prev_day"] is True
+        assert tm["per_index"]["BANKNIFTY"]["tight_threshold_pct"] == 0.8
+        assert tm["per_index"]["SENSEX"]["level"] == "NORMAL"
+        assert tm["coiled_indices"] == ["NIFTY", "BANKNIFTY"]
     finally:
         asyncio.run(engine.dispose())
 

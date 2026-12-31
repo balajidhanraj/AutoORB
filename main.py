@@ -3483,13 +3483,16 @@ class TradingSystemOrchestrator:
 
         ce_cnt = 0
         pe_cnt = 0
+        dir_by_idx: Dict[str, str] = {}
         for idx_k in ("NIFTY", "BANKNIFTY", "SENSEX"):
             d_pos = pos_dir_by_idx.get(idx_k)
             if d_pos == "CE":
                 ce_cnt += 1
+                dir_by_idx[idx_k] = "CE"
                 continue
             if d_pos == "PE":
                 pe_cnt += 1
+                dir_by_idx[idx_k] = "PE"
                 continue
             info = indices_data.get(idx_k) or {}
             ltp = info.get("spot_ltp")
@@ -3497,8 +3500,12 @@ class TradingSystemOrchestrator:
             lower = info.get("band_lower") or info.get("orl")
             if ltp is not None and upper is not None and float(ltp) > float(upper):
                 ce_cnt += 1
+                dir_by_idx[idx_k] = "CE"
             elif ltp is not None and lower is not None and float(ltp) < float(lower):
                 pe_cnt += 1
+                dir_by_idx[idx_k] = "PE"
+            else:
+                dir_by_idx[idx_k] = "NONE"
 
         if ce_cnt >= 2 and pe_cnt == 0:
             synced_dir = "CE"
@@ -3510,103 +3517,157 @@ class TradingSystemOrchestrator:
             synced_dir = "NONE"
         synced_count = max(ce_cnt, pe_cnt)
 
-        # 2) Daily OHLC aggregation from NIFTY 5m candles for NR7 / Tight Prev Day / CPR
-        daily_map: Dict[Any, Dict[str, float]] = {}
-        nf_builder = self.candle_builders.get("NIFTY")
-        nf_candles = nf_builder.get_candles() if nf_builder is not None else []
-        for c in nf_candles or []:
-            ts = c.timestamp
-            dt_ist = ts.astimezone(IST) if ts.tzinfo is not None else ts.replace(tzinfo=IST)
-            d_key = dt_ist.date()
-            o_v, h_v, l_v, c_v = float(c.open), float(c.high), float(c.low), float(c.close)
-            rec = daily_map.get(d_key)
-            if rec is None:
-                daily_map[d_key] = {"open": o_v, "high": h_v, "low": l_v, "close": c_v}
-            else:
-                if h_v > rec["high"]:
-                    rec["high"] = h_v
-                if l_v < rec["low"]:
-                    rec["low"] = l_v
-                rec["close"] = c_v
+        # 2) Daily OHLC aggregation per index from 5m candles for NR7 / Tight Prev Day / CPR
+        def _compute_index_trend(idx_name: str) -> Dict[str, Any]:
+            daily_map: Dict[Any, Dict[str, float]] = {}
+            builder = self.candle_builders.get(idx_name)
+            candles = builder.get_candles() if builder is not None else []
+            for c in candles or []:
+                ts = c.timestamp
+                dt_ist = ts.astimezone(IST) if ts.tzinfo is not None else ts.replace(tzinfo=IST)
+                d_key = dt_ist.date()
+                o_v, h_v, l_v, c_v = float(c.open), float(c.high), float(c.low), float(c.close)
+                rec = daily_map.get(d_key)
+                if rec is None:
+                    daily_map[d_key] = {"open": o_v, "high": h_v, "low": l_v, "close": c_v}
+                else:
+                    if h_v > rec["high"]:
+                        rec["high"] = h_v
+                    if l_v < rec["low"]:
+                        rec["low"] = l_v
+                    rec["close"] = c_v
 
-        prev_dates = sorted(d for d in daily_map.keys() if d < today)
-        prev_days = [daily_map[d] for d in prev_dates]
-        today_rec = daily_map.get(today)
+            prev_dates = sorted(d for d in daily_map.keys() if d < today)
+            prev_days = [daily_map[d] for d in prev_dates]
+            today_rec = daily_map.get(today)
 
-        nr7 = False
-        nr7_days = len(prev_days[-7:])
-        prev_range_pts = 0.0
-        prev_range_pct = 0.0
-        tight_prev_day = False
-        cpr_info: Dict[str, Any] = {
-            "bc": None,
-            "pp": None,
-            "tc": None,
-            "width_pts": 0.0,
-            "width_pct": 0.0,
-            "type": "PENDING",
-            "inside_cpr": False,
-            "open_vs_cpr": "PENDING",
-        }
-
-        if prev_days:
-            last = prev_days[-1]
-            lh, ll, lc = last["high"], last["low"], last["close"]
-            prev_range_pts = round(lh - ll, 1)
-            prev_pct_raw = ((lh - ll) / lc * 100.0) if lc > 0 else 0.0
-            prev_range_pct = round(prev_pct_raw, 2)
-            tight_prev_day = prev_pct_raw > 0.0 and prev_pct_raw < 0.65
-
-            recent_7 = prev_days[-7:]
-            valid_pcts = [
-                ((d["high"] - d["low"]) / d["close"] * 100.0)
-                for d in recent_7
-                if d["close"] > 0
-            ]
-            if len(recent_7) >= 7 and valid_pcts and prev_pct_raw > 0.0:
-                nr7 = prev_pct_raw <= min(valid_pcts) + 1e-6
-
-            pp_raw = (lh + ll + lc) / 3.0
-            bc_raw = (lh + ll) / 2.0
-            tc_raw = 2.0 * pp_raw - bc_raw
-            bc_lo, tc_hi = min(bc_raw, tc_raw), max(bc_raw, tc_raw)
-            w_pts = tc_hi - bc_lo
-            w_pct = (w_pts / pp_raw * 100.0) if pp_raw > 0 else 0.0
-            cpr_type = "NARROW" if w_pct < 0.08 else ("WIDE" if w_pct > 0.20 else "MEDIUM")
-
-            inside_cpr = False
-            if len(prev_days) >= 2:
-                p2 = prev_days[-2]
-                p2_pp = (p2["high"] + p2["low"] + p2["close"]) / 3.0
-                p2_bc = (p2["high"] + p2["low"]) / 2.0
-                p2_tc = 2.0 * p2_pp - p2_bc
-                p2_lo, p2_hi = min(p2_bc, p2_tc), max(p2_bc, p2_tc)
-                inside_cpr = (tc_hi < p2_hi and bc_lo > p2_lo)
-
-            today_open = (
-                today_rec["open"]
-                if today_rec is not None
-                else (indices_data.get("NIFTY") or {}).get("spot_ltp")
-            )
-            if today_open is None:
-                open_vs_cpr = "PENDING"
-            elif float(today_open) > tc_hi:
-                open_vs_cpr = "ABOVE"
-            elif float(today_open) < bc_lo:
-                open_vs_cpr = "BELOW"
-            else:
-                open_vs_cpr = "INSIDE"
-
-            cpr_info = {
-                "bc": round(bc_lo, 1),
-                "pp": round(pp_raw, 1),
-                "tc": round(tc_hi, 1),
-                "width_pts": round(w_pts, 1),
-                "width_pct": round(w_pct, 3),
-                "type": cpr_type,
-                "inside_cpr": inside_cpr,
-                "open_vs_cpr": open_vs_cpr,
+            idx_nr7 = False
+            idx_nr7_days = len(prev_days[-7:])
+            idx_prev_range_pts = 0.0
+            idx_prev_range_pct = 0.0
+            idx_tight_threshold_pct = 0.80 if idx_name == "BANKNIFTY" else 0.65
+            idx_tight_prev_day = False
+            idx_cpr_info: Dict[str, Any] = {
+                "bc": None,
+                "pp": None,
+                "tc": None,
+                "width_pts": 0.0,
+                "width_pct": 0.0,
+                "type": "PENDING",
+                "inside_cpr": False,
+                "open_vs_cpr": "PENDING",
             }
+
+            if prev_days:
+                last = prev_days[-1]
+                lh, ll, lc = last["high"], last["low"], last["close"]
+                idx_prev_range_pts = round(lh - ll, 1)
+                prev_pct_raw = ((lh - ll) / lc * 100.0) if lc > 0 else 0.0
+                idx_prev_range_pct = round(prev_pct_raw, 2)
+                idx_tight_prev_day = prev_pct_raw > 0.0 and prev_pct_raw < idx_tight_threshold_pct
+
+                recent_7 = prev_days[-7:]
+                valid_pcts = [
+                    ((d["high"] - d["low"]) / d["close"] * 100.0)
+                    for d in recent_7
+                    if d["close"] > 0
+                ]
+                if len(recent_7) >= 7 and valid_pcts and prev_pct_raw > 0.0:
+                    idx_nr7 = prev_pct_raw <= min(valid_pcts) + 1e-6
+
+                pp_raw = (lh + ll + lc) / 3.0
+                bc_raw = (lh + ll) / 2.0
+                tc_raw = 2.0 * pp_raw - bc_raw
+                bc_lo, tc_hi = min(bc_raw, tc_raw), max(bc_raw, tc_raw)
+                w_pts = tc_hi - bc_lo
+                w_pct = (w_pts / pp_raw * 100.0) if pp_raw > 0 else 0.0
+                cpr_type = "NARROW" if w_pct < 0.08 else ("WIDE" if w_pct > 0.20 else "MEDIUM")
+
+                inside_cpr = False
+                if len(prev_days) >= 2:
+                    p2 = prev_days[-2]
+                    p2_pp = (p2["high"] + p2["low"] + p2["close"]) / 3.0
+                    p2_bc = (p2["high"] + p2["low"]) / 2.0
+                    p2_tc = 2.0 * p2_pp - p2_bc
+                    p2_lo, p2_hi = min(p2_bc, p2_tc), max(p2_bc, p2_tc)
+                    inside_cpr = (tc_hi < p2_hi and bc_lo > p2_lo)
+
+                today_open = (
+                    today_rec["open"]
+                    if today_rec is not None
+                    else (indices_data.get(idx_name) or {}).get("spot_ltp")
+                )
+                if today_open is None:
+                    open_vs_cpr = "PENDING"
+                elif float(today_open) > tc_hi:
+                    open_vs_cpr = "ABOVE"
+                elif float(today_open) < bc_lo:
+                    open_vs_cpr = "BELOW"
+                else:
+                    open_vs_cpr = "INSIDE"
+
+                idx_cpr_info = {
+                    "bc": round(bc_lo, 1),
+                    "pp": round(pp_raw, 1),
+                    "tc": round(tc_hi, 1),
+                    "width_pts": round(w_pts, 1),
+                    "width_pct": round(w_pct, 3),
+                    "type": cpr_type,
+                    "inside_cpr": inside_cpr,
+                    "open_vs_cpr": open_vs_cpr,
+                }
+
+            idx_signals: List[str] = []
+            if idx_nr7:
+                idx_signals.append("NR7")
+            if idx_tight_prev_day:
+                idx_signals.append("TIGHT")
+            if idx_cpr_info["inside_cpr"]:
+                idx_signals.append("INSIDE CPR")
+            if idx_cpr_info["type"] == "NARROW":
+                idx_signals.append("NARROW CPR")
+
+            idx_cpr_good = bool(idx_cpr_info["inside_cpr"] or idx_cpr_info["type"] == "NARROW")
+            idx_score = int(idx_nr7) + int(idx_tight_prev_day) + int(idx_cpr_good)
+            if idx_nr7 or idx_tight_prev_day or idx_cpr_good:
+                idx_level = "HIGH"
+                idx_tag = "TREND COIL"
+            elif idx_cpr_info["open_vs_cpr"] == "INSIDE":
+                idx_level = "CAUTION"
+                idx_tag = "OPEN IN-CPR"
+            elif not prev_days:
+                idx_level = "WAITING"
+                idx_tag = "SYNCING"
+            else:
+                idx_level = "NORMAL"
+                idx_tag = "NORMAL"
+
+            return {
+                "ready": bool(prev_days),
+                "level": idx_level,
+                "tag": idx_tag,
+                "score": idx_score,
+                "signals": idx_signals,
+                "nr7": idx_nr7,
+                "nr7_days": idx_nr7_days,
+                "prev_range_pts": idx_prev_range_pts,
+                "prev_range_pct": idx_prev_range_pct,
+                "tight_threshold_pct": idx_tight_threshold_pct,
+                "tight_prev_day": idx_tight_prev_day,
+                "cpr": idx_cpr_info,
+                "direction": dir_by_idx.get(idx_name, "NONE"),
+            }
+
+        per_index = {k: _compute_index_trend(k) for k in ("NIFTY", "BANKNIFTY", "SENSEX")}
+        coiled_indices = [k for k in ("NIFTY", "BANKNIFTY", "SENSEX") if per_index[k]["level"] == "HIGH"]
+
+        nf_trend = per_index["NIFTY"]
+        nr7 = nf_trend["nr7"]
+        nr7_days = nf_trend["nr7_days"]
+        prev_range_pts = nf_trend["prev_range_pts"]
+        prev_range_pct = nf_trend["prev_range_pct"]
+        tight_prev_day = nf_trend["tight_prev_day"]
+        cpr_info = nf_trend["cpr"]
 
         signals: List[str] = []
         if nr7:
@@ -3628,7 +3689,7 @@ class TradingSystemOrchestrator:
             level = "CAUTION"
             headline = "CHOP CAUTION"
             advice = "NIFTY opened inside CPR — wait for a clean break outside TC/BC."
-        elif not prev_days:
+        elif not nf_trend["ready"]:
             level = "WAITING"
             headline = "SYNCING TREND METER"
             advice = "Waiting for historical NIFTY candles to compute NR7 & CPR."
@@ -3638,7 +3699,7 @@ class TradingSystemOrchestrator:
             advice = "Standard PLAN B session — trust Supertrend(10,4) and 12:00+ profit locks."
 
         return {
-            "ready": bool(prev_days),
+            "ready": nf_trend["ready"],
             "level": level,
             "headline": headline,
             "advice": advice,
@@ -3655,6 +3716,8 @@ class TradingSystemOrchestrator:
                 "ce_count": ce_cnt,
                 "pe_count": pe_cnt,
             },
+            "per_index": per_index,
+            "coiled_indices": coiled_indices,
         }
 
     def get_status_snapshot(self) -> Dict[str, Any]:

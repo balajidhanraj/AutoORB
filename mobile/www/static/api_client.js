@@ -3436,6 +3436,63 @@
     }
   }
 
+  function renderIndexTrendTag(idx, tm, opts = {}) {
+    const it = tm && tm.per_index && tm.per_index[idx];
+    if (!it || typeof it !== 'object') return '';
+    if (!it.ready) {
+      return `<div class="px-2.5 py-1.5 rounded-xl bg-surface-container-low/65 border border-outline-variant/25 flex items-center justify-between gap-2 font-label-caps text-[9.5px] text-on-surface-variant">
+        <span class="inline-flex items-center gap-1 font-bold"><span class="material-symbols-outlined text-[13px]">insights</span>TREND: SYNCING</span>
+        <span class="opacity-75">Loading 5m history</span>
+      </div>`;
+    }
+    const lvl = String(it.level || 'NORMAL').toUpperCase();
+    const isHigh = lvl === 'HIGH';
+    const isCaution = lvl === 'CAUTION';
+    const cpr = it.cpr || {};
+    const rngTxt = `${Number(it.prev_range_pct || 0).toFixed(2)}%`;
+    const openPos = cpr.open_vs_cpr && cpr.open_vs_cpr !== 'PENDING' ? `·${cpr.open_vs_cpr}` : '';
+    const cprShort = `${Number(cpr.width_pts || 0).toFixed(0)}pt ${cpr.type || ''}${openPos}`;
+    const cueChips = [];
+    if (it.nr7) cueChips.push('✓ NR7');
+    if (it.tight_prev_day) cueChips.push('✓ TIGHT');
+    if (cpr.inside_cpr) cueChips.push('✓ IN-CPR');
+    else if (cpr.type === 'NARROW') cueChips.push('✓ NARROW CPR');
+
+    const boxCls = isHigh
+      ? 'bg-emerald-500/12 border-emerald-400/45'
+      : isCaution
+        ? 'bg-amber-500/12 border-amber-400/45'
+        : 'bg-surface-container-low/65 border-outline-variant/25';
+    const ico = isHigh ? 'rocket_launch' : (isCaution ? 'warning' : 'insights');
+    const lblTxt = isHigh ? 'TREND COIL' : (isCaution ? 'OPEN IN-CPR' : 'NORMAL');
+    const lblCls = isHigh ? 'text-profit' : (isCaution ? 'text-amber-tactical' : 'text-on-surface-variant');
+    const chipCls = isHigh
+      ? 'bg-emerald-500/20 text-profit border-emerald-400/45'
+      : 'bg-surface-container/75 text-on-surface-variant border-outline-variant/30';
+
+    const validDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    const todayWd = String(opts.todayWeekday || '');
+    const showOverride = Boolean(opts.isOffToday && isHigh && validDays.includes(todayWd) && opts.overrideFn);
+    const overrideBtn = showOverride
+      ? `<button type="button" onclick="${opts.overrideFn}('${escapeHtml(idx)}','${escapeHtml(todayWd)}')" class="px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-profit border border-emerald-400/55 font-label-caps text-[9px] font-bold cursor-pointer whitespace-nowrap shrink-0" title="Override Plan B and enable ${escapeHtml(idx)} for ${escapeHtml(todayWd)}">+ ON ${escapeHtml(todayWd)}</button>`
+      : '';
+
+    const cuesHtml = cueChips.length
+      ? cueChips.map(c => `<span class="px-1.5 py-0.5 rounded border font-label-caps text-[8.5px] font-bold whitespace-nowrap ${chipCls}">${escapeHtml(c)}</span>`).join('')
+      : '';
+    const padCls = opts.compact ? 'px-2.5 py-1.5' : 'px-2.5 py-1.5';
+    return `<div class="${padCls} rounded-xl border ${boxCls} flex items-center justify-between gap-2 flex-wrap">
+      <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+        <span class="inline-flex items-center gap-1 font-label-caps text-[9.5px] font-bold whitespace-nowrap ${lblCls}">
+          <span class="material-symbols-outlined text-[13px]">${ico}</span>${lblTxt}
+        </span>
+        ${cuesHtml}
+        <span class="font-data-mono-sm text-[9.5px] text-on-surface-variant tabular-nums whitespace-nowrap">R:${escapeHtml(rngTxt)} &bull; CPR:${escapeHtml(cprShort)}</span>
+      </div>
+      ${overrideBtn}
+    </div>`;
+  }
+
   global.AutoORB = {
     DEFAULT_ANDROID_API_BASE,
     isPlaceholderUrl,
@@ -3465,6 +3522,7 @@
     icon,
     renderThemePalettePicker,
     renderTrendMeterStrip,
+    renderIndexTrendTag,
     patchHtml,
     zen,
     bg,
