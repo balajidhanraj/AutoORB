@@ -3752,7 +3752,14 @@ class TradingSystemOrchestrator:
         if synced_count >= 2 and synced_dir in ("CE", "PE"):
             signals.append(f"{synced_count}/3 SYNCED {synced_dir}")
 
-        if nr7 or tight_prev_day or cpr_info["inside_cpr"] or (synced_count == 3 and synced_dir in ("CE", "PE")):
+        score_4 = (
+            int(nr7)
+            + int(tight_prev_day)
+            + int(bool(cpr_info["inside_cpr"] or cpr_info["type"] == "NARROW"))
+            + int(synced_count >= 2 and synced_dir in ("CE", "PE"))
+        )
+
+        if nf_trend["ready"] and score_4 >= 2:
             level = "HIGH"
             headline = "HIGH RALLY POTENTIAL"
             advice = "Coiled / synced trend setup — avoid early manual exit and let AutoORB ride to 15:20."
@@ -3784,12 +3791,6 @@ class TradingSystemOrchestrator:
         extra_non_coiled_on = [k for k in plan_b_off if k in user_active_today and k not in coiled_indices]
         off_coiled_candidates = [k for k in plan_b_off if k not in user_active_today and k in coiled_indices]
         extra_coiled_on = [k for k in plan_b_off if k in user_active_today and k in coiled_indices]
-        score_4 = (
-            int(nr7)
-            + int(tight_prev_day)
-            + int(bool(cpr_info["inside_cpr"] or cpr_info["type"] == "NARROW"))
-            + int(synced_count >= 2 and synced_dir in ("CE", "PE"))
-        )
 
         plan_b_action = "WAIT"
         schedule_tip = advice
@@ -3834,6 +3835,7 @@ class TradingSystemOrchestrator:
         return {
             "ready": nf_trend["ready"],
             "level": level,
+            "score": score_4,
             "headline": headline,
             "advice": advice,
             "schedule_tip": schedule_tip,

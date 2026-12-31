@@ -883,6 +883,19 @@ def test_trend_meter_plan_b_schedule_advice(tmp_path: Path) -> None:
         assert tm3["plan_b_action"] == "OVERRIDE_CANDIDATE"
         assert tm3["off_coiled_candidates"] == ["BANKNIFTY"]
         assert "BNF" in tm3["advice"]
+
+        # 4) Single 1/4 signal (3/3 SYNC CE alone on a wide 1.8%+ day) stays NORMAL (requires >= 2/4 for HIGH)
+        _seed_wide("BANKNIFTY", 62000.0)
+        synced_only_data = {
+            "NIFTY": {"spot_ltp": 25500.0, "band_upper": 25200.0, "band_lower": 24800.0},
+            "BANKNIFTY": {"spot_ltp": 63000.0, "band_upper": 62500.0, "band_lower": 61500.0},
+            "SENSEX": {"spot_ltp": 82500.0, "band_upper": 82000.0, "band_lower": 80800.0},
+        }
+        tm_1of4 = orch.build_trend_meter(synced_only_data, [], now_ist=now_thu)
+        assert tm_1of4["score"] == 1
+        assert tm_1of4["synced"]["count"] == 3
+        assert tm_1of4["level"] == "NORMAL"
+        assert tm_1of4["headline"] == "NORMAL TREND DAY"
     finally:
         asyncio.run(engine.dispose())
 
