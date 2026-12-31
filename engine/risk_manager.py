@@ -1393,7 +1393,8 @@ class RiskManager:
         spec: IndexSpec,
     ) -> List[Tuple[float, float]]:
         """Return lot-scaled ascending (trigger_mtm, lock_mtm) profit-lock tiers."""
-        ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+        unit_lot = max(1, int(getattr(pos.contract, "lot_size", 0) or spec.lot_size))
+        ref_lots = max(1, int(round(pos.initial_qty / unit_lot)))
         parsed = parse_profit_lock_tiers(getattr(self.settings, "nifty_04011_profit_lock_tiers", ""))
         if parsed:
             return [(round(trig * ref_lots, 2), round(lock * ref_lots, 2)) for trig, lock in parsed]
@@ -2379,7 +2380,8 @@ class RiskManager:
                             eff_lock = locked_tier
                         else:
                             be_lock_base = float(getattr(self.settings, "nifty_04011_be_lock_mtm", 300.0) or 0.0)
-                            ref_lots = max(1, int(round(pos.initial_qty / max(1, spec.lot_size))))
+                            unit_lot = max(1, int(getattr(pos.contract, "lot_size", 0) or spec.lot_size))
+                            ref_lots = max(1, int(round(pos.initial_qty / unit_lot)))
                             eff_lock = be_lock_base * (ref_lots / 2.0)
                         be_trig_px = round(pos.entry_avg_price + (eff_lock / max(1, pos.remaining_qty)), 1)
                         be_lim_px = round(max(0.05, be_trig_px - spec.sl_buffer_pts), 1)

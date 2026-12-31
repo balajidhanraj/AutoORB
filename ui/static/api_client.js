@@ -2389,7 +2389,7 @@
   // ---------------------------------------------------------------------------
   // Client-Side Per-Index Lot Size Filter & Intraday Required Capital Engine
   // ---------------------------------------------------------------------------
-  const INDEX_LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+  const INDEX_LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 25 };
   const INDEX_SCHED_SHORT = {
     NIFTY: 'Mon·Tue·Fri',
     BANKNIFTY: 'Tue·Fri',

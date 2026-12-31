@@ -940,7 +940,7 @@ def test_indices_specs_only_nifty_and_banknifty(tmp_path: Path) -> None:
     assert set(INDEX_SPECS.keys()) == {"NIFTY", "BANKNIFTY", "SENSEX"}
     assert INDEX_SPECS["NIFTY"].lot_size == 65
     assert INDEX_SPECS["BANKNIFTY"].lot_size == 30
-    assert INDEX_SPECS["SENSEX"].lot_size == 20
+    assert INDEX_SPECS["SENSEX"].lot_size == 25
     assert INDEX_SPECS["SENSEX"].opt_exchange == "BFO"
 
     # 2. Verify Option Contract Selection for NIFTY
@@ -3367,7 +3367,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
     from ui.dashboard import create_app
 
     assert set(INDEX_SPECS.keys()) == {"NIFTY", "BANKNIFTY", "SENSEX"}
-    assert BACKTEST_INDEX_SPECS["SENSEX"].lot_size == 20
+    assert BACKTEST_INDEX_SPECS["SENSEX"].lot_size == 25
     assert BACKTEST_INDEX_SPECS["SENSEX"].opt_exchange == "BFO"
     assert get_target_expiry("SENSEX", ref_date=date(2026, 12, 4)) == date(2026, 12, 10)
 
@@ -3468,7 +3468,7 @@ def test_option1_1y_primary_dataset_and_ui_defaults(tmp_path: Path) -> None:
 
     for html in (desk_html, mob_html, www_html, bt_html):
         assert '<option value="365" selected>' in html
-        assert "api_client.js?v=39" in html
+        assert "api_client.js?v=40" in html
         assert "theme.css?v=25" in html
     assert "Number(t.net ?? t.net_pnl ?? t.pnl ?? 0)" in desk_html
     assert "NIFTY + BNF + SENSEX OPTION 1" in desk_html and "desk-bt-idx" in desk_html
@@ -3633,8 +3633,8 @@ def test_live_sensex_bfo_and_plan_b_weekday_schedule(tmp_path: Path, monkeypatch
     pos_sx = rm.execute_entry(sx_sig, option_ltp=500.0, lots=1)
     pos_bnf = rm.execute_entry(bnf_sig, option_ltp=600.0, lots=1)
     assert pos_sx is not None and pos_bnf is not None
-    # Paper fill adds +1.0 slippage (501.0 / 601.0): SENSEX 1L SL cap = 5000/20 = 250 -> trig 251.0; BNF uncapped 10% floor -> 60.1
-    assert pos_sx.sl_trigger_price == 251.0
+    # Paper fill adds +1.0 slippage (501.0 / 601.0): SENSEX 1L SL cap = 5000/25 = 200 -> trig 301.0; BNF uncapped 10% floor -> 60.1
+    assert pos_sx.sl_trigger_price == 301.0
     assert pos_bnf.sl_trigger_price == 60.1
 
     # Breach SENSEX ₹5,000 cap -> closes ONLY SENSEX, keeps BANKNIFTY active & system unhalted

@@ -70,7 +70,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert "btn-dock-profile" in html
             assert "triggerAuto('${idx}','AUTO')" in html
             assert "grid-template-columns:repeat(${gates.length},minmax(0,1fr))" in html
-            assert "/static/api_client.js?v=39" in html
+            assert "/static/api_client.js?v=40" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html
             assert "clay-stage" in html
@@ -111,7 +111,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=25" in mhtml
-                assert "/static/api_client.js?v=39" in mhtml
+                assert "/static/api_client.js?v=40" in mhtml
                 assert "mob-spatial" in mhtml
                 assert "mob-safe-shell" in mhtml
                 assert "spatial3d: true" in mhtml
@@ -390,7 +390,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=25" in content
-    assert "./static/api_client.js?v=39" in content
+    assert "./static/api_client.js?v=40" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -911,7 +911,7 @@ def test_non_blocking_broker_snapshot_and_per_option_ltp_staleness(tmp_path: Pat
             expiry=date(2027, 1, 7),
             strike=81700,
             option_type="CE",
-            lot_size=20,
+            lot_size=25,
         )
         pos = ActivePosition(
             trade_id="T-STALE-1",
@@ -919,8 +919,8 @@ def test_non_blocking_broker_snapshot_and_per_option_ltp_staleness(tmp_path: Pat
             contract=contract,
             signal_type="CE_BUY",
             state=PositionState.OPEN_FULL,
-            initial_qty=40,
-            remaining_qty=40,
+            initial_qty=50,
+            remaining_qty=50,
             entry_order_id="PAPER-1",
             entry_limit_price=890.0,
             entry_submitted_monotonic=time_mod.monotonic(),
@@ -947,7 +947,7 @@ def test_non_blocking_broker_snapshot_and_per_option_ltp_staleness(tmp_path: Pat
         orch._refresh_active_options_via_rest(force=False, max_age_sec=3.0)
         assert quote_calls == [("BFO", "999999")]
         assert pos.last_ltp == 940.0
-        assert round(pos.unrealized_pnl, 2) == 2000.0
+        assert round(pos.unrealized_pnl, 2) == 2500.0
 
         # 3) Non-blocking broker snapshot returns stale cache immediately while refreshing in bg
         client.api.access_token = "tok-test"
@@ -964,6 +964,7 @@ def test_non_blocking_broker_snapshot_and_per_option_ltp_staleness(tmp_path: Pat
             return {"stat": "Ok", "cash": "222222", "payin": "0", "payout": "0", "brkcollamt": "0", "marginused": "0"}
 
         client.api.get_limits = _slow_limits  # type: ignore[method-assign]
+        client.api.get_user_details = lambda: {"stat": "Ok", "uname": "TEST"}  # type: ignore[method-assign]
         client.api.get_order_book = lambda **_kw: []  # type: ignore[method-assign]
         client.api.get_trade_book = lambda **_kw: []  # type: ignore[method-assign]
         client.api.get_positions = lambda **_kw: []  # type: ignore[method-assign]

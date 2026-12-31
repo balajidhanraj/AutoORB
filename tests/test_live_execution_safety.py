@@ -54,12 +54,13 @@ def _make_settings(tmp_path: Path, **overrides: Any) -> AppSettings:
 
 
 def _sample_contract(index_name: str = "NIFTY", tsym: str = "NIFTY08DEC26C26050", qty: int = 65) -> InstrumentContract:
+    unit_lot = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 25}.get(index_name, qty)
     return InstrumentContract(
         index_name=index_name,
         tradingsymbol=tsym,
         token="42458",
         exchange="BFO" if index_name == "SENSEX" else "NFO",
-        lot_size=qty,
+        lot_size=unit_lot,
         strike=26050,
         option_type="CE",
         expiry=date(2026, 12, 8),
