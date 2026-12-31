@@ -20,9 +20,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="./static/theme.css?v=18"/>
+  <link rel="stylesheet" href="./static/theme.css?v=19"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="./static/api_client.js?v=33"></script>
+  <script src="./static/api_client.js?v=34"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -36,7 +36,7 @@
     try { if (localStorage.getItem('autoorb_token')) document.documentElement.classList.add('autoorb-authed'); } catch (_e) {}
   </script>
 </head>
-<body class="v2-body bg-surface text-on-surface antialiased flex flex-col min-h-[100dvh] selection:bg-primary-container selection:text-on-primary-fixed">
+<body class="v2-body mob-spatial bg-surface text-on-surface antialiased flex flex-col min-h-[100dvh] selection:bg-primary-container selection:text-on-primary-fixed">
 
   <!-- PUBLIC MOBILE WELCOME & LANDING PAGE (Minimal single-screen Obsidian Velocity portal) -->
   <section id="m-landing-screen" class="min-h-[100dvh] w-full max-w-lg mx-auto flex flex-col justify-between bg-surface text-on-surface relative overflow-hidden">
@@ -213,9 +213,9 @@
     </div>
   </section>
 
-  <!-- FIXED MOBILE HEADER -->
-  <header id="m-app-header" class="hidden fixed top-0 left-0 right-0 z-40 pt-safe glass-header shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
-    <div class="h-14 px-3 flex items-center justify-between gap-2 max-w-lg mx-auto">
+  <!-- FIXED MOBILE HEADER (OnePlus 12R curved-edge safe width) -->
+  <header id="m-app-header" class="hidden fixed top-0 left-0 right-0 z-40 pt-safe glass-header">
+    <div class="h-14 mob-safe-shell flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 min-w-0 shrink-0">
         <div class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container">
           <span id="m-ws-dot" class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
@@ -248,8 +248,8 @@
     </div>
   </header>
 
-  <!-- MAIN SCROLL AREA -->
-  <main id="m-app-main" class="hidden flex-1 w-full max-w-lg mx-auto m-main-safe">
+  <!-- MAIN SCROLL AREA (OnePlus 12R 19.8:9 curved-edge safe shell) -->
+  <main id="m-app-main" class="hidden flex-1 mob-safe-shell m-main-safe">
 
     <!-- GLOBAL MOBILE LIVE EXECUTION ALERT BANNER -->
     <div id="m-exec-alert-banner" class="hidden mx-3 mt-2 mb-1 px-3 py-2.5 rounded-xl bg-error-container/50 border-2 border-loss flex flex-col gap-1.5 shadow-lg"></div>
@@ -279,102 +279,105 @@
     </div>
 
     <!-- ==================== TAB 1: RADAR ==================== -->
-    <section id="mtab-radar" class="m-view flex flex-col gap-2.5 pb-4">
+    <section id="mtab-radar" class="m-view flex flex-col gap-3 pb-6">
       <!-- Sub-header Status Ribbon -->
-      <div class="px-3 py-1.5 flex items-center justify-between gap-2 bg-surface-container-lowest/70 border-b border-outline-variant/20">
+      <div class="py-1.5 flex items-center justify-between gap-2 border-b border-outline-variant/20">
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="inline-flex w-2 h-2 rounded-full bg-primary-container animate-ping shrink-0"></span>
           <span id="m-phase" class="font-label-caps uppercase text-profit tracking-wider truncate">ORB ENGINE: READY</span>
         </div>
-        <div class="flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded-full shrink-0">
+        <div class="flex items-center gap-1 clay-pill px-2.5 py-0.5 shrink-0">
           <span class="material-symbols-outlined text-[13px] text-profit">timer</span>
           <span class="font-data-mono-sm text-on-surface">Eval: <strong id="m-candle-sec" class="text-profit tabular-nums">--</strong></span>
         </div>
       </div>
 
-      <!-- KPI Tactical Grid (AutoORB Mobile Deployed Summary) -->
-      <div class="px-3 grid grid-cols-2 gap-2">
+      <!-- HIGH-EMPHASIS 3D DAY TREND RADAR (Pinned Above the Fold for OnePlus 12R) -->
+      <div id="m-trend-meter-bar"></div>
+
+      <!-- 3D SPATIAL HERO MTM PRISM + VOLUMETRIC PERSPECTIVE CHART -->
+      <div class="grid grid-cols-2 gap-2.5">
         <div class="col-span-2 clay-stage p-4 relative overflow-hidden">
           <div class="flex items-center justify-between mb-1">
             <div class="flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[16px] v2-accent-text">monitoring</span>
               <span class="font-label-caps text-on-surface-variant uppercase tracking-wider font-bold">TODAY NET MTM (INR)</span>
             </div>
-            <span id="m-roi-pill" class="db-chip up">0.00%</span>
+            <span id="m-roi-pill" class="db-chip up clay-pill">0.00%</span>
           </div>
           <div class="flex items-baseline justify-between flex-wrap gap-1 mt-0.5">
-            <span id="m-total-mtm" class="font-headline-md text-[22px] font-bold tracking-tight text-profit tabular-nums whitespace-nowrap">₹0.00</span>
+            <span id="m-total-mtm" class="font-headline-md text-[26px] font-bold tracking-tight text-profit tabular-nums whitespace-nowrap">₹0.00</span>
             <span id="m-realized-txt" class="font-data-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">Realized: ₹0.00</span>
           </div>
-          <div id="m-v2-mtm-chart" class="w-full min-h-[72px] my-1.5"></div>
-          <div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/25 gap-2">
-            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant truncate">Cap: <b class="text-profit">-₹5k/Idx • BNF Open</b></span>
-            <span id="m-comb-lock-badge" class="font-data-mono-sm text-[10.5px] text-profit shrink-0">Comb 8k→4k</span>
-            <span class="font-data-mono-sm text-[10.5px] text-on-surface-variant shrink-0">EOD: <b class="v2-accent-text">15:20</b></span>
+          <div id="m-v2-mtm-chart" class="clay-well p-1.5 w-full min-h-[104px] my-2"></div>
+          <div class="flex items-center justify-between pt-1.5 gap-2">
+            <span class="font-data-mono-sm text-[10px] text-on-surface-variant truncate">Cap: <b class="text-profit">-₹5k/Idx • BNF Open</b></span>
+            <span id="m-comb-lock-badge" class="font-data-mono-sm text-[10px] text-profit shrink-0">Comb 8k→4k</span>
+            <span class="font-data-mono-sm text-[10px] text-on-surface-variant shrink-0">EOD: <b class="v2-accent-text">15:20</b></span>
           </div>
         </div>
 
-        <div class="p-2.5 rounded-xl bg-surface-container glass-panel flex flex-col justify-between">
+        <div class="p-3 v2-glass flex flex-col justify-between">
           <div class="flex items-center justify-between text-on-surface-variant">
             <span class="font-label-caps uppercase">Broker Cash</span>
             <span class="material-symbols-outlined text-[15px] text-outline">account_balance</span>
           </div>
-          <div class="mt-1.5">
+          <div class="mt-1">
             <div id="m-cash-val" class="font-data-mono-lg text-on-surface font-bold tabular-nums whitespace-nowrap">₹0</div>
             <div id="m-broker-uid" class="font-label-caps text-on-surface-variant mt-0.5 truncate">Shoonya</div>
           </div>
         </div>
 
-        <div class="p-2.5 rounded-xl bg-surface-container glass-panel flex flex-col justify-between">
+        <div class="p-3 v2-glass flex flex-col justify-between">
           <div class="flex items-center justify-between text-on-surface-variant">
             <span class="font-label-caps uppercase">India VIX &amp; Cap</span>
-            <span id="m-vix-badge" class="px-1.5 py-0.5 rounded bg-surface-variant font-label-caps text-profit">--</span>
+            <span id="m-vix-badge" class="px-1.5 py-0.5 rounded-full clay-well font-label-caps text-profit">--</span>
           </div>
-          <div class="mt-1.5 flex items-baseline justify-between">
+          <div class="mt-1 flex items-baseline justify-between">
             <span id="m-vix-val" class="font-data-mono-lg text-primary font-bold tabular-nums whitespace-nowrap">--</span>
             <span id="m-trades-cap" class="font-data-mono-sm text-on-surface-variant whitespace-nowrap">0/2</span>
           </div>
         </div>
       </div>
 
-      <!-- Quick Action Pills -->
-      <div class="px-3 flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-        <button id="m-pill-refresh" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high text-profit font-bold shadow-sm cursor-pointer">
+      <!-- Quick Action 3D Glass Pills -->
+      <div class="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar">
+        <button id="m-pill-refresh" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-profit font-bold cursor-pointer">
           <span class="material-symbols-outlined text-[14px]">refresh</span>
           <span class="font-label-caps">Refresh</span>
         </button>
-        <button id="btn-mob-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container/20 text-profit font-bold shadow-sm cursor-pointer">
+        <button id="btn-mob-bg-notify" type="button" onclick="AutoORB.bg.toggleInteractive()" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full v2-accent-pill font-bold cursor-pointer">
           <span class="material-symbols-outlined text-[14px]">notifications_active</span>
           <span class="bg-notify-label font-label-caps">BG LIVE</span>
         </button>
-        <button id="m-pill-orb" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface shadow-sm cursor-pointer">
+        <button id="m-pill-orb" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface cursor-pointer">
           <span class="material-symbols-outlined text-[14px] text-profit">tune</span>
           <span id="m-pill-orb-txt" class="font-label-caps">ORB 30m</span>
         </button>
-        <button id="m-pill-cutoff" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface shadow-sm cursor-pointer">
+        <button id="m-pill-cutoff" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface cursor-pointer">
           <span class="material-symbols-outlined text-[14px] text-amber-tactical">timelapse</span>
           <span id="m-pill-cut-txt" class="font-label-caps">Cutoff 13:15</span>
         </button>
-        <button id="m-pill-backtest" onclick="openMobileBacktest()" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container/20 text-profit border border-primary-container/40 shadow-sm cursor-pointer">
+        <button id="m-pill-backtest" onclick="openMobileBacktest()" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full v2-accent-pill font-bold cursor-pointer">
           <span class="material-symbols-outlined text-[14px]">bar_chart</span>
           <span class="font-label-caps font-bold">Backtest</span>
         </button>
-        <button id="m-pill-manual" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-fixed font-bold shadow-sm cursor-pointer">
+        <button id="m-pill-manual" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-fixed font-bold shadow-md cursor-pointer">
           <span class="material-symbols-outlined text-[15px]">bolt</span>
           <span class="font-label-caps font-bold">One-Click</span>
         </button>
-        <button id="m-pill-theme" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant cursor-pointer">
+        <button id="m-pill-theme" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface-variant cursor-pointer">
           <span class="material-symbols-outlined text-[14px]">palette</span>
           <span id="m-pill-theme-txt" class="font-label-caps">Dark</span>
         </button>
-        <button id="m-pill-guide" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant cursor-pointer">
+        <button id="m-pill-guide" type="button" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 clay-pill text-on-surface-variant cursor-pointer">
           <span class="material-symbols-outlined text-[14px]">menu_book</span>
           <span class="font-label-caps">Guide</span>
         </button>
       </div>
 
       <!-- AutoORB Deployed Strategies Header -->
-      <div class="px-3 flex items-center justify-between">
+      <div class="flex items-center justify-between pt-0.5">
         <div class="flex items-center gap-2">
           <h2 class="font-headline-md text-[17px] font-bold text-on-surface">Deployed Strategies</h2>
           <span class="db-sum__tag">3 INDICES</span>
@@ -383,13 +386,10 @@
       </div>
 
       <!-- ATM Option Chart Protection & Live View Panel -->
-      <div id="m-atm-panel" class="px-3"></div>
+      <div id="m-atm-panel"></div>
 
-      <!-- Advisory Hold-Your-Nerve Trend / Rally Meter -->
-      <div id="m-trend-meter-bar" class="px-3"></div>
-
-      <!-- Deployed Strategy Cards -->
-      <div id="m-radar-cards" class="px-3 space-y-2.5"></div>
+      <!-- Deployed Strategy Cards (Z-Depth Spatial Glass Planes) -->
+      <div id="m-radar-cards" class="space-y-3"></div>
     </section>
 
     <!-- ==================== TAB 2: POSITIONS & ORDERS ==================== -->
@@ -1481,7 +1481,7 @@
           window._mMtmHist.push({ time: mNowLbl, mtm });
           if (window._mMtmHist.length > 50) window._mMtmHist.splice(1, 1);
         }
-        if (A.renderIntradayMtmChart) A.renderIntradayMtmChart('m-v2-mtm-chart', window._mMtmHist, { height: 72 });
+        if (A.renderIntradayMtmChart) A.renderIntradayMtmChart('m-v2-mtm-chart', window._mMtmHist, { height: 96, spatial3d: true });
         if (A.renderThemePalettePicker && !document.getElementById('m-v2-theme-picker')?.dataset.mounted) {
           const mtp = document.getElementById('m-v2-theme-picker');
           if (mtp) { mtp.dataset.mounted = '1'; A.renderThemePalettePicker(mtp); }

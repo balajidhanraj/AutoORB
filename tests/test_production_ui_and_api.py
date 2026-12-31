@@ -66,8 +66,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert home.status_code == 200
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
-            assert "/static/theme.css?v=18" in html
-            assert "/static/api_client.js?v=33" in html
+            assert "/static/theme.css?v=19" in html
+            assert "/static/api_client.js?v=34" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html
             assert "clay-stage" in html
@@ -107,8 +107,11 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 mres = client.get(mobile_path)
                 assert mres.status_code == 200
                 mhtml = mres.text
-                assert "/static/theme.css?v=18" in mhtml
-                assert "/static/api_client.js?v=33" in mhtml
+                assert "/static/theme.css?v=19" in mhtml
+                assert "/static/api_client.js?v=34" in mhtml
+                assert "mob-spatial" in mhtml
+                assert "mob-safe-shell" in mhtml
+                assert "spatial3d: true" in mhtml
                 assert "m-btn-theme-hdr" in mhtml
                 assert "v2-mobile-dock" in mhtml
                 assert "m-trend-meter-bar" in mhtml
@@ -168,7 +171,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 sres = client.get(static_path)
                 assert sres.status_code == 200, f"{static_path} returned {sres.status_code}"
                 if static_path == "/static/theme.css":
-                    for css_tok in ("--fs-body-md", "--fs-label-caps", "text-size-adjust", "m-main-safe", "sheet-safe", "clay-stage", "clay-well", "clay-pod-front", "clay-kill-btn", '[data-theme="light"]'):
+                    for css_tok in ("--fs-body-md", "--fs-label-caps", "text-size-adjust", "m-main-safe", "sheet-safe", "clay-stage", "clay-well", "clay-pod-front", "clay-kill-btn", '[data-theme="light"]', "mob-spatial", "trend-radar-3d"):
                         assert css_tok in sres.text
                 if static_path == "/static/manifest.json":
                     manifest_json = sres.json()
@@ -191,6 +194,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                     assert "buildKillGuardSummary" in sres.text
                     assert "renderTrendMeterStrip" in sres.text
                     assert "feDropShadow" in sres.text
+                    assert "trend-radar-3d" in sres.text
+                    assert "spatial3d" in sres.text
 
             logs_res = client.get("/api/logs")
             assert logs_res.status_code == 200
@@ -379,8 +384,8 @@ def test_mobile_sync_output() -> None:
     content = out_html.read_text(encoding="utf-8")
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
-    assert "./static/theme.css?v=18" in content
-    assert "./static/api_client.js?v=33" in content
+    assert "./static/theme.css?v=19" in content
+    assert "./static/api_client.js?v=34" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content

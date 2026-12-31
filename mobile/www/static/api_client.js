@@ -961,24 +961,53 @@
     const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${last.x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
 
     const shId = `clayMtmSh_${Math.random().toString(36).slice(2, 8)}`;
+    const spatial3d = Boolean(opts.spatial3d);
+    let perspGrid = '';
+    let liveCallout = '';
+    let endpointHalo = `<circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.8" fill="${stroke}" stroke="#FFFFFF" stroke-width="2.4"/>`;
+    if (spatial3d) {
+      const floorY = h - 4;
+      perspGrid = `<g opacity="0.28">
+        <line x1="26" y1="${(padY + 14).toFixed(1)}" x2="${w - 26}" y2="${(padY + 14).toFixed(1)}" stroke="rgba(148,163,184,0.45)" stroke-width="0.7"/>
+        <line x1="16" y1="${(padY + 34).toFixed(1)}" x2="${w - 16}" y2="${(padY + 34).toFixed(1)}" stroke="rgba(148,163,184,0.52)" stroke-width="0.8"/>
+        <line x1="6" y1="${(padY + 56).toFixed(1)}" x2="${w - 6}" y2="${(padY + 56).toFixed(1)}" stroke="rgba(148,163,184,0.60)" stroke-width="0.9"/>
+        <line x1="90" y1="${(padY + 10).toFixed(1)}" x2="22" y2="${floorY}" stroke="rgba(148,163,184,0.34)" stroke-width="0.7"/>
+        <line x1="${(w / 2).toFixed(1)}" y1="${(padY + 10).toFixed(1)}" x2="${(w / 2).toFixed(1)}" y2="${floorY}" stroke="rgba(148,163,184,0.38)" stroke-width="0.7"/>
+        <line x1="${w - 90}" y1="${(padY + 10).toFixed(1)}" x2="${w - 22}" y2="${floorY}" stroke="rgba(148,163,184,0.34)" stroke-width="0.7"/>
+        <line x1="${last.x.toFixed(1)}" y1="${last.y.toFixed(1)}" x2="${last.x.toFixed(1)}" y2="${(h - padY).toFixed(1)}" stroke="${stroke}" stroke-dasharray="3 3" stroke-width="1" opacity="0.65"/>
+      </g>`;
+      const tagTxt = `${fmtSignedINR(last.mtm, 0)}${zenMode === '1LOT' ? ' · 1L' : ''}`;
+      const tagW = Math.max(76, tagTxt.length * 6.8 + 14);
+      const tagX = Math.max(8, Math.min(w - tagW - 6, last.x - tagW + 6));
+      const tagY = Math.max(3, last.y - 24);
+      liveCallout = `<g>
+        <rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="17" rx="8.5" fill="rgba(6,16,28,0.82)" stroke="${stroke}" stroke-width="1"/>
+        <text x="${(tagX + tagW / 2).toFixed(1)}" y="${(tagY + 11.8).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" font-family="JetBrains Mono, monospace" fill="#F8FAFC">${escapeHtml(tagTxt)}</text>
+      </g>`;
+      endpointHalo = `<circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="9" fill="${stroke}" opacity="0.28"/>
+        <circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.8" fill="${stroke}" stroke="#FFFFFF" stroke-width="2.2"/>`;
+    }
     el.innerHTML = `<div class="v2-eq-wrap" style="height:${heightPx}px">
       <svg class="block w-full h-full" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none">
         <defs>
           <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>
+            <stop offset="0%" stop-color="${stroke}" stop-opacity="${spatial3d ? '0.46' : '0.28'}"/>
+            <stop offset="65%" stop-color="${stroke}" stop-opacity="${spatial3d ? '0.14' : '0.06'}"/>
             <stop offset="100%" stop-color="${stroke}" stop-opacity="0.0"/>
           </linearGradient>
           <filter id="${shId}" x="-5%" y="-15%" width="110%" height="160%">
-            <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="${stroke}" flood-opacity="0.38"/>
+            <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="${stroke}" flood-opacity="${spatial3d ? '0.52' : '0.38'}"/>
           </filter>
         </defs>
+        ${perspGrid}
         <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.24)" stroke-dasharray="3 3" stroke-width="1"/>
         <path d="${area}" fill="url(#${gid})"/>
         <g filter="url(#${shId})">
-          <polyline points="${poly}" stroke="${stroke}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="${poly}" stroke="${stroke}" stroke-width="${spatial3d ? '3.6' : '3.4'}" stroke-linecap="round" stroke-linejoin="round"/>
         </g>
-        <polyline points="${poly}" stroke="rgba(255,255,255,0.48)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-1)"/>
-        <circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.8" fill="${stroke}" stroke="#FFFFFF" stroke-width="2.4"/>
+        <polyline points="${poly}" stroke="rgba(255,255,255,0.55)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-1)"/>
+        ${endpointHalo}
+        ${liveCallout}
       </svg>
       <div data-mtm-tip class="v2-eq-tooltip"></div>
     </div>`;
@@ -3258,48 +3287,97 @@
     const lvl = String(tm.level || 'WAITING').toUpperCase();
     const isHigh = lvl === 'HIGH';
     const isCaution = lvl === 'CAUTION';
+    const cardToneCls = isHigh ? 'trend-radar-3d--high' : (isCaution ? 'trend-radar-3d--caution' : 'trend-radar-3d--normal');
+    const beaconCls = isHigh ? 'trend-beacon' : (isCaution ? 'trend-beacon trend-beacon--caution' : 'trend-beacon trend-beacon--normal');
+    const segLitCls = isHigh ? 'is-lit-high' : (isCaution ? 'is-lit-caution' : 'is-lit-normal');
     const pillCls = isHigh
-      ? 'bg-primary-container/20 text-profit border border-primary-container/50'
+      ? 'bg-emerald-500/20 text-profit border border-emerald-400/55'
       : isCaution
-        ? 'bg-amber-500/15 text-amber-tactical border border-amber-500/50'
-        : 'bg-surface-container text-on-surface border border-outline-variant/40';
+        ? 'bg-amber-500/20 text-amber-tactical border border-amber-400/55'
+        : 'bg-sky-500/15 text-on-surface border border-sky-400/40';
     const ico = isHigh ? 'rocket_launch' : (isCaution ? 'warning' : 'insights');
     const cpr = tm.cpr || {};
     const syn = tm.synced || {};
-    const chipBase = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-data-mono-sm text-[10px] font-bold border whitespace-nowrap';
-    const chipOn = 'bg-primary-container/15 text-profit border-primary-container/40';
-    const chipWarn = 'bg-amber-500/15 text-amber-tactical border-amber-500/40';
-    const chipOff = 'bg-surface-container text-on-surface-variant border-outline-variant/25';
-
-    const nr7Chip = tm.nr7
-      ? `<span class="${chipBase} ${chipOn}">✓ NR7</span>`
-      : `<span class="${chipBase} ${chipOff}">NR7: NO${tm.nr7_days && tm.nr7_days < 7 ? ` (${tm.nr7_days}/7d)` : ''}</span>`;
-    const rngPctTxt = tm.ready ? `${Number(tm.prev_range_pct || 0).toFixed(2)}%` : '--';
-    const rngChip = `<span class="${chipBase} ${tm.tight_prev_day ? chipOn : chipOff}">${tm.tight_prev_day ? '✓ ' : ''}PREV RNG ${rngPctTxt}</span>`;
-    const cprLabel = tm.ready
-      ? `${cpr.inside_cpr ? 'INSIDE CPR • ' : ''}CPR ${Number(cpr.width_pts || 0).toFixed(0)}pt (${escapeHtml(cpr.type || '')} • ${escapeHtml(cpr.open_vs_cpr || '')})`
-      : 'CPR: --';
-    const cprCls = (cpr.open_vs_cpr === 'INSIDE') ? chipWarn : ((cpr.inside_cpr || cpr.type === 'NARROW') ? chipOn : chipOff);
-    const cprChip = `<span class="${chipBase} ${cprCls}">${cprLabel}</span>`;
     const synDir = String(syn.direction || 'NONE');
     const synCnt = Number(syn.count || 0);
     const synGood = synCnt >= 2 && (synDir === 'CE' || synDir === 'PE');
-    const synChip = `<span class="${chipBase} ${synGood ? chipOn : chipOff}">${synGood ? '✓ ' : ''}SYNC ${synCnt}/3 ${escapeHtml(synDir)}</span>`;
+    const cprGood = Boolean(cpr.inside_cpr || cpr.type === 'NARROW');
+    const cprWarn = cpr.open_vs_cpr === 'INSIDE';
+    const score = (tm.nr7 ? 1 : 0) + (tm.tight_prev_day ? 1 : 0) + (cprGood ? 1 : 0) + (synGood ? 1 : 0);
+    const biasTxt = synGood
+      ? `${synDir === 'PE' ? 'BEARISH' : 'BULLISH'} ${synCnt}/3 ${synDir}`
+      : (isHigh ? 'COILED TREND' : (isCaution ? 'CHOP RISK' : 'SCANNING'));
+    const biasCls = synGood
+      ? (synDir === 'PE' ? 'text-loss border-loss/45 bg-secondary-container/20' : 'text-profit border-emerald-400/50 bg-emerald-500/20')
+      : (isCaution ? 'text-amber-tactical border-amber-400/50 bg-amber-500/15' : 'text-on-surface-variant border-outline-variant/35 bg-surface-container/60');
+
+    const segsHtml = [0, 1, 2, 3].map(i => `<span class="trend-seg ${i < score ? segLitCls : ''}"></span>`).join('');
+    const rngPctTxt = tm.ready ? `${Number(tm.prev_range_pct || 0).toFixed(2)}%` : '--';
+    const cprShortVal = tm.ready ? `${Number(cpr.width_pts || 0).toFixed(0)}pt • ${escapeHtml(cpr.type || '')}` : '--';
+    const cprSubVal = tm.ready ? `${cpr.inside_cpr ? 'INSIDE • ' : ''}${escapeHtml(cpr.open_vs_cpr || '')}` : 'WAITING';
 
     if (compact) {
-      el.innerHTML = `<div class="clay-trend-bar space-y-1.5">
+      el.innerHTML = `<div class="trend-radar-3d ${cardToneCls} space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-caps text-[9.5px] font-bold clay-pill ${pillCls}"><span class="material-symbols-outlined text-[13px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
-          <span class="font-label-caps text-[9px] text-on-surface-variant uppercase">Hold-Your-Nerve</span>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="${beaconCls}"></span>
+            <span class="inline-flex items-center gap-1 font-headline-md text-[13px] font-bold tracking-tight uppercase truncate ${isHigh ? 'text-profit' : (isCaution ? 'text-amber-tactical' : 'text-on-surface')}">
+              <span class="material-symbols-outlined text-[15px]">${ico}</span>
+              ${escapeHtml(tm.headline || 'DAY TREND RADAR')}
+            </span>
+          </div>
+          <span class="px-2 py-0.5 rounded-full border font-label-caps text-[9.5px] font-bold whitespace-nowrap shrink-0 ${biasCls}">${escapeHtml(biasTxt)}</span>
         </div>
-        <div class="font-body-sm text-[11px] text-on-surface-variant leading-snug">${escapeHtml(tm.advice || '')}</div>
-        <div class="flex flex-wrap gap-1">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
+
+        <div class="space-y-1">
+          <div class="flex items-center justify-between font-label-caps text-[9px]">
+            <span class="text-on-surface-variant font-bold tracking-wider">DAY TREND STRENGTH</span>
+            <span class="font-bold tabular-nums ${isHigh ? 'text-profit' : (isCaution ? 'text-amber-tactical' : 'text-on-surface')}">${score} / 4 SIGNALS</span>
+          </div>
+          <div class="trend-meter-segs">${segsHtml}</div>
+        </div>
+
+        <div class="font-body-sm text-[11.5px] font-semibold text-on-surface leading-snug">${escapeHtml(tm.advice || '')}</div>
+
+        <div class="trend-grid-2x2 font-data-mono-sm">
+          <div class="trend-metric-tile ${tm.nr7 ? 'is-on' : ''}">
+            <span class="font-label-caps text-[8.5px] text-on-surface-variant">NR7 COIL</span>
+            <b class="text-[11px] whitespace-nowrap ${tm.nr7 ? 'text-profit' : 'text-on-surface'}">${tm.nr7 ? '✓ YES (TIGHT)' : `NO${tm.nr7_days && tm.nr7_days < 7 ? ` (${tm.nr7_days}/7d)` : ''}`}</b>
+          </div>
+          <div class="trend-metric-tile ${tm.tight_prev_day ? 'is-on' : ''}">
+            <span class="font-label-caps text-[8.5px] text-on-surface-variant">PREV DAY RNG</span>
+            <b class="text-[11px] tabular-nums whitespace-nowrap ${tm.tight_prev_day ? 'text-profit' : 'text-on-surface'}">${tm.tight_prev_day ? '✓ ' : ''}${rngPctTxt}</b>
+          </div>
+          <div class="trend-metric-tile ${cprWarn ? 'is-warn' : (cprGood ? 'is-on' : '')}">
+            <span class="font-label-caps text-[8.5px] text-on-surface-variant">CPR (${cprSubVal})</span>
+            <b class="text-[11px] tabular-nums whitespace-nowrap ${cprWarn ? 'text-amber-tactical' : (cprGood ? 'text-profit' : 'text-on-surface')}">${cprShortVal}</b>
+          </div>
+          <div class="trend-metric-tile ${synGood ? 'is-on' : ''}">
+            <span class="font-label-caps text-[8.5px] text-on-surface-variant">3-INDEX SYNC</span>
+            <b class="text-[11px] whitespace-nowrap ${synGood ? 'text-profit' : 'text-on-surface'}">${synGood ? '✓ ' : ''}${synCnt}/3 ${escapeHtml(synDir)}</b>
+          </div>
+        </div>
       </div>`;
     } else {
-      el.innerHTML = `<div class="clay-trend-bar flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0 flex-wrap">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 clay-pill ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
-          <span class="font-data-mono-sm text-[11px] text-on-surface truncate">${escapeHtml(tm.advice || '')}</span>
+      const chipBase = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg font-data-mono-sm text-[10px] font-bold border whitespace-nowrap';
+      const chipOn = 'bg-emerald-500/20 text-profit border-emerald-400/50';
+      const chipWarn = 'bg-amber-500/20 text-amber-tactical border-amber-400/50';
+      const chipOff = 'bg-surface-container/70 text-on-surface-variant border-outline-variant/30';
+      const nr7Chip = tm.nr7
+        ? `<span class="${chipBase} ${chipOn}">✓ NR7</span>`
+        : `<span class="${chipBase} ${chipOff}">NR7: NO${tm.nr7_days && tm.nr7_days < 7 ? ` (${tm.nr7_days}/7d)` : ''}</span>`;
+      const rngChip = `<span class="${chipBase} ${tm.tight_prev_day ? chipOn : chipOff}">${tm.tight_prev_day ? '✓ ' : ''}PREV RNG ${rngPctTxt}</span>`;
+      const cprLabel = tm.ready
+        ? `${cpr.inside_cpr ? 'INSIDE CPR • ' : ''}CPR ${Number(cpr.width_pts || 0).toFixed(0)}pt (${escapeHtml(cpr.type || '')} • ${escapeHtml(cpr.open_vs_cpr || '')})`
+        : 'CPR: --';
+      const cprChip = `<span class="${chipBase} ${cprWarn ? chipWarn : (cprGood ? chipOn : chipOff)}">${cprLabel}</span>`;
+      const synChip = `<span class="${chipBase} ${synGood ? chipOn : chipOff}">${synGood ? '✓ ' : ''}SYNC ${synCnt}/3 ${escapeHtml(synDir)}</span>`;
+      el.innerHTML = `<div class="trend-radar-3d ${cardToneCls} flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <span class="${beaconCls}"></span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
+          <span class="px-2 py-0.5 rounded-full border font-label-caps text-[9.5px] font-bold whitespace-nowrap ${biasCls}">${escapeHtml(biasTxt)} &bull; ${score}/4</span>
+          <span class="font-data-mono-sm text-[11px] font-semibold text-on-surface truncate">${escapeHtml(tm.advice || '')}</span>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
       </div>`;
