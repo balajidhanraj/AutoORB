@@ -385,10 +385,10 @@
       <div id="m-pos-strategy-view" class="space-y-space-md">
         <div id="m-active-positions" class="space-y-space-md"></div>
 
-        <div class="space-y-2">
-          <div class="flex items-center justify-between px-1">
-            <span class="font-label-caps uppercase text-on-surface-variant">Completed Trades Today (<span id="m-closed-cnt">0</span>)</span>
-            <span id="m-closed-pnl" class="font-data-mono-sm text-profit font-bold">₹0.00</span>
+        <div class="v2-glass p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-label-caps uppercase text-on-surface-variant font-bold">Completed Trades Today (<span id="m-closed-cnt">0</span>)</span>
+            <span id="m-closed-pnl" class="font-data-mono-sm text-profit font-bold tabular-nums">₹0.00</span>
           </div>
           <div id="m-closed-list" class="space-y-2"></div>
         </div>
@@ -400,7 +400,7 @@
           <span class="font-body-sm text-on-surface font-medium">Finvasia Shoonya Order &amp; Net Position Stream</span>
           <button id="m-btn-sync-books" type="button" class="p-1.5 rounded-lg bg-surface-container text-profit cursor-pointer"><span class="material-symbols-outlined text-[18px]">sync</span></button>
         </div>
-        <div id="m-broker-orders-list" class="space-y-2"></div>
+        <div id="m-broker-orders-list" class="v2-glass p-3.5 space-y-2"></div>
       </div>
 
       <!-- Bottom Daily Loss Safety Gauge -->
@@ -1727,15 +1727,15 @@
           const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
           const tPts = Number(t.exit_price || 0) - Number(t.entry_price || 0);
           const tFmt = A.zen ? A.zen.formatPnl(t.net_pnl, { decimals: 2, lots: tL, pts: tPts }) : { text: A.fmtSignedINR(t.net_pnl), cls: t.net_pnl >= 0 ? 'text-profit' : 'text-loss' };
-          return `<div class="rounded-xl bg-surface-container-low p-2.5 flex items-center justify-between gap-2">
+          return `<div class="clay-well p-2.5 flex items-center justify-between gap-2">
           <div class="min-w-0"><div class="font-body-md font-semibold truncate">${esc(t.tradingsymbol)}</div><div class="font-data-mono-sm text-on-surface-variant truncate">${esc(t.exit_reason)} &bull; ${t.quantity} qty</div></div>
-          <div class="text-right font-data-mono-md font-bold shrink-0 ${tFmt.cls}">${tFmt.text}</div>
+          <div class="text-right font-data-mono-md font-bold shrink-0 whitespace-nowrap ${tFmt.cls}">${tFmt.text}</div>
         </div>`;
         }).join('') || '<div class="text-center text-on-surface-variant font-body-sm py-3">No closed trades today.</div>';
 
-        document.getElementById('m-broker-orders-list').innerHTML = orders.map(o => `<div class="rounded-xl bg-surface-container-low p-2.5 flex items-center justify-between gap-2 font-data-mono-sm">
+        document.getElementById('m-broker-orders-list').innerHTML = orders.map(o => `<div class="clay-well p-2.5 flex items-center justify-between gap-2 font-data-mono-sm">
           <div class="min-w-0"><div class="font-bold truncate">${esc(o.tsym)}</div><div class="text-on-surface-variant truncate">${esc(o.trantype)} ${esc(o.fillshares)}/${esc(o.qty)} @ ₹${esc(o.prc)}</div></div>
-          <span class="px-2 py-0.5 rounded bg-surface-container text-profit font-label-caps shrink-0">${esc(o.status)}</span>
+          <span class="px-2 py-0.5 rounded-full clay-pill text-profit font-label-caps shrink-0">${esc(o.status)}</span>
         </div>`).join('') || '<div class="text-center text-on-surface-variant py-4">No Shoonya orders in book.</div>';
 
         const maxLoss = Number(snap.max_daily_loss || 5000);
