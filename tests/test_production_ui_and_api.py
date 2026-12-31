@@ -66,7 +66,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert home.status_code == 200
             html = home.text
             assert "Shoonya Automated ORB Terminal" in html
-            assert "/static/theme.css?v=21" in html
+            assert "/static/theme.css?v=22" in html
             assert "/static/api_client.js?v=35" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html
@@ -107,7 +107,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 mres = client.get(mobile_path)
                 assert mres.status_code == 200
                 mhtml = mres.text
-                assert "/static/theme.css?v=21" in mhtml
+                assert "/static/theme.css?v=22" in mhtml
                 assert "/static/api_client.js?v=35" in mhtml
                 assert "mob-spatial" in mhtml
                 assert "mob-safe-shell" in mhtml
@@ -171,7 +171,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 sres = client.get(static_path)
                 assert sres.status_code == 200, f"{static_path} returned {sres.status_code}"
                 if static_path == "/static/theme.css":
-                    for css_tok in ("--fs-body-md", "--fs-label-caps", "text-size-adjust", "m-main-safe", "sheet-safe", "clay-stage", "clay-well", "clay-pod-front", "clay-kill-btn", '[data-theme="light"]', "mob-spatial", "trend-radar-3d"):
+                    for css_tok in ("--fs-body-md", "--fs-label-caps", "text-size-adjust", "m-main-safe", "sheet-safe", "clay-stage", "clay-well", "clay-pod-front", "clay-kill-btn", '[data-theme="light"]', "mob-spatial", "trend-radar-3d", 'input[type="checkbox"]'):
                         assert css_tok in sres.text
                 if static_path == "/static/manifest.json":
                     manifest_json = sres.json()
@@ -384,7 +384,7 @@ def test_mobile_sync_output() -> None:
     content = out_html.read_text(encoding="utf-8")
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
-    assert "./static/theme.css?v=21" in content
+    assert "./static/theme.css?v=22" in content
     assert "./static/api_client.js?v=35" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
