@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=24"/>
+  <link rel="stylesheet" href="/static/theme.css?v=25"/>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/static/api_client.js?v=37"></script>
   <script>
@@ -148,32 +148,41 @@
   <!-- AUTOORB v3 HYBRID 3D WORKSPACE SHELL (Option 2 Floating Pill Dock + Option 1 Sculpted Ceramic Canvas) -->
   <div id="desk-v2-shell" class="v2-shell">
 
-  <!-- OPTION 2 DETACHED FLOATING VERTICAL PILL DOCK (Hidden until authenticated) -->
+  <!-- OPTION 2 DETACHED FLOATING VERTICAL PILL DOCK (Full Height + Bottom Profile Setup Button) -->
   <header id="desk-app-header" class="hidden v2-sidebar" aria-label="Primary Navigation Dock">
-    <div class="v2-sidebar-brand">
-      <div class="v2-sidebar-orb" title="AutoORB 3D Terminal">
-        <img src="/static/icon-192.png" alt="AutoORB" class="w-9 h-9 rounded-full object-cover"/>
+    <div class="v2-sidebar-top">
+      <div class="v2-sidebar-brand">
+        <div class="v2-sidebar-orb" title="AutoORB 3D Terminal">
+          <img src="/static/icon-192.png" alt="AutoORB" class="w-9 h-9 rounded-full object-cover"/>
+        </div>
       </div>
+
+      <div class="v2-sidebar-divider"></div>
+
+      <!-- 4 Circular Floating Pill Tabs with Hover Tooltips & Orb Active Halo -->
+      <nav id="desktop-nav" aria-label="Workspace Tabs">
+        <button data-tab="radar" data-tip="Live Desk" aria-label="Live Desk" type="button" class="desk-tab v2-nav-item is-active">
+          <span class="material-symbols-outlined text-[22px]">space_dashboard</span>
+        </button>
+        <button data-tab="positions" data-tip="Positions &amp; Books" aria-label="Positions and Books" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[22px]">layers</span>
+          <span id="nav-pos-badge" class="hidden v2-nav-badge-float">0</span>
+        </button>
+        <button data-tab="analytics" data-tip="Backtest &amp; Settings" aria-label="Backtest and Settings" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[22px]">monitoring</span>
+        </button>
+        <button data-tab="logs" data-tip="System Logs" aria-label="System Logs" type="button" class="desk-tab v2-nav-item">
+          <span class="material-symbols-outlined text-[22px]">terminal</span>
+        </button>
+      </nav>
     </div>
 
-    <div class="v2-sidebar-divider"></div>
-
-    <!-- 4 Circular Floating Pill Tabs with Hover Tooltips & Orb Active Halo -->
-    <nav id="desktop-nav" aria-label="Workspace Tabs">
-      <button data-tab="radar" data-tip="Live Desk" aria-label="Live Desk" type="button" class="desk-tab v2-nav-item is-active">
-        <span class="material-symbols-outlined text-[22px]">space_dashboard</span>
+    <div class="v2-sidebar-bottom">
+      <div class="v2-sidebar-divider"></div>
+      <button id="btn-dock-profile" type="button" onclick="document.getElementById('btn-hdr-user')?.click()" data-tip="Profile &amp; Setup" aria-label="Profile and User Setup" class="v2-nav-item v2-dock-profile">
+        <span class="material-symbols-outlined text-[22px]">account_circle</span>
       </button>
-      <button data-tab="positions" data-tip="Positions &amp; Books" aria-label="Positions and Books" type="button" class="desk-tab v2-nav-item">
-        <span class="material-symbols-outlined text-[22px]">layers</span>
-        <span id="nav-pos-badge" class="hidden v2-nav-badge-float">0</span>
-      </button>
-      <button data-tab="analytics" data-tip="Backtest &amp; Settings" aria-label="Backtest and Settings" type="button" class="desk-tab v2-nav-item">
-        <span class="material-symbols-outlined text-[22px]">monitoring</span>
-      </button>
-      <button data-tab="logs" data-tip="System Logs" aria-label="System Logs" type="button" class="desk-tab v2-nav-item">
-        <span class="material-symbols-outlined text-[22px]">terminal</span>
-      </button>
-    </nav>
+    </div>
   </header>
 
   <!-- MAIN WORKSPACE (Hidden until authenticated) -->
