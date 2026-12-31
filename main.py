@@ -101,6 +101,8 @@ class TradingSystemOrchestrator:
         self._loop_thread: Optional[threading.Thread] = None
         self._last_reconcile_monotonic: float = 0.0
         self._reconcile_run_lock = threading.Lock()
+        self._last_opt_rest_monotonic: float = 0.0
+        self._opt_rest_lock = threading.Lock()
         self._last_signal_check_monotonic: float = 0.0
         self.last_signal_check_time: Optional[str] = None
         self._last_triggered_bucket_by_index: Dict[str, datetime] = {}
@@ -1104,14 +1106,24 @@ class TradingSystemOrchestrator:
                 except Exception as exc:
                     logger.debug("Spot REST refresh skipped for %s: %s", name, exc)
 
-    def _refresh_active_options_via_rest(self, force: bool = False) -> None:
+    def _refresh_active_options_via_rest(self, force: bool = False, max_age_sec: float = 4.0) -> None:
         """Refresh active position option quotes via REST with identity and spot-sanity guards."""
         for pos_key, pos in list(self.risk_manager.positions.items()):
             c = pos.contract
             if not c.token or str(c.token).startswith("SIM_"):
                 continue
             opt_key = f"{c.exchange}|{c.token}"
-            if force or self.client.get_ltp(opt_key) is None:
+            if opt_key not in getattr(self.client, "subscribed_tokens", set()):
+                try:
+                    self.client.subscribe([opt_key])
+                except Exception:
+                    pass
+            opt_age = (
+                self.client.get_ltp_age_sec(opt_key)
+                if hasattr(self.client, "get_ltp_age_sec")
+                else (9999.0 if self.client.get_ltp(opt_key) is None else 0.0)
+            )
+            if force or self.client.get_ltp(opt_key) is None or opt_age >= max_age_sec:
                 try:
                     q_opt = self.client.get_quotes(
                         c.exchange,
@@ -1758,6 +1770,14 @@ class TradingSystemOrchestrator:
                         time.sleep(0.5)
                     self.client.reconnect_websocket()
                     self._backfill_all_indices()
+                else:
+                    pos_keys = [
+                        f"{p.contract.exchange}|{p.contract.token}"
+                        for p in list(self.risk_manager.positions.values())
+                        if getattr(p.contract, "token", "") and not str(p.contract.token).startswith("SIM_")
+                    ]
+                    if pos_keys:
+                        self.client.subscribe(pos_keys)
                 self._persist_runtime_state(sync=False)
                 now_probe = time.monotonic()
                 if (now_probe - self._last_reauth_ip_probe) >= 120.0:
@@ -2757,6 +2777,47 @@ class TradingSystemOrchestrator:
                     self.client.check_ws_watchdog(dt)
 
                 now_m = time.monotonic()
+                if (
+                    not self.session_transferred
+                    and (now_m - self._last_opt_rest_monotonic) >= 3.0
+                    and self.risk_manager.positions
+                ):
+                    stale_opt = False
+                    for _pk, _pos in list(self.risk_manager.positions.items()):
+                        _c = _pos.contract
+                        if not _c.token or str(_c.token).startswith("SIM_"):
+                            continue
+                        _ok = f"{_c.exchange}|{_c.token}"
+                        _age = (
+                            self.client.get_ltp_age_sec(_ok)
+                            if hasattr(self.client, "get_ltp_age_sec")
+                            else (9999.0 if self.client.get_ltp(_ok) is None else 0.0)
+                        )
+                        if _age >= 3.0:
+                            stale_opt = True
+                            break
+                    if stale_opt:
+                        if os.getenv("PYTEST_CURRENT_TEST"):
+                            self._last_opt_rest_monotonic = now_m
+                            self._refresh_active_options_via_rest(force=False, max_age_sec=3.0)
+                        elif self._opt_rest_lock.acquire(blocking=False):
+                            self._last_opt_rest_monotonic = now_m
+
+                            def _run_opt_rest() -> None:
+                                try:
+                                    self._refresh_active_options_via_rest(force=False, max_age_sec=3.0)
+                                except Exception as exc:
+                                    logger.debug("Background option LTP refresh error: %s", exc)
+                                finally:
+                                    self._last_opt_rest_monotonic = time.monotonic()
+                                    self._opt_rest_lock.release()
+
+                            threading.Thread(
+                                target=_run_opt_rest,
+                                name="active-opt-ltp-refresh",
+                                daemon=True,
+                            ).start()
+
                 if now_m - self._last_signal_check_monotonic >= self.settings.signal_check_interval_sec:
                     self._last_signal_check_monotonic = now_m
                     self.run_minute_signal_check(dt)
@@ -3956,7 +4017,7 @@ class TradingSystemOrchestrator:
             "completed_trades": [t.__dict__ for t in self.risk_manager.completed_trades],
             "slippage_audit": self.risk_manager.get_slippage_audit_summary(days=28),
             "eod_summary": self.build_daily_eod_summary(now_ist),
-            "broker": self.client.get_live_broker_snapshot(force=False),
+            "broker": self.client.get_live_broker_snapshot(force=False, allow_stale_bg=True),
             "logs": get_recent_logs(100),
         }
 

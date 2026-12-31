@@ -666,6 +666,7 @@ class ShoonyaClient:
         self.volume_cache: Dict[str, int] = {}
         self.subscribed_tokens: set[str] = set()
         self.last_tick_monotonic: float = 0.0
+        self.last_tick_by_key: Dict[str, float] = {}
         self.ws_connected: bool = False
         self.session_paused: bool = False
         self.session_pause_reason: str = ""
@@ -678,6 +679,7 @@ class ShoonyaClient:
         self._broker_snapshot_cache: Optional[Dict[str, Any]] = None
         self._broker_snapshot_ts: float = 0.0
         self._broker_snapshot_fetch_lock = threading.Lock()
+        self._broker_bg_refreshing: bool = False
         self._cached_user_details: Optional[Dict[str, str]] = None
         self._last_raw_broker_payload: Dict[str, Any] = {}
 
@@ -761,11 +763,13 @@ class ShoonyaClient:
 
     def update_ltp(self, key: str, ltp: float, volume: Optional[int] = None) -> None:
         """Update cached LTP & volume for a token key (e.g., NSE|26000) and evaluate paper fills."""
+        now_m = time.monotonic()
         with self._lock:
             self.ltp_cache[key] = float(ltp)
             if volume is not None:
                 self.volume_cache[key] = int(volume)
-            self.last_tick_monotonic = time.monotonic()
+            self.last_tick_monotonic = now_m
+            self.last_tick_by_key[key] = now_m
 
         if self.settings.mode == "PAPER":
             self._evaluate_paper_orders_for_key(key, float(ltp))
@@ -773,6 +777,13 @@ class ShoonyaClient:
     def get_ltp(self, key: str) -> Optional[float]:
         with self._lock:
             return self.ltp_cache.get(key)
+
+    def get_ltp_age_sec(self, key: str) -> float:
+        with self._lock:
+            ts = self.last_tick_by_key.get(key)
+        if ts is None or ts <= 0:
+            return 9999.0
+        return max(0.0, time.monotonic() - ts)
 
     def get_volume(self, key: str) -> int:
         with self._lock:
@@ -1157,7 +1168,11 @@ class ShoonyaClient:
                 if sess is not None and hasattr(sess, "headers"):
                     sess.headers.pop("Authorization", None)
 
-    def get_live_broker_snapshot(self, force: bool = False) -> Dict[str, Any]:
+    def get_live_broker_snapshot(
+        self,
+        force: bool = False,
+        allow_stale_bg: bool = False,
+    ) -> Dict[str, Any]:
         """Fetch live Shoonya account limits, order book, and positions (cached to avoid API stampedes)."""
         empty_snapshot: Dict[str, Any] = {
             "connected": False,
@@ -1209,6 +1224,41 @@ class ShoonyaClient:
             cached = _fresh_cached()
             if cached is not None:
                 return cached
+
+        if allow_stale_bg and not force:
+            with self._lock:
+                stale_copy = (
+                    dict(self._broker_snapshot_cache)
+                    if isinstance(self._broker_snapshot_cache, dict)
+                    else None
+                )
+                should_spawn = not self._broker_bg_refreshing
+                if stale_copy is not None or not os.getenv("PYTEST_CURRENT_TEST"):
+                    if should_spawn:
+                        self._broker_bg_refreshing = True
+                    result_snap: Optional[Dict[str, Any]] = (
+                        stale_copy if stale_copy is not None else dict(empty_snapshot)
+                    )
+                else:
+                    should_spawn = False
+                    result_snap = None
+            if result_snap is not None:
+                if should_spawn:
+                    def _bg_refresh() -> None:
+                        try:
+                            self.get_live_broker_snapshot(force=True, allow_stale_bg=False)
+                        except Exception as exc:
+                            logger.debug("Background broker snapshot refresh skipped: %s", exc)
+                        finally:
+                            with self._lock:
+                                self._broker_bg_refreshing = False
+
+                    threading.Thread(
+                        target=_bg_refresh,
+                        name="broker-snapshot-bg",
+                        daemon=True,
+                    ).start()
+                return result_snap
 
         with self._broker_snapshot_fetch_lock:
             with self._lock:

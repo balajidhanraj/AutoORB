@@ -887,4 +887,102 @@ def test_trend_meter_plan_b_schedule_advice(tmp_path: Path) -> None:
         asyncio.run(engine.dispose())
 
 
+def test_non_blocking_broker_snapshot_and_per_option_ltp_staleness(tmp_path: Path) -> None:
+    import time as time_mod
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    from broker.instrument_mapper import InstrumentContract
+    from engine.risk_manager import ActivePosition, PositionState
+
+    ist = ZoneInfo("Asia/Kolkata")
+    orch, _app, engine = _build_test_client(tmp_path)
+    try:
+        client = orch.client
+        # 1) Global tick is fresh (NIFTY spot), but option token has no tick -> stale!
+        client.update_ltp("NSE|26000", 25100.0)
+        assert client.get_ltp_age_sec("BFO|999999") == 9999.0
+
+        # 2) Seed an active SENSEX option position and mark its tick stale
+        contract = InstrumentContract(
+            index_name="SENSEX",
+            exchange="BFO",
+            token="999999",
+            tradingsymbol="SENSEX2710781700CE",
+            expiry=date(2027, 1, 7),
+            strike=81700,
+            option_type="CE",
+            lot_size=20,
+        )
+        pos = ActivePosition(
+            trade_id="T-STALE-1",
+            index_name="SENSEX",
+            contract=contract,
+            signal_type="CE_BUY",
+            state=PositionState.OPEN_FULL,
+            initial_qty=40,
+            remaining_qty=40,
+            entry_order_id="PAPER-1",
+            entry_limit_price=890.0,
+            entry_submitted_monotonic=time_mod.monotonic(),
+            entry_avg_price=890.0,
+            sl_order_id="PAPER-SL-1",
+            sl_trigger_price=690.0,
+            last_ltp=890.0,
+            entry_time=datetime.now(ist),
+        )
+        orch.risk_manager.positions["SENSEX"] = pos
+        client.update_ltp("BSE|1", 81900.0)
+        client.update_ltp("BFO|999999", 890.0)
+        assert client.get_ltp_age_sec("BFO|999999") < 1.0
+
+        # Backdate only the option token timestamp while global spot stays fresh
+        client.last_tick_by_key["BFO|999999"] -= 10.0
+        quote_calls: list[tuple[str, str]] = []
+
+        def _fake_get_quotes(exch: str, tok: str, expected_tsym: str = "") -> dict:
+            quote_calls.append((exch, tok))
+            return {"stat": "Ok", "exch": exch, "tk": tok, "tsym": expected_tsym, "lp": "940.0"}
+
+        client.get_quotes = _fake_get_quotes  # type: ignore[method-assign]
+        orch._refresh_active_options_via_rest(force=False, max_age_sec=3.0)
+        assert quote_calls == [("BFO", "999999")]
+        assert pos.last_ltp == 940.0
+        assert round(pos.unrealized_pnl, 2) == 2000.0
+
+        # 3) Non-blocking broker snapshot returns stale cache immediately while refreshing in bg
+        client.api.access_token = "tok-test"
+        client._broker_snapshot_cache = {
+            "connected": True,
+            "books_complete": True,
+            "cash": 111111.0,
+            "net_available": 111111.0,
+        }
+        client._broker_snapshot_ts = time_mod.monotonic() - 120.0  # stale!
+
+        def _slow_limits() -> dict:
+            time_mod.sleep(1.5)
+            return {"stat": "Ok", "cash": "222222", "payin": "0", "payout": "0", "brkcollamt": "0", "marginused": "0"}
+
+        client.api.get_limits = _slow_limits  # type: ignore[method-assign]
+        client.api.get_order_book = lambda **_kw: []  # type: ignore[method-assign]
+        client.api.get_trade_book = lambda **_kw: []  # type: ignore[method-assign]
+        client.api.get_positions = lambda **_kw: []  # type: ignore[method-assign]
+        client.api.get_holdings = lambda **_kw: []  # type: ignore[method-assign]
+
+        t0 = time_mod.monotonic()
+        snap_fast = client.get_live_broker_snapshot(force=False, allow_stale_bg=True)
+        elapsed = time_mod.monotonic() - t0
+        assert elapsed < 0.25
+        assert snap_fast["cash"] == 111111.0
+
+        # Wait briefly for background thread to finish updating the cache
+        for _ in range(30):
+            if client._broker_snapshot_cache and client._broker_snapshot_cache.get("cash") == 222222.0:
+                break
+            time_mod.sleep(0.1)
+        assert client._broker_snapshot_cache["cash"] == 222222.0
+    finally:
+        asyncio.run(engine.dispose())
+
+
 

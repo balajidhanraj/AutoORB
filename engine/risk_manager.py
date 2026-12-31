@@ -424,7 +424,10 @@ class RiskManager:
         """Return available fund for sizing: live broker terminal net/cash in LIVE mode, or local capital + realized PnL in PAPER mode."""
         if self.settings.mode == "LIVE":
             try:
-                snap = self.client.get_live_broker_snapshot(force=False)
+                try:
+                    snap = self.client.get_live_broker_snapshot(force=False, allow_stale_bg=True)
+                except TypeError:
+                    snap = self.client.get_live_broker_snapshot(force=False)
                 if isinstance(snap, dict):
                     net_avail = float(snap.get("net_available") or 0.0)
                     if net_avail > 0:
