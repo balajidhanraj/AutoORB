@@ -68,7 +68,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=25" in html
             assert "btn-dock-profile" in html
-            assert "/static/api_client.js?v=38" in html
+            assert "/static/api_client.js?v=39" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html
             assert "clay-stage" in html
@@ -109,7 +109,7 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
                 assert mres.status_code == 200
                 mhtml = mres.text
                 assert "/static/theme.css?v=25" in mhtml
-                assert "/static/api_client.js?v=38" in mhtml
+                assert "/static/api_client.js?v=39" in mhtml
                 assert "mob-spatial" in mhtml
                 assert "mob-safe-shell" in mhtml
                 assert "spatial3d: true" in mhtml
@@ -388,7 +388,7 @@ def test_mobile_sync_output() -> None:
     assert "m-landing-screen" in content
     assert "showLandingScreen" in content
     assert "./static/theme.css?v=25" in content
-    assert "./static/api_client.js?v=38" in content
+    assert "./static/api_client.js?v=39" in content
     assert "./static/icon-192.png" in content
     assert (out_html.parent / "app" / "index.html").exists()
     assert '<meta name="autoorb-api-base" content="http' in content
@@ -784,6 +784,103 @@ def test_trend_meter_nr7_cpr_and_sync(tmp_path: Path) -> None:
         assert tm["per_index"]["BANKNIFTY"]["tight_threshold_pct"] == 0.8
         assert tm["per_index"]["SENSEX"]["level"] == "NORMAL"
         assert tm["coiled_indices"] == ["NIFTY", "BANKNIFTY"]
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_trend_meter_plan_b_schedule_advice(tmp_path: Path) -> None:
+    from datetime import date, datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from engine.candle_builder import Candle
+
+    ist = ZoneInfo("Asia/Kolkata")
+    orch, _app, engine = _build_test_client(tmp_path)
+    try:
+        # Use a fixed Thursday (2026-12-31)
+        thu = date(2026, 12, 31)
+        now_thu = datetime(2026, 12, 31, 10, 35, tzinfo=ist)
+        prev_dates = []
+        d_cur = thu - timedelta(days=1)
+        while len(prev_dates) < 7:
+            if d_cur.weekday() < 5:
+                prev_dates.append(d_cur)
+            d_cur -= timedelta(days=1)
+        prev_dates.reverse()
+
+        def _seed_wide(idx_name: str, base: float) -> None:
+            builder = orch.candle_builders[idx_name]
+            builder._candles.clear()
+            # 6 normal days + 1 wide day (1.8%+) with wide CPR, opening BELOW CPR
+            for i, d_val in enumerate(prev_dates):
+                t1 = datetime(d_val.year, d_val.month, d_val.day, 9, 15, tzinfo=ist)
+                t2 = datetime(d_val.year, d_val.month, d_val.day, 15, 20, tzinfo=ist)
+                if i < 6:
+                    o_v, h_v, l_v, c_v = base, base * 1.006, base * 0.996, base * 1.001
+                else:
+                    o_v, h_v, l_v, c_v = base, base * 1.015, base * 0.996, base * 0.998
+                builder._candles[t1] = Candle(timestamp=t1, open=o_v, high=h_v, low=l_v, close=(o_v + c_v) / 2.0, volume=100, is_closed=True)
+                builder._candles[t2] = Candle(timestamp=t2, open=(o_v + c_v) / 2.0, high=h_v, low=l_v, close=c_v, volume=100, is_closed=True)
+
+        _seed_wide("NIFTY", 25000.0)
+        _seed_wide("BANKNIFTY", 62000.0)
+        _seed_wide("SENSEX", 81500.0)
+
+        indices_data = {
+            "NIFTY": {"spot_ltp": 24900.0, "band_upper": 25200.0, "band_lower": 24800.0},
+            "BANKNIFTY": {"spot_ltp": 61700.0, "band_upper": 62500.0, "band_lower": 61500.0},
+            "SENSEX": {"spot_ltp": 81100.0, "band_upper": 82000.0, "band_lower": 80800.0},
+        }
+
+        # 1) Default Plan B (SX only on Thu)
+        orch.risk_manager.set_weekday_schedule(
+            enabled=True,
+            index_weekdays={
+                "NIFTY": ["Mon", "Tue", "Wed", "Fri"],
+                "BANKNIFTY": ["Tue", "Wed", "Fri"],
+                "SENSEX": ["Tue", "Thu", "Fri"],
+            },
+        )
+        tm1 = orch.build_trend_meter(indices_data, [], now_ist=now_thu)
+        assert tm1["plan_b_action"] == "STICK_PLAN_B"
+        assert "SX only on Thu" in tm1["advice"]
+
+        # 2) User overrides NF + BNF ON for Thu with no coil signals
+        orch.risk_manager.set_weekday_schedule(
+            enabled=True,
+            index_weekdays={
+                "NIFTY": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+                "BANKNIFTY": ["Tue", "Wed", "Thu", "Fri"],
+                "SENSEX": ["Tue", "Thu", "Fri"],
+            },
+        )
+        tm2 = orch.build_trend_meter(indices_data, [], now_ist=now_thu)
+        assert tm2["plan_b_action"] == "REVERT_PLAN_B"
+        assert tm2["extra_non_coiled_on"] == ["NIFTY", "BANKNIFTY"]
+        assert "turning NF & BNF OFF for Thu" in tm2["advice"]
+
+        # 3) Reset Plan B and make BNF coiled (NR7 + tight <0.80%) on Thu
+        orch.risk_manager.set_weekday_schedule(
+            enabled=True,
+            index_weekdays={
+                "NIFTY": ["Mon", "Tue", "Wed", "Fri"],
+                "BANKNIFTY": ["Tue", "Wed", "Fri"],
+                "SENSEX": ["Tue", "Thu", "Fri"],
+            },
+        )
+        bnf_b = orch.candle_builders["BANKNIFTY"]
+        d_last = prev_dates[-1]
+        bnf_b._candles[datetime(d_last.year, d_last.month, d_last.day, 9, 15, tzinfo=ist)] = Candle(
+            timestamp=datetime(d_last.year, d_last.month, d_last.day, 9, 15, tzinfo=ist),
+            open=62000.0, high=62250.0, low=61950.0, close=62100.0, volume=100, is_closed=True,
+        )
+        bnf_b._candles[datetime(d_last.year, d_last.month, d_last.day, 15, 20, tzinfo=ist)] = Candle(
+            timestamp=datetime(d_last.year, d_last.month, d_last.day, 15, 20, tzinfo=ist),
+            open=62100.0, high=62250.0, low=61950.0, close=62050.0, volume=100, is_closed=True,
+        )
+        tm3 = orch.build_trend_meter(indices_data, [], now_ist=now_thu)
+        assert tm3["plan_b_action"] == "OVERRIDE_CANDIDATE"
+        assert tm3["off_coiled_candidates"] == ["BANKNIFTY"]
+        assert "BNF" in tm3["advice"]
     finally:
         asyncio.run(engine.dispose())
 

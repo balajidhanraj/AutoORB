@@ -3698,11 +3698,78 @@ class TradingSystemOrchestrator:
             headline = "NORMAL TREND DAY"
             advice = "Standard PLAN B session — trust Supertrend(10,4) and 12:00+ profit locks."
 
+        sched_info = self.risk_manager.get_weekday_schedule(ref_now)
+        today_wd = str(sched_info.get("today") or "")
+        is_trading_wd = today_wd in ("Mon", "Tue", "Wed", "Thu", "Fri")
+        _short = {"NIFTY": "NF", "BANKNIFTY": "BNF", "SENSEX": "SX"}
+        plan_b_on = [k for k in ("NIFTY", "BANKNIFTY", "SENSEX") if today_wd in DEFAULT_INDEX_WEEKDAYS.get(k, ())]
+        plan_b_off = [k for k in ("NIFTY", "BANKNIFTY", "SENSEX") if k not in plan_b_on]
+        enabled_map = getattr(self.risk_manager, "enabled_indices", {}) or {}
+        active_today_map = sched_info.get("active_today") or {}
+        user_active_today = [
+            k for k in ("NIFTY", "BANKNIFTY", "SENSEX")
+            if enabled_map.get(k, True) and active_today_map.get(k, True)
+        ]
+        extra_non_coiled_on = [k for k in plan_b_off if k in user_active_today and k not in coiled_indices]
+        off_coiled_candidates = [k for k in plan_b_off if k not in user_active_today and k in coiled_indices]
+        extra_coiled_on = [k for k in plan_b_off if k in user_active_today and k in coiled_indices]
+        score_4 = (
+            int(nr7)
+            + int(tight_prev_day)
+            + int(bool(cpr_info["inside_cpr"] or cpr_info["type"] == "NARROW"))
+            + int(synced_count >= 2 and synced_dir in ("CE", "PE"))
+        )
+
+        plan_b_action = "WAIT"
+        schedule_tip = advice
+        if nf_trend["ready"] and is_trading_wd:
+            plan_str = " + ".join(_short[k] for k in plan_b_on) if plan_b_on else "NONE"
+            off_str = " & ".join(_short[k] for k in plan_b_off)
+            if extra_non_coiled_on and not (synced_count == 3 and synced_dir in ("CE", "PE")):
+                plan_b_action = "REVERT_PLAN_B"
+                extra_str = " & ".join(_short[k] for k in extra_non_coiled_on)
+                if level == "CAUTION":
+                    schedule_tip = f"Choppy open inside CPR ({score_4}/4) — consider turning {extra_str} OFF for {today_wd} (Plan B: {plan_str} only)."
+                elif cpr_info["type"] == "WIDE" or prev_range_pct >= 1.2:
+                    schedule_tip = f"Wide NORMAL day ({score_4}/4, no coil) — consider turning {extra_str} OFF for {today_wd} (Plan B: {plan_str} only)."
+                else:
+                    schedule_tip = f"No coil on {extra_str} ({score_4}/4) — consider turning {extra_str} OFF for {today_wd} (Plan B: {plan_str} only)."
+            elif off_coiled_candidates:
+                plan_b_action = "OVERRIDE_CANDIDATE"
+                cand_str = " & ".join(_short[k] for k in off_coiled_candidates)
+                if level == "HIGH":
+                    schedule_tip = f"Coiled / synced rally setup — ride to 15:20 • {cand_str} coiled (optional + ON {today_wd} on card below)."
+                else:
+                    schedule_tip = f"{cand_str} showing TREND COIL today — optional Plan B override (+ ON {today_wd} on card below)."
+            elif level == "HIGH":
+                plan_b_action = "HOLD"
+                if extra_coiled_on:
+                    ov_str = " & ".join(_short[k] for k in extra_coiled_on)
+                    schedule_tip = f"Coiled override active ({ov_str}) — avoid early manual exit and let AutoORB ride to 15:20."
+                else:
+                    schedule_tip = "Coiled / synced trend setup — avoid early manual exit and let AutoORB ride to 15:20."
+            elif level == "CAUTION":
+                plan_b_action = "STICK_PLAN_B"
+                schedule_tip = f"NIFTY opened inside CPR ({score_4}/4) — wait for TC/BC break; stick to Plan B ({plan_str} on {today_wd})."
+            else:
+                plan_b_action = "STICK_PLAN_B"
+                if plan_b_off:
+                    day_kind = "Wide NORMAL" if (cpr_info["type"] == "WIDE" or prev_range_pct >= 1.2) else "NORMAL"
+                    schedule_tip = f"{day_kind} day ({score_4}/4, no coil) — stick to Plan B ({plan_str} only on {today_wd}; keep {off_str} OFF)."
+                else:
+                    schedule_tip = f"Standard Plan B lineup ({plan_str}) — trust Supertrend(10,4) and 12:00+ profit locks."
+            advice = schedule_tip
+
         return {
             "ready": nf_trend["ready"],
             "level": level,
             "headline": headline,
             "advice": advice,
+            "schedule_tip": schedule_tip,
+            "plan_b_action": plan_b_action,
+            "today_weekday": today_wd,
+            "extra_non_coiled_on": extra_non_coiled_on,
+            "off_coiled_candidates": off_coiled_candidates,
             "signals": signals,
             "nr7": nr7,
             "nr7_days": nr7_days,

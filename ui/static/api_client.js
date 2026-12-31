@@ -3322,6 +3322,9 @@
       tm.level,
       tm.headline,
       tm.advice,
+      tm.plan_b_action,
+      tm.schedule_tip,
+      opts.resetPlanBFn || '',
       Boolean(tm.nr7),
       tm.nr7_days,
       Boolean(tm.tight_prev_day),
@@ -3367,8 +3370,21 @@
     const rngPctTxt = tm.ready ? `${Number(tm.prev_range_pct || 0).toFixed(2)}%` : '--';
     const cprShortVal = tm.ready ? `${Number(cpr.width_pts || 0).toFixed(0)}pt • ${escapeHtml(cpr.type || '')}` : '--';
     const cprSubVal = tm.ready ? `${cpr.inside_cpr ? 'INSIDE • ' : ''}${escapeHtml(cpr.open_vs_cpr || '')}` : 'WAITING';
+    const isRevertPlanB = tm.plan_b_action === 'REVERT_PLAN_B';
+    const isOverrideCand = tm.plan_b_action === 'OVERRIDE_CANDIDATE';
+    const resetPlanBBtn = (isRevertPlanB && opts.resetPlanBFn)
+      ? `<button type="button" onclick="${opts.resetPlanBFn}()" class="px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-tactical border border-amber-400/55 font-label-caps text-[9px] font-bold cursor-pointer whitespace-nowrap shrink-0" title="Restore Plan B weekday defaults">RESET PLAN B</button>`
+      : '';
 
     if (compact) {
+      const mAdviceBox = isRevertPlanB
+        ? `<div class="bg-amber-500/12 border border-amber-400/40 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <span class="font-body-sm text-[11px] font-semibold text-amber-tactical leading-snug">${escapeHtml(tm.advice || '')}</span>
+            ${resetPlanBBtn}
+          </div>`
+        : isOverrideCand
+          ? `<div class="bg-emerald-500/12 border border-emerald-400/40 rounded-xl px-2.5 py-1.5 font-body-sm text-[11px] font-semibold text-profit leading-snug">${escapeHtml(tm.advice || '')}</div>`
+          : `<div class="font-body-sm text-[11.5px] font-semibold text-on-surface leading-snug">${escapeHtml(tm.advice || '')}</div>`;
       el.innerHTML = `<div class="trend-radar-3d ${cardToneCls} space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
@@ -3389,7 +3405,7 @@
           <div class="trend-meter-segs">${segsHtml}</div>
         </div>
 
-        <div class="font-body-sm text-[11.5px] font-semibold text-on-surface leading-snug">${escapeHtml(tm.advice || '')}</div>
+        ${mAdviceBox}
 
         <div class="trend-grid-2x2 font-data-mono-sm">
           <div class="trend-metric-tile ${tm.nr7 ? 'is-on' : ''}">
@@ -3424,12 +3440,14 @@
         : 'CPR: --';
       const cprChip = `<span class="${chipBase} ${cprWarn ? chipWarn : (cprGood ? chipOn : chipOff)}">${cprLabel}</span>`;
       const synChip = `<span class="${chipBase} ${synGood ? chipOn : chipOff}">${synGood ? '✓ ' : ''}SYNC ${synCnt}/3 ${escapeHtml(synDir)}</span>`;
+      const adviceToneCls = isRevertPlanB ? 'text-amber-tactical' : (isOverrideCand ? 'text-profit' : 'text-on-surface');
       el.innerHTML = `<div class="trend-radar-3d ${cardToneCls} flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
           <span class="${beaconCls}"></span>
           <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold shrink-0 ${pillCls}"><span class="material-symbols-outlined text-[14px]">${ico}</span>${escapeHtml(tm.headline || 'TREND METER')}</span>
           <span class="px-2 py-0.5 rounded-full border font-label-caps text-[9.5px] font-bold whitespace-nowrap ${biasCls}">${escapeHtml(biasTxt)} &bull; ${score}/4</span>
-          <span class="font-data-mono-sm text-[11px] font-semibold text-on-surface truncate">${escapeHtml(tm.advice || '')}</span>
+          <span class="font-data-mono-sm text-[11px] font-semibold leading-snug ${adviceToneCls}">${escapeHtml(tm.advice || '')}</span>
+          ${resetPlanBBtn}
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">${nr7Chip}${rngChip}${cprChip}${synChip}</div>
       </div>`;
