@@ -20,9 +20,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=23"/>
+  <link rel="stylesheet" href="/static/theme.css?v=24"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=36"></script>
+  <script src="/static/api_client.js?v=37"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -281,7 +281,7 @@
       <!-- Sub-header Status Ribbon -->
       <div class="py-1.5 flex items-center justify-between gap-2 border-b border-outline-variant/20">
         <div class="flex items-center gap-1.5 min-w-0">
-          <span class="inline-flex w-2 h-2 rounded-full bg-primary-container animate-ping shrink-0"></span>
+          <span class="inline-flex w-2 h-2 rounded-full bg-primary-container shadow-[0_0_8px_rgba(16,185,129,0.75)] shrink-0"></span>
           <span id="m-phase" class="font-label-caps uppercase text-profit tracking-wider truncate">ORB ENGINE: READY</span>
         </div>
         <div class="flex items-center gap-1 clay-pill px-2.5 py-0.5 shrink-0">
@@ -1214,14 +1214,14 @@
             <div class="flex items-center gap-1 flex-wrap justify-end">${pills}</div>
           </div>`;
         }).join('');
-        box.innerHTML = `<div class="flex items-center justify-between gap-2">
+        A.patchHtml(box, `<div class="flex items-center justify-between gap-2">
           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="mToggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
             <span class="font-label-caps text-[10px] font-bold ${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">DAY SCHEDULE (${ws.enabled ? (ws.today || 'PLAN B') : 'ALL DAYS'})</span>
           </label>
           <button type="button" onclick="mResetWeekdaySchedulePlanB()" class="px-2 py-0.5 rounded bg-primary-container/20 text-profit font-label-caps text-[9px] font-bold cursor-pointer">PLAN B (WED 0.75%)</button>
         </div>
-        <div class="space-y-1.5">${rows}</div>`;
+        <div class="space-y-1.5">${rows}</div>`);
       }
 
       function startPolling() {
@@ -1249,7 +1249,10 @@
           const act = b.getAttribute('data-mtab') === tab;
           b.className = `m-nav-btn flex flex-col items-center justify-center gap-0.5 cursor-pointer ${act ? 'is-active font-bold' : 'text-on-surface-variant'}`;
         });
-        if (tab === 'logs') refreshMLogs();
+        if (tab === 'radar') renderMobileDashboard();
+        else if (tab === 'positions') renderMobilePositions();
+        else if (tab === 'controls') renderMobileControls();
+        else if (tab === 'logs') refreshMLogs();
       }
       document.querySelectorAll('.m-nav-btn').forEach(b => b.addEventListener('click', () => switchMobileTab(b.getAttribute('data-mtab'))));
 
@@ -1484,11 +1487,15 @@
         }
         document.getElementById('m-ping-txt').textContent = A.state.lastPingMs ? `Sync: ${A.state.lastPingMs}ms` : 'Sync: --';
 
-        renderMobileAtmPanel();
-        if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('m-trend-meter-bar', snap.trend_meter, { compact: true });
-        renderMobileRadarCards();
-        renderMobilePositions();
-        renderMobileControls();
+        if (activeMTab === 'radar') {
+          renderMobileAtmPanel();
+          if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('m-trend-meter-bar', snap.trend_meter, { compact: true });
+          renderMobileRadarCards();
+        } else if (activeMTab === 'positions') {
+          renderMobilePositions();
+        } else if (activeMTab === 'controls') {
+          renderMobileControls();
+        }
       }
 
       function renderMobileAtmPanel() {
@@ -1508,7 +1515,7 @@
             <span class="font-bold text-[11px] shrink-0">${esc(v.recommended_label || 'WAIT')}</span>
           </div>`;
         }).join('');
-        host.innerHTML = `<div class="p-2.5 rounded-xl bg-surface-container glass-panel space-y-2 border border-outline-variant/25">
+        A.patchHtml(host, `<div class="p-2.5 rounded-xl bg-surface-container glass-panel space-y-2 border border-outline-variant/25">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="material-symbols-outlined text-primary text-[16px]">shield</span>
@@ -1517,7 +1524,7 @@
             <button onclick="openMobileOrbSheet()" type="button" class="px-2 py-0.5 rounded bg-surface-container-high font-label-caps text-[10px] text-profit font-bold cursor-pointer">${esc(prof)} &bull; ${protOn ? 'PROT ON' : 'PROT OFF'}</button>
           </div>
           <div class="grid grid-cols-1 gap-1.5">${rows || '<div class="font-data-mono-sm text-on-surface-variant text-[10.5px]">Warming NIFTY &amp; BANKNIFTY HTF views...</div>'}</div>
-        </div>`;
+        </div>`);
       }
 
       function renderMobileRadarCards() {
@@ -1527,7 +1534,8 @@
         const enMap = snap.enabled_indices || { NIFTY: true, BANKNIFTY: true, SENSEX: true };
         const isLiveMode = snap.mode === 'LIVE';
 
-        cont.innerHTML = Object.entries(snap.indices || {}).map(([idx, info], sIdx) => {
+        if (cont && document.activeElement && cont.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+        const _mCardsHtml = Object.entries(snap.indices || {}).map(([idx, info], sIdx) => {
           const r = info.radar || {};
           const ltp = info.spot_ltp;
           if (ltp) {
@@ -1670,6 +1678,7 @@
             </div>
           </div>`;
         }).join('');
+        A.patchHtml(cont, _mCardsHtml);
       }
 
       function renderMobilePositions() {
@@ -1682,9 +1691,9 @@
 
         const posBox = document.getElementById('m-active-positions');
         if (!positions.length) {
-          posBox.innerHTML = '<div class="p-6 rounded-xl bg-surface-container-low glass-panel text-center text-on-surface-variant font-body-sm">No active bracket positions right now.</div>';
+          A.patchHtml(posBox, '<div class="p-6 rounded-xl bg-surface-container-low glass-panel text-center text-on-surface-variant font-body-sm">No active bracket positions right now.</div>');
         } else {
-          posBox.innerHTML = positions.map(p => {
+          A.patchHtml(posBox, positions.map(p => {
             const pnl = Number(p.realized_pnl || 0) + Number(p.unrealized_pnl || 0);
             const pLots = A.zen ? A.zen.getLotsForIndex(p.index_name, p.initial_qty || p.remaining_qty, snap) : 1;
             const pPts = Number(p.last_ltp || p.entry_avg_price || 0) - Number(p.entry_avg_price || 0);
@@ -1711,7 +1720,7 @@
                 <button onclick="mExitPos('${esc(p.index_name)}')" type="button" class="h-10 rounded-xl bg-secondary-container text-on-secondary-container font-label-caps font-bold flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[16px]">pan_tool</span>SQUARE OFF</button>
               </div>
             </div>`;
-          }).join('');
+          }).join(''));
         }
 
         document.getElementById('m-closed-cnt').textContent = String(closed.length);
@@ -1723,7 +1732,7 @@
         }, 0);
         const mClosedFmt = A.zen ? A.zen.formatPnl(mPosZenMode === '1LOT' ? closedSum1L : closedSum, { decimals: 2, maskText: 'ZEN •••' }) : { text: A.fmtSignedINR(closedSum), cls: closedSum >= 0 ? 'text-profit' : 'text-loss' };
         document.getElementById('m-closed-pnl').textContent = mClosedFmt.text;
-        document.getElementById('m-closed-list').innerHTML = closed.slice().reverse().map(t => {
+        A.patchHtml('m-closed-list', closed.slice().reverse().map(t => {
           const tL = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
           const tPts = Number(t.exit_price || 0) - Number(t.entry_price || 0);
           const tFmt = A.zen ? A.zen.formatPnl(t.net_pnl, { decimals: 2, lots: tL, pts: tPts }) : { text: A.fmtSignedINR(t.net_pnl), cls: t.net_pnl >= 0 ? 'text-profit' : 'text-loss' };
@@ -1731,12 +1740,12 @@
           <div class="min-w-0"><div class="font-body-md font-semibold truncate">${esc(t.tradingsymbol)}</div><div class="font-data-mono-sm text-on-surface-variant truncate">${esc(t.exit_reason)} &bull; ${t.quantity} qty</div></div>
           <div class="text-right font-data-mono-md font-bold shrink-0 whitespace-nowrap ${tFmt.cls}">${tFmt.text}</div>
         </div>`;
-        }).join('') || '<div class="text-center text-on-surface-variant font-body-sm py-3">No closed trades today.</div>';
+        }).join('') || '<div class="text-center text-on-surface-variant font-body-sm py-3">No closed trades today.</div>');
 
-        document.getElementById('m-broker-orders-list').innerHTML = orders.map(o => `<div class="clay-well p-2.5 flex items-center justify-between gap-2 font-data-mono-sm">
+        A.patchHtml('m-broker-orders-list', orders.map(o => `<div class="clay-well p-2.5 flex items-center justify-between gap-2 font-data-mono-sm">
           <div class="min-w-0"><div class="font-bold truncate">${esc(o.tsym)}</div><div class="text-on-surface-variant truncate">${esc(o.trantype)} ${esc(o.fillshares)}/${esc(o.qty)} @ ₹${esc(o.prc)}</div></div>
           <span class="px-2 py-0.5 rounded-full clay-pill text-profit font-label-caps shrink-0">${esc(o.status)}</span>
-        </div>`).join('') || '<div class="text-center text-on-surface-variant py-4">No Shoonya orders in book.</div>';
+        </div>`).join('') || '<div class="text-center text-on-surface-variant py-4">No Shoonya orders in book.</div>');
 
         const maxLoss = Number(snap.max_daily_loss || 5000);
         const maxLossInfoM = A.formatMaxDailyLossSummary ? A.formatMaxDailyLossSummary(snap) : { compact: `-${A.fmtINR(maxLoss, 0)} (${snap.is_custom_max_daily_loss ? 'CUSTOM' : 'AUTO'})` };
@@ -1802,7 +1811,7 @@
 
         const ms = (snap.schedule && snap.schedule.milestones) || [];
         const fallbackKeys = ['auth', 'cache', 'ws', 'orb_lock', 'scanner', 'squareoff'];
-        document.getElementById('mc-timeline').innerHTML = ms.map((m, idx) => {
+        A.patchHtml('mc-timeline', ms.map((m, idx) => {
           const mKey = m.key || fallbackKeys[idx] || 'all';
           const isDone = m.status === 'DONE';
           const isAct = m.status === 'ACTIVE';
@@ -1824,7 +1833,7 @@
               ${resetOrDoneBtn}
             </div>
           </div>`;
-        }).join('');
+        }).join(''));
       }
 
       // ---------- Mobile Logs ----------

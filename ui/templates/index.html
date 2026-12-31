@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Josefin+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link rel="stylesheet" href="/static/theme.css?v=23"/>
+  <link rel="stylesheet" href="/static/theme.css?v=24"/>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/api_client.js?v=36"></script>
+  <script src="/static/api_client.js?v=37"></script>
   <script>
     if (window.tailwind && window.AUTOORB_TAILWIND_CONFIG) {
       window.tailwind.config = window.AUTOORB_TAILWIND_CONFIG;
@@ -376,7 +376,7 @@
                 <span class="font-label-caps text-on-surface-variant uppercase font-bold">MARKET REGIME &amp; GUARDRAILS</span>
               </div>
               <span class="inline-flex items-center gap-1.5 font-data-mono-sm v2-accent-text font-bold tabular-nums text-[11px]">
-                <span class="w-2 h-2 rounded-full bg-primary-container animate-ping"></span>
+                <span class="w-2 h-2 rounded-full bg-primary-container shadow-[0_0_8px_rgba(16,185,129,0.75)]"></span>
                 <span>SCAN: <span id="rad-candle-timer">--</span></span>
               </span>
             </div>
@@ -1545,26 +1545,26 @@
 
         const barEl = document.getElementById('desk-weekday-sched-bar');
         if (barEl) {
-          barEl.innerHTML = `<div class="flex items-center gap-2 flex-wrap">
+          A.patchHtml(barEl, `<div class="flex items-center gap-2 flex-wrap">
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
               <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="toggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
               <span class="font-label-caps font-bold ${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">DAY SCHEDULE (${ws.enabled ? (ws.today ? `TODAY: ${esc(ws.today)}` : 'ACTIVE') : 'ALL WEEKDAYS'})</span>
             </label>
             ${rowsHtml}
           </div>
-          <button type="button" onclick="resetWeekdaySchedulePlanB()" class="px-2.5 py-1 rounded bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">PLAN B (WED 0.75%)</button>`;
+          <button type="button" onclick="resetWeekdaySchedulePlanB()" class="px-2.5 py-1 rounded bg-primary-container/20 hover:bg-primary-container text-profit hover:text-on-primary-fixed font-label-caps text-[10px] font-bold cursor-pointer">PLAN B (WED 0.75%)</button>`);
         }
 
         const anaBox = document.getElementById('ana-weekday-sched-box');
         if (anaBox) {
-          anaBox.innerHTML = `<div class="flex items-center justify-between gap-2">
+          A.patchHtml(anaBox, `<div class="flex items-center justify-between gap-2">
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
               <input type="checkbox" ${ws.enabled ? 'checked' : ''} onchange="toggleWeekdaySchedEnabled(this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"/>
               <span class="text-on-surface-variant font-label-caps">Weekday Filter: <b class="${ws.enabled ? 'text-profit' : 'text-amber-tactical'}">${ws.enabled ? 'ON (Plan B + Wed 0.75%)' : 'OFF (All Days)'}</b></span>
             </label>
             <button type="button" onclick="resetWeekdaySchedulePlanB()" class="px-2 py-0.5 rounded bg-surface-container-high text-profit font-label-caps text-[9.5px] font-bold cursor-pointer">RESET PLAN B</button>
           </div>
-          <div class="flex flex-wrap gap-1.5">${rowsHtml}</div>`;
+          <div class="flex flex-wrap gap-1.5">${rowsHtml}</div>`);
         }
       }
 
@@ -1627,7 +1627,9 @@
           const isAct = btn.getAttribute('data-tab') === tab;
           btn.className = isAct ? 'desk-tab v2-nav-item is-active' : 'desk-tab v2-nav-item';
         });
-        if (tab === 'analytics' && backtestTrades.length === 0) loadBacktest();
+        if (tab === 'radar') { renderRadarCards(); renderRadarEvents(); }
+        if (tab === 'positions') renderPositionsTab();
+        if (tab === 'analytics') { renderAnalyticsOverview(); if (backtestTrades.length === 0) loadBacktest(); }
         if (tab === 'logs') refreshLogs();
       };
       document.querySelectorAll('.desk-tab').forEach(b => b.addEventListener('click', () => switchDesktopTab(b.getAttribute('data-tab'))));
@@ -1923,11 +1925,15 @@
         if (trailSub) trailSub.textContent = trailInfo.subline;
 
         renderDesktopWeekdaySchedules();
-        if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('desk-trend-meter-bar', snap.trend_meter, { compact: false });
-        renderRadarCards();
-        renderRadarEvents();
-        renderPositionsTab();
-        renderAnalyticsOverview();
+        if (activeTab === 'radar') {
+          if (A.renderTrendMeterStrip) A.renderTrendMeterStrip('desk-trend-meter-bar', snap.trend_meter, { compact: false });
+          renderRadarCards();
+          renderRadarEvents();
+        } else if (activeTab === 'positions') {
+          renderPositionsTab();
+        } else if (activeTab === 'analytics') {
+          renderAnalyticsOverview();
+        }
       }
 
       function renderDesktopAtmPanel() {
@@ -1947,12 +1953,12 @@
             <span class="text-on-surface-variant text-[10.5px]">(${boxTxt})</span>
           </div>`;
         }).join('');
-        host.innerHTML = `<div class="flex items-center gap-2 flex-wrap">
+        A.patchHtml(host, `<div class="flex items-center gap-2 flex-wrap">
             <span class="px-2 py-0.5 rounded bg-surface-container-highest text-primary font-label-caps font-bold">${esc(prof)}</span>
             <span class="font-label-caps text-on-surface-variant">ATM Protection: <b class="${protOn ? 'text-profit' : 'text-amber-tactical'}">${protOn ? 'ON' : 'OFF'}</b></span>
             ${cards || '<span class="text-on-surface-variant font-data-mono-sm">Warming NIFTY/BANKNIFTY HTF &amp; 1st 5m box...</span>'}
           </div>
-          <button type="button" onclick="document.getElementById('btn-hdr-config').click()" class="db-rowact h-7 px-2.5">Switch Strategy / Gates</button>`;
+          <button type="button" onclick="document.getElementById('btn-hdr-config').click()" class="db-rowact h-7 px-2.5">Switch Strategy / Gates</button>`);
       }
 
       function renderRadarCards() {
@@ -1995,11 +2001,12 @@
         });
 
         if (!filteredEntries.length) {
-          grid.innerHTML = '<div class="py-10 text-center text-on-surface-variant font-body-sm">No deployed strategies match the active scope or filter.</div>';
+          A.patchHtml(grid, '<div class="py-10 text-center text-on-surface-variant font-body-sm">No deployed strategies match the active scope or filter.</div>');
           return;
         }
 
-        grid.innerHTML = filteredEntries.map(([idx, info], sIdx) => {
+        if (grid && document.activeElement && grid.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+        const _deskCardsHtml = filteredEntries.map(([idx, info], sIdx) => {
           const r = info.radar || {};
           const ltp = info.spot_ltp;
           if (ltp) {
@@ -2240,16 +2247,17 @@
             </div>
           </div>`;
         }).join('');
+        A.patchHtml(grid, _deskCardsHtml);
       }
 
       function renderRadarEvents() {
         const el = document.getElementById('rad-live-events');
         const lines = (snap.logs || []).slice(-18).reverse();
         if (!lines.length) {
-          el.innerHTML = '<div class="text-on-surface-variant py-3 text-center">Waiting for engine events...</div>';
+          A.patchHtml(el, '<div class="text-on-surface-variant py-3 text-center">Waiting for engine events...</div>');
           return;
         }
-        el.innerHTML = lines.map(l => A.renderLogRowHtml(l, true)).join('');
+        A.patchHtml(el, lines.map(l => A.renderLogRowHtml(l, true)).join(''));
       }
 
       // ---------- Positions & Order Books ----------
@@ -2308,9 +2316,9 @@
 
         const cont = document.getElementById('pos-active-container');
         if (!positions.length) {
-          cont.innerHTML = '<div class="py-8 text-center text-on-surface-variant bg-surface-container-lowest/50 rounded-xl">No active strategy bracket positions right now. Trigger an entry or wait for a Dual-Engine signal (10:00–13:15 IST).</div>';
+          A.patchHtml(cont, '<div class="py-8 text-center text-on-surface-variant bg-surface-container-lowest/50 rounded-xl">No active strategy bracket positions right now. Trigger an entry or wait for a Dual-Engine signal (10:00–13:15 IST).</div>');
         } else {
-          cont.innerHTML = `<table class="w-full text-left border-collapse font-data-mono-sm tabular-nums whitespace-nowrap">
+          A.patchHtml(cont, `<table class="w-full text-left border-collapse font-data-mono-sm tabular-nums whitespace-nowrap">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps">
               <th class="py-2 pr-3">Contract</th><th class="py-2 pr-3">State</th><th class="py-2 pr-3">Qty</th><th class="py-2 pr-3">Entry</th><th class="py-2 pr-3">LTP</th><th class="py-2 pr-3">BE / T1</th><th class="py-2 pr-3">Trail SL</th><th class="py-2 pr-3">MTM</th><th class="py-2 text-right">Actions</th>
             </tr></thead>
@@ -2334,7 +2342,7 @@
                 </td>
               </tr>`;
             }).join('')}</tbody>
-          </table>`;
+          </table>`);
         }
 
         const orders = broker.orders || [];
@@ -2359,26 +2367,26 @@
 
         if (activeBookTab === 'orders') {
           const rows = (broker.orders || []).filter(o => !q || JSON.stringify(o).toLowerCase().includes(q));
-          if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-on-surface-variant">No broker orders found.</div>'; return; }
-          box.innerHTML = `<table class="w-full text-left font-data-mono-sm tabular-nums">
+          if (!rows.length) { A.patchHtml(box, '<div class="py-6 text-center text-on-surface-variant">No broker orders found.</div>'); return; }
+          A.patchHtml(box, `<table class="w-full text-left font-data-mono-sm tabular-nums">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps"><th class="py-2">Order ID</th><th>Symbol</th><th>Side</th><th>Type</th><th>Qty/Fill</th><th>Price</th><th>Status</th><th>Time</th></tr></thead>
             <tbody>${rows.map(o => `<tr class="border-b border-outline-variant/20"><td class="py-2">${esc(o.norenordno)}</td><td class="font-bold">${esc(o.exch)}:${esc(o.tsym)}</td><td class="${o.trantype==='B'?'text-profit':'text-loss'} font-bold">${esc(o.trantype)}</td><td>${esc(o.prctyp)}</td><td>${esc(o.fillshares)}/${esc(o.qty)}</td><td>₹${esc(o.prc)}</td><td><span class="px-1.5 py-0.5 rounded bg-surface-container">${esc(o.status)}</span></td><td>${esc(o.norentm)}</td></tr>`).join('')}</tbody>
-          </table>`;
+          </table>`);
         } else if (activeBookTab === 'positions') {
           const rows = (broker.positions || []).filter(p => !q || JSON.stringify(p).toLowerCase().includes(q));
-          if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-on-surface-variant">No broker net positions found.</div>'; return; }
-          box.innerHTML = `<table class="w-full text-left font-data-mono-sm tabular-nums">
+          if (!rows.length) { A.patchHtml(box, '<div class="py-6 text-center text-on-surface-variant">No broker net positions found.</div>'); return; }
+          A.patchHtml(box, `<table class="w-full text-left font-data-mono-sm tabular-nums">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps"><th class="py-2">Symbol</th><th>Prod</th><th>Net Qty</th><th>Avg</th><th>LTP</th><th>RPnL</th></tr></thead>
             <tbody>${rows.map(p => {
               const rpLots = A.zen ? A.zen.getLotsForSymbol(p.tsym, Math.abs(Number(p.netqty || p.daybuyqty || 0)), snap) : 1;
               const rpFmt = A.zen ? A.zen.formatPnl(Number(p.rpnl || 0), { decimals: 2, lots: rpLots, maskText: 'ZEN •••' }) : { text: `₹${esc(p.rpnl)}`, cls: '' };
               return `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(p.exch)}:${esc(p.tsym)}</td><td>${esc(p.prd)}</td><td>${esc(p.netqty)}</td><td>₹${esc(p.netavgprc)}</td><td>₹${esc(p.lp)}</td><td class="${rpFmt.cls}">${rpFmt.text}</td></tr>`;
             }).join('')}</tbody>
-          </table>`;
+          </table>`);
         } else {
           const rows = (snap.completed_trades || []).filter(t => !q || JSON.stringify(t).toLowerCase().includes(q));
-          if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-on-surface-variant">No completed trades logged today.</div>'; return; }
-          box.innerHTML = `<table class="w-full text-left font-data-mono-sm tabular-nums">
+          if (!rows.length) { A.patchHtml(box, '<div class="py-6 text-center text-on-surface-variant">No completed trades logged today.</div>'); return; }
+          A.patchHtml(box, `<table class="w-full text-left font-data-mono-sm tabular-nums">
             <thead><tr class="border-b border-outline-variant/40 text-on-surface-variant font-label-caps"><th class="py-2">Symbol</th><th>Side</th><th>Qty</th><th>Entry &rarr; Exit</th><th>Slip</th><th>Net PnL</th><th>Reason</th><th>Time</th></tr></thead>
             <tbody>${rows.map(t => {
               const tLots = A.zen ? (t.index_name ? A.zen.getLotsForIndex(t.index_name, t.quantity, snap) : A.zen.getLotsForSymbol(t.tradingsymbol, t.quantity, snap)) : 1;
@@ -2386,7 +2394,7 @@
               const tFmt = A.zen ? A.zen.formatPnl(t.net_pnl, { decimals: 2, lots: tLots, pts: tPts }) : { text: A.fmtSignedINR(t.net_pnl), cls: t.net_pnl >= 0 ? 'text-profit' : 'text-loss' };
               return `<tr class="border-b border-outline-variant/20"><td class="py-2 font-bold">${esc(t.tradingsymbol)}</td><td>${esc(t.signal_type)}</td><td>${t.quantity}</td><td>₹${Number(t.entry_price).toFixed(2)} &rarr; ₹${Number(t.exit_price).toFixed(2)}</td><td class="${Number(t.total_slippage_pts||0)>0?'text-amber-tactical':'text-profit'}">${Number(t.total_slippage_pts||0)>=0?'+':''}${Number(t.total_slippage_pts||0).toFixed(2)}pt</td><td class="font-bold ${tFmt.cls}">${tFmt.text}</td><td>${esc(t.exit_reason)}</td><td>${esc(t.exit_time)}</td></tr>`;
             }).join('')}</tbody>
-          </table>`;
+          </table>`);
         }
       }
 
@@ -3015,7 +3023,7 @@
 
         const ms = (snap.schedule && snap.schedule.milestones) || [];
         const fallbackKeys = ['auth', 'cache', 'ws', 'orb_lock', 'scanner', 'squareoff'];
-        document.getElementById('ana-milestones').innerHTML = ms.map((m, idx) => {
+        A.patchHtml('ana-milestones', ms.map((m, idx) => {
           const mKey = m.key || fallbackKeys[idx] || 'all';
           const isDone = m.status === 'DONE';
           const isAct = m.status === 'ACTIVE';
@@ -3037,7 +3045,7 @@
               ${toggleBtn}
             </div>
           </div>`;
-        }).join('');
+        }).join(''));
 
         document.getElementById('ana-broker-status').textContent = broker.connected ? 'CONNECTED' : (snap.oauth_status || 'OFFLINE');
         document.getElementById('ana-uid').textContent = broker.user_id || snap.user_id || '--';

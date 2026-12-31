@@ -930,22 +930,42 @@
     wrap.addEventListener('touchend', hide);
   }
 
+  function patchHtml(elOrId, html) {
+    const el = typeof elOrId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(elOrId) : null)
+      : elOrId;
+    if (!el) return false;
+    const next = String(html == null ? '' : html);
+    if (el.__lastHtml === next) return false;
+    el.__lastHtml = next;
+    el.innerHTML = next;
+    return true;
+  }
+
   function renderIntradayMtmChart(containerOrId, points, opts = {}) {
     const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
     if (!el) return;
     const heightPx = Number(opts.height || 92);
     const zenMode = (typeof zen !== 'undefined' && zen.getMode) ? zen.getMode() : '1LOT';
     if (zenMode === 'HIDE') {
-      el.innerHTML = `<div class="v2-eq-wrap flex items-center justify-center rounded-xl bg-surface-container-low/60 border border-outline-variant/25 px-3 text-center" style="height:${heightPx}px">
+      const hideHtml = `<div class="v2-eq-wrap flex items-center justify-center rounded-xl bg-surface-container-low/60 border border-outline-variant/25 px-3 text-center" style="height:${heightPx}px">
         <div class="font-data-mono-sm text-[11px] text-on-surface-variant">
           <span class="font-bold v2-accent-text">ZEN HIDE ACTIVE</span> &bull; Live &rupee; curve masked &mdash; Strategy &amp; Supertrend running normally
         </div>
       </div>`;
+      el.__mtmSig = `HIDE:${heightPx}`;
+      patchHtml(el, hideHtml);
       return;
     }
     const list = (Array.isArray(points) && points.length >= 2)
       ? points
       : [{ time: '09:15', mtm: 0 }, { time: 'Now', mtm: Number((points && points[0] && points[0].mtm) || 0) }];
+    const spatial3d = Boolean(opts.spatial3d);
+    const mtmSig = JSON.stringify([zenMode, heightPx, spatial3d, list]);
+    if (el.__mtmSig === mtmSig && el.children.length > 0) {
+      return;
+    }
+    el.__mtmSig = mtmSig;
     const w = 480;
     const h = 96;
     const padX = 6;
@@ -962,13 +982,13 @@
     }));
     const last = coords[coords.length - 1];
     const stroke = last.mtm >= 0 ? 'var(--v2-accent, #10B981)' : 'var(--c-loss, #F05252)';
-    const gid = `v2Mtm_${Math.random().toString(36).slice(2, 8)}`;
+    const safeId = String(el.id || 'mtm').replace(/[^a-zA-Z0-9_-]/g, '');
+    const gid = `v2Mtm_${safeId}`;
     const zeroY = (h - padY) - ((0 - min) / span) * (h - padY * 2);
     const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
     const area = `M${coords[0].x.toFixed(1)},${(h - padY).toFixed(1)} L${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')} L${last.x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
 
-    const shId = `clayMtmSh_${Math.random().toString(36).slice(2, 8)}`;
-    const spatial3d = Boolean(opts.spatial3d);
+    const shId = `clayMtmSh_${safeId}`;
     let perspGrid = '';
     let liveCallout = '';
     let endpointHalo = `<circle data-mtm-dot cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.8" fill="${stroke}" stroke="#FFFFFF" stroke-width="2.4"/>`;
@@ -2955,7 +2975,7 @@
           <span class="font-semibold text-on-surface">4-Week 1-Lot Tracking Ready:</span> Every <span class="text-profit font-semibold">PAPER</span> or <span class="text-profit font-semibold">LIVE</span> trade will automatically log its <span class="text-on-surface">Signal LTP vs Actual Fill Price</span> here across NIFTY (&le;3pt), BANKNIFTY (&le;6pt), and SENSEX (&le;6pt).
         </div>`;
 
-    el.innerHTML = `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
+    patchHtml(el, `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/35 pb-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="material-symbols-outlined text-profit text-[18px]">fact_check</span>
@@ -2996,7 +3016,7 @@
       </div>
 
       ${rowsHtml}
-    </div>`;
+    </div>`);
   }
 
   function renderDailyEodSummaryCard(containerOrId, summary, opts = {}) {
@@ -3063,7 +3083,7 @@
       .map((item) => `<li class="flex items-start gap-1.5"><span class="text-amber-tactical font-bold shrink-0">!</span><span>${escapeHtml(item)}</span></li>`)
       .join('');
 
-    el.innerHTML = `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
+    const eodChanged = patchHtml(el, `<div class="bg-surface-container-low glass-panel rounded-xl p-space-md shadow-xl space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/35 pb-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="material-symbols-outlined text-profit text-[18px]">summarize</span>
@@ -3117,8 +3137,9 @@
           <ul class="space-y-1 text-[11.5px] text-on-surface">${badHtml}</ul>
         </div>
       </div>
-    </div>`;
+    </div>`);
 
+    if (!eodChanged) return;
     const sendBtn = el.querySelector('[data-eod-send-tg]');
     if (sendBtn && global.AutoORB && global.AutoORB.api && global.AutoORB.api.sendEodReviewTelegram) {
       sendBtn.addEventListener('click', async () => {
@@ -3444,6 +3465,7 @@
     icon,
     renderThemePalettePicker,
     renderTrendMeterStrip,
+    patchHtml,
     zen,
     bg,
     state,
