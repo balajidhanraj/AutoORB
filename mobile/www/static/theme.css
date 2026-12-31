@@ -1822,12 +1822,19 @@ body.mob-spatial::after {
   background: radial-gradient(circle, var(--sp-orb-2) 0%, transparent 72%);
 }
 
-body.mob-spatial > header,
 body.mob-spatial > main,
-body.mob-spatial > nav,
 body.mob-spatial > section {
   position: relative;
   z-index: 1;
+}
+
+body.mob-spatial #m-app-header {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  z-index: 40;
 }
 
 body.mob-spatial .glass-header {
@@ -1902,21 +1909,24 @@ body.mob-spatial .clay-pill {
 }
 
 body.mob-spatial .v2-mobile-dock {
-  left: 12px !important;
-  right: 12px !important;
-  width: calc(100% - 24px);
-  bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
-  max-width: 440px;
-  padding: 6px;
-  margin-left: auto;
-  margin-right: auto;
-  border-radius: 28px !important;
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 6px 12px calc(8px + env(safe-area-inset-bottom, 0px)) 12px !important;
+  border-radius: 22px 22px 0 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
   background: var(--sp-glass-stage) !important;
-  border: 1px solid var(--sp-rim) !important;
-  border-top-color: var(--sp-rim-top) !important;
-  box-shadow: var(--sp-shadow-stage) !important;
+  border-top: 1px solid var(--sp-rim-top) !important;
+  box-shadow: 0 -10px 30px -10px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--sp-rim-top) !important;
   backdrop-filter: blur(30px) saturate(200%) !important;
   -webkit-backdrop-filter: blur(30px) saturate(200%) !important;
+  z-index: 40;
 }
 
 /* =====================================================================
