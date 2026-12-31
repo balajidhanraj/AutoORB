@@ -290,3 +290,92 @@ def test_real_option_bars_override_bs_and_orchestrator_api(tmp_path: Path) -> No
             assert r_stats.json()["ok"] is True
     finally:
         orch.stop()
+
+
+def test_lazy_option_candle_lookup_bounded_memory(tmp_path: Path) -> None:
+    store = OptionCandleStore(tmp_path / "lazy_data")
+    try:
+        d1 = date(2026, 12, 16)
+        d_miss = date(2026, 12, 17)
+        exp = date(2026, 12, 22)
+        ts = IST.localize(datetime(2026, 12, 16, 9, 25))
+
+        # Empty store returns falsy lookup
+        empty_lu = store.create_lazy_lookup(d1, d_miss, ["NIFTY"], interval="5m", max_contracts=1)
+        assert not empty_lu
+        assert empty_lu.get(("NIFTY", exp, 25150, "CE", ts)) is None
+
+        rows = [
+            {
+                "candle_key": make_candle_key("NIFTY", exp.isoformat(), 25150, "CE", "5m", ts.isoformat()),
+                "index_name": "NIFTY",
+                "expiry": exp.isoformat(),
+                "strike": 25150,
+                "option_type": "CE",
+                "exch": "NFO",
+                "tsym": "NIFTY22DEC26C25150",
+                "interval": "5m",
+                "session_date": d1.isoformat(),
+                "bar_ts": ts.isoformat(),
+                "open": 150.0,
+                "high": 158.0,
+                "low": 149.0,
+                "close": 156.0,
+                "volume": 1000,
+                "oi": 50000,
+                "source": "SHOONYA_TPSERIES",
+            },
+            {
+                "candle_key": make_candle_key("NIFTY", exp.isoformat(), 25200, "PE", "5m", ts.isoformat()),
+                "index_name": "NIFTY",
+                "expiry": exp.isoformat(),
+                "strike": 25200,
+                "option_type": "PE",
+                "exch": "NFO",
+                "tsym": "NIFTY22DEC26P25200",
+                "interval": "5m",
+                "session_date": d1.isoformat(),
+                "bar_ts": ts.isoformat(),
+                "open": 130.0,
+                "high": 136.0,
+                "low": 128.0,
+                "close": 134.0,
+                "volume": 1200,
+                "oi": 60000,
+                "source": "SHOONYA_TPSERIES",
+            },
+        ]
+        assert store.upsert_candles(rows) == 2
+
+        lu = store.create_lazy_lookup(d1, d_miss, ["NIFTY"], interval="5m", max_contracts=1)
+        assert bool(lu) is True
+
+        # Exact & fallback hits
+        assert lu.get(("NIFTY", exp, 25150, "CE", ts)) == (150.0, 158.0, 149.0, 156.0)
+        assert lu.get(("NIFTY", None, 25150, "CE", ts)) == (150.0, 158.0, 149.0, 156.0)
+
+        # Missing date short-circuits with zero DB calls
+        calls = 0
+        orig_load = store.load_contract_day
+
+        def _counting_load(*args: Any, **kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            return orig_load(*args, **kwargs)
+
+        store.load_contract_day = _counting_load  # type: ignore[method-assign]
+        try:
+            ts_miss = IST.localize(datetime(2026, 12, 17, 9, 25))
+            assert lu.get(("NIFTY", exp, 25150, "CE", ts_miss)) is None
+            assert calls == 0
+
+            # Second distinct contract loads and evicts first because max_contracts=1
+            assert lu.get(("NIFTY", exp, 25200, "PE", ts)) == (130.0, 136.0, 128.0, 134.0)
+            assert calls == 1
+            assert len(lu._cache) == 1
+            assert ("NIFTY", d1, 25150, "CE") not in lu._cache
+            assert ("NIFTY", d1, 25200, "PE") in lu._cache
+        finally:
+            store.load_contract_day = orig_load  # type: ignore[method-assign]
+    finally:
+        store.close()

@@ -516,12 +516,20 @@ def run_strategy_backtest(
         eff_real_bars = real_option_bars
         if use_real_options and eff_real_bars is None and option_candle_store is not None:
             try:
-                eff_real_bars = option_candle_store.load_candles_lookup(
-                    start_date=start_date,
-                    end_date=end_date,
-                    indices=valid_indices,
-                    interval="5m",
-                )
+                if hasattr(option_candle_store, "create_lazy_lookup"):
+                    eff_real_bars = option_candle_store.create_lazy_lookup(
+                        start_date=start_date,
+                        end_date=end_date,
+                        indices=valid_indices,
+                        interval="5m",
+                    )
+                else:
+                    eff_real_bars = option_candle_store.load_candles_lookup(
+                        start_date=start_date,
+                        end_date=end_date,
+                        indices=valid_indices,
+                        interval="5m",
+                    )
             except Exception:
                 eff_real_bars = None
 

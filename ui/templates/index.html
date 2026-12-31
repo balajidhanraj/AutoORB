@@ -2050,12 +2050,12 @@
           const stBadgeTxt = stDir === 1 ? `ST BULL (${A.fmtNum(stVal, 1)})` : stDir === -1 ? `ST BEAR (${A.fmtNum(stVal, 1)})` : `${stLbl} ${stVal ? A.fmtNum(stVal, 1) : 'SYNC'}`;
           const gates = is04011
             ? [
-                ['SYS', r.system_ready],
-                ['VIX>=12', r.vix_ready],
-                ['09:15 BAND', r.orb_ready],
-                ['WINDOW', r.in_window],
-                ['5m BREAK', r.ce_price_ok || r.pe_price_ok],
-                [stLbl, stOk]
+                ['SYS', r.system_ready, 'System & Feed Ready'],
+                ['VIX', r.vix_ready, 'India VIX >= 12'],
+                ['09:15', r.orb_ready, '09:15 Breakout Band Locked'],
+                ['WIN', r.in_window, 'Inside Entry Window'],
+                ['5m BRK', r.ce_price_ok || r.pe_price_ok, '5m Breakout Confirmed'],
+                [stLbl, stOk, 'Supertrend Direction']
               ]
             : isGann
             ? [
@@ -2234,16 +2234,17 @@
               <b class="tabular-nums shrink-0 ${stratPnlFmt.cls}">${stratPnlFmt.text}</b>
             </div>`}
 
-            <!-- Collapsible Extra Details (Gates & Quick Manual CE/PE) -->
+            <!-- Collapsible Extra Details (Gates & Quick Manual CE/PE/AUTO) -->
             <div class="${drawerOpen ? '' : 'hidden'} space-y-2 pt-1 border-t border-outline-variant/20">
-              <div class="flex items-center gap-1 flex-wrap">
-                ${gates.map(([gName, ok]) => `<span class="px-1.5 py-0.5 rounded font-label-caps text-[9px] font-bold ${ok ? 'v2-accent-pill' : 'bg-surface-container text-on-surface-variant'}">${ok ? '✓' : '•'} ${gName}</span>`).join('')}
+              <div style="display:grid;grid-template-columns:repeat(${gates.length},minmax(0,1fr));gap:4px;">
+                ${gates.map(([gName, ok, gTip]) => `<span title="${esc(gTip || gName)}" class="inline-flex items-center justify-center gap-0.5 px-1 py-0.5 rounded font-label-caps text-[8.5px] font-bold whitespace-nowrap truncate ${ok ? 'v2-accent-pill' : 'bg-surface-container text-on-surface-variant'}">${ok ? '✓' : '•'} ${gName}</span>`).join('')}
               </div>
               <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[10px] text-on-surface-variant truncate">${esc(r.radar_summary || '')}</span>
                 <div class="inline-flex items-center gap-1 shrink-0">
                   <button onclick="triggerAuto('${idx}','CE_BUY')" type="button" class="db-rowact db-rowact--ce text-[10px] px-2">CE</button>
                   <button onclick="triggerAuto('${idx}','PE_BUY')" type="button" class="db-rowact db-rowact--pe text-[10px] px-2">PE</button>
+                  <button onclick="triggerAuto('${idx}','AUTO')" type="button" class="db-rowact db-rowact--oneclick text-[10px] px-2">AUTO</button>
                 </div>
               </div>
             </div>

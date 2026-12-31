@@ -68,6 +68,8 @@ def test_desktop_mobile_and_static_assets(tmp_path: Path) -> None:
             assert "Shoonya Automated ORB Terminal" in html
             assert "/static/theme.css?v=25" in html
             assert "btn-dock-profile" in html
+            assert "triggerAuto('${idx}','AUTO')" in html
+            assert "grid-template-columns:repeat(${gates.length},minmax(0,1fr))" in html
             assert "/static/api_client.js?v=39" in html
             assert "btn-desk-theme-toggle" in html
             assert "data-tip=\"Live Desk\"" in html

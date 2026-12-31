@@ -11,7 +11,7 @@ import re
 import threading
 import time as time_mod
 import zipfile
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -254,6 +254,64 @@ def _floor_5m_ist(dt: datetime) -> datetime:
     return ist_dt.replace(minute=minute, second=0, microsecond=0)
 
 
+class LazyOptionCandleLookup:
+    """Memory-bounded on-demand lookup over option_candles for backtests.
+
+    Loads only DISTINCT (index_name, session_date) upfront, then fetches one
+    (index, session_date, strike, side) contract-day slice at a time into a
+    fixed-size LRU cache (avoiding loading 300k+ rows into 512 MiB RAM).
+    """
+
+    def __init__(
+        self,
+        store: "OptionCandleStore",
+        available_days: set[tuple[str, date]],
+        interval: str = "5m",
+        max_contracts: int = 256,
+    ) -> None:
+        self._store = store
+        self._available_days = available_days
+        self._interval = str(interval or "5m")
+        self._max_contracts = max(1, int(max_contracts))
+        self._cache: OrderedDict[
+            Tuple[str, date, int, str],
+            Dict[Tuple[Optional[date], datetime], Tuple[float, float, float, float]],
+        ] = OrderedDict()
+
+    def __bool__(self) -> bool:
+        return bool(self._available_days)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        if not isinstance(key, tuple) or len(key) != 5:
+            return default
+        idx_k, exp_d, strike_i, side_s, bar_ts = key
+        if bar_ts is None or not isinstance(bar_ts, datetime):
+            return default
+        idx = str(idx_k or "").strip().upper()
+        side = str(side_s or "").strip().upper()
+        try:
+            stk = int(strike_i)
+        except (TypeError, ValueError):
+            return default
+        ts_ist = bar_ts.astimezone(IST) if bar_ts.tzinfo is not None else IST.localize(bar_ts)
+        sess_d = ts_ist.date()
+        if (idx, sess_d) not in self._available_days:
+            return default
+
+        ckey = (idx, sess_d, stk, side)
+        cmap = self._cache.get(ckey)
+        if cmap is not None:
+            self._cache.move_to_end(ckey)
+        else:
+            cmap = self._store.load_contract_day(idx, sess_d, stk, side, interval=self._interval)
+            self._cache[ckey] = cmap
+            if len(self._cache) > self._max_contracts:
+                self._cache.popitem(last=False)
+
+        norm_exp = exp_d if isinstance(exp_d, date) else None
+        return cmap.get((norm_exp, ts_ist), default)
+
+
 class OptionCandleStore:
     """Thread-safe Postgres / SQLite recorder & loader for real historical option 5m bars."""
 
@@ -405,12 +463,182 @@ class OptionCandleStore:
         )
         return int(fut.result(timeout=60.0))
 
+    async def _load_available_days_async(
+        self,
+        start_date: Optional[date],
+        end_date: Optional[date],
+        indices: Sequence[str],
+        interval: str = "5m",
+    ) -> set[tuple[str, date]]:
+        await self._ensure_tables_async()
+        eng = self._ensure_engine()
+        norm_indices = [str(i).strip().upper() for i in indices if str(i).strip()]
+        if not norm_indices:
+            return set()
+        where_parts = ["interval = :interval", "close > 0"]
+        params: Dict[str, Any] = {"interval": str(interval or "5m")}
+        idx_placeholders = []
+        for pos_i, idx_name in enumerate(norm_indices):
+            pname = f"idx_{pos_i}"
+            params[pname] = idx_name
+            idx_placeholders.append(f":{pname}")
+        where_parts.append(f"index_name IN ({', '.join(idx_placeholders)})")
+        where_parts.append("option_type IN ('CE', 'PE')")
+        if start_date is not None:
+            where_parts.append("session_date >= :sdate")
+            params["sdate"] = start_date.isoformat()
+        if end_date is not None:
+            where_parts.append("session_date <= :edate")
+            params["edate"] = end_date.isoformat()
+
+        sql = text(
+            f"""
+            SELECT DISTINCT index_name, session_date
+            FROM option_candles
+            WHERE {' AND '.join(where_parts)}
+            """
+        )
+        async with eng.connect() as conn:
+            res = await conn.execute(sql, params)
+            rows = res.all()
+
+        available: set[tuple[str, date]] = set()
+        for raw_idx, raw_sd in rows:
+            idx = str(raw_idx or "").strip().upper()
+            if isinstance(raw_sd, date):
+                sd_val = raw_sd
+            else:
+                sd_s = _parse_date_str(raw_sd)
+                if not sd_s:
+                    continue
+                try:
+                    sd_val = date.fromisoformat(sd_s)
+                except ValueError:
+                    continue
+            if idx:
+                available.add((idx, sd_val))
+        return available
+
+    async def _load_contract_day_async(
+        self,
+        index_name: str,
+        session_date: date,
+        strike: int,
+        option_type: str,
+        interval: str = "5m",
+    ) -> Dict[Tuple[Optional[date], datetime], Tuple[float, float, float, float]]:
+        await self._ensure_tables_async()
+        eng = self._ensure_engine()
+        sql = text(
+            """
+            SELECT expiry, bar_ts, open, high, low, close, source
+            FROM option_candles
+            WHERE index_name = :idx
+              AND session_date = :sdate
+              AND strike = :stk
+              AND option_type = :opt
+              AND interval = :interval
+              AND close > 0
+            ORDER BY bar_ts ASC
+            """
+        )
+        params = {
+            "idx": str(index_name or "").strip().upper(),
+            "sdate": session_date.isoformat(),
+            "stk": int(strike),
+            "opt": str(option_type or "").strip().upper(),
+            "interval": str(interval or "5m"),
+        }
+        async with eng.connect() as conn:
+            res = await conn.execute(sql, params)
+            rows = res.all()
+
+        cmap: Dict[Tuple[Optional[date], datetime], Tuple[float, float, float, float]] = {}
+        for raw_exp, raw_ts, raw_o, raw_h, raw_l, raw_c, raw_src in rows:
+            try:
+                op = float(raw_o)
+                hi = float(raw_h)
+                lo = float(raw_l)
+                cl = float(raw_c)
+            except (TypeError, ValueError):
+                continue
+            if cl <= 0 or hi <= 0 or lo <= 0:
+                continue
+            dt = _parse_ist_timestamp(raw_ts)
+            if dt is None:
+                continue
+            exp_s = str(raw_exp or "").strip()[:10]
+            exp_d: Optional[date] = None
+            if exp_s:
+                try:
+                    exp_d = date.fromisoformat(exp_s)
+                except ValueError:
+                    exp_d = None
+            ohlc = (op, hi, lo, cl)
+            if exp_d is not None:
+                cmap[(exp_d, dt)] = ohlc
+            fb_key = (None, dt)
+            if fb_key not in cmap or str(raw_src or "") == "SHOONYA_TPSERIES":
+                cmap[fb_key] = ohlc
+        return cmap
+
+    def load_contract_day(
+        self,
+        index_name: str,
+        session_date: date,
+        strike: int,
+        option_type: str,
+        interval: str = "5m",
+    ) -> Dict[Tuple[Optional[date], datetime], Tuple[float, float, float, float]]:
+        """Load one (index, session_date, strike, side) 5m slice from DB."""
+        if self._loop is None:
+            return {}
+        fut = asyncio.run_coroutine_threadsafe(
+            self._load_contract_day_async(index_name, session_date, strike, option_type, interval=interval),
+            self._loop,
+        )
+        try:
+            return fut.result(timeout=15.0)
+        except Exception as exc:
+            fut.cancel()
+            logger.warning("Failed loading contract-day option candles: %s", exc)
+            return {}
+
+    def create_lazy_lookup(
+        self,
+        start_date: Optional[date],
+        end_date: Optional[date],
+        indices: Sequence[str],
+        interval: str = "5m",
+        max_contracts: int = 256,
+    ) -> LazyOptionCandleLookup:
+        """Create a memory-bounded lazy lookup for backtests."""
+        if self._loop is None:
+            return LazyOptionCandleLookup(self, set(), interval=interval, max_contracts=max_contracts)
+        fut = asyncio.run_coroutine_threadsafe(
+            self._load_available_days_async(start_date, end_date, indices, interval=interval),
+            self._loop,
+        )
+        try:
+            available_days = fut.result(timeout=15.0)
+        except Exception as exc:
+            fut.cancel()
+            logger.warning("Failed loading available option candle days: %s", exc)
+            available_days = set()
+        return LazyOptionCandleLookup(
+            self,
+            available_days,
+            interval=interval,
+            max_contracts=max_contracts,
+        )
+
     async def _load_lookup_async(
         self,
         start_date: Optional[date],
         end_date: Optional[date],
         indices: Sequence[str],
         interval: str = "5m",
+        max_rows: int = 80000,
     ) -> Dict[Tuple[Any, ...], Tuple[float, float, float, float]]:
         await self._ensure_tables_async()
         eng = self._ensure_engine()
@@ -418,7 +646,7 @@ class OptionCandleStore:
         if not norm_indices:
             return {}
         where_parts = ["interval = :interval", "close > 0"]
-        params: Dict[str, Any] = {"interval": str(interval or "5m")}
+        params: Dict[str, Any] = {"interval": str(interval or "5m"), "max_rows": max(1, int(max_rows))}
         idx_placeholders = []
         for pos_i, idx_name in enumerate(norm_indices):
             pname = f"idx_{pos_i}"
@@ -439,30 +667,31 @@ class OptionCandleStore:
             FROM option_candles
             WHERE {' AND '.join(where_parts)}
             ORDER BY session_date ASC, bar_ts ASC
+            LIMIT :max_rows
             """
         )
         async with eng.connect() as conn:
             res = await conn.execute(sql, params)
-            rows = res.mappings().all()
+            rows = res.all()
 
         lookup: Dict[Tuple[Any, ...], Tuple[float, float, float, float]] = {}
-        for row in rows:
-            idx = str(row["index_name"] or "").strip().upper()
-            opt_t = str(row["option_type"] or "").strip().upper()
+        for raw_idx, raw_exp, raw_stk, raw_opt, raw_ts, raw_o, raw_h, raw_l, raw_c, raw_src in rows:
+            idx = str(raw_idx or "").strip().upper()
+            opt_t = str(raw_opt or "").strip().upper()
             try:
-                stk = int(row["strike"])
-                op = float(row["open"])
-                hi = float(row["high"])
-                lo = float(row["low"])
-                cl = float(row["close"])
+                stk = int(raw_stk)
+                op = float(raw_o)
+                hi = float(raw_h)
+                lo = float(raw_l)
+                cl = float(raw_c)
             except (TypeError, ValueError):
                 continue
             if cl <= 0 or hi <= 0 or lo <= 0:
                 continue
-            dt = _parse_ist_timestamp(row["bar_ts"])
+            dt = _parse_ist_timestamp(raw_ts)
             if dt is None:
                 continue
-            exp_s = str(row["expiry"] or "").strip()[:10]
+            exp_s = str(raw_exp or "").strip()[:10]
             exp_d: Optional[date] = None
             if exp_s:
                 try:
@@ -474,7 +703,7 @@ class OptionCandleStore:
                 lookup[(idx, exp_d, stk, opt_t, dt)] = ohlc
             # Nearest/fallback match when CSV source lacked explicit expiry
             fb_key = (idx, None, stk, opt_t, dt)
-            if fb_key not in lookup or str(row["source"] or "") == "SHOONYA_TPSERIES":
+            if fb_key not in lookup or str(raw_src or "") == "SHOONYA_TPSERIES":
                 lookup[fb_key] = ohlc
         return lookup
 
@@ -484,17 +713,19 @@ class OptionCandleStore:
         end_date: Optional[date],
         indices: Sequence[str],
         interval: str = "5m",
+        max_rows: int = 80000,
     ) -> Dict[Tuple[Any, ...], Tuple[float, float, float, float]]:
         """Load {(idx, expiry_or_None, strike, side, bar_ts_ist): (o, h, l, c)} from DB."""
         if self._loop is None:
             return {}
+        fut = asyncio.run_coroutine_threadsafe(
+            self._load_lookup_async(start_date, end_date, indices, interval=interval, max_rows=max_rows),
+            self._loop,
+        )
         try:
-            fut = asyncio.run_coroutine_threadsafe(
-                self._load_lookup_async(start_date, end_date, indices, interval=interval),
-                self._loop,
-            )
             return fut.result(timeout=30.0)
         except Exception as exc:
+            fut.cancel()
             logger.warning("Failed loading real option candles lookup: %s", exc)
             return {}
 
