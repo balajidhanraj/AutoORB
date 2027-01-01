@@ -546,9 +546,9 @@ def test_nf_bnf_30m_max4_global_single_order_defaults(tmp_path: Path) -> None:
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
     assert prod_settings.use_weekday_schedule is True
-    assert prod_settings.nifty_itm_offset == 200
-    assert prod_settings.banknifty_itm_offset == 300
-    assert prod_settings.sensex_itm_offset == 300
+    assert prod_settings.nifty_itm_offset == 100
+    assert prod_settings.banknifty_itm_offset == 200
+    assert prod_settings.sensex_itm_offset == 200
     assert prod_settings.roll_0dte_to_next_expiry is True
     assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.use_supertrend_filter is True
@@ -2675,9 +2675,9 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
     assert prod_settings.enable_banknifty_trading is True
     assert prod_settings.enable_sensex_trading is True
     assert prod_settings.use_weekday_schedule is True
-    assert prod_settings.nifty_itm_offset == 200
-    assert prod_settings.banknifty_itm_offset == 300
-    assert prod_settings.sensex_itm_offset == 300
+    assert prod_settings.nifty_itm_offset == 100
+    assert prod_settings.banknifty_itm_offset == 200
+    assert prod_settings.sensex_itm_offset == 200
     assert prod_settings.roll_0dte_to_next_expiry is True
     assert prod_settings.combined_profit_lock_enabled is False
     assert prod_settings.capital == 100000.0
@@ -2805,7 +2805,7 @@ def test_nifty_04011_st_default_live_parity(tmp_path: Path) -> None:
 
     pos = rm.execute_entry(sig, option_ltp=150.0)
     assert pos is not None
-    assert pos.contract.strike == 23900  # spot 24105 -> ATM 24100 -> ITM-200 = 23900 CE
+    assert pos.contract.strike == 24000  # spot 24105 -> ATM 24100 -> ITM-100 = 24000 CE
     assert pos.initial_qty == 130
     assert pos.entry_avg_price == 151.0
     assert pos.sl_trigger_price == round(151.0 - round(10000.0 / 130, 1), 1)
@@ -4143,16 +4143,16 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
     assert pos.contract.strike == 25800
     assert pos.contract.expiry == date(2026, 12, 22)
 
-    # Disabling atm_on_0dte_roll restores ITM-200 (25600) on 0-DTE Dec 15 roll
+    # Disabling atm_on_0dte_roll restores ITM-100 (25700) on 0-DTE Dec 15 roll
     prod_settings.atm_on_0dte_roll = False
     rm_itm = RiskManager(prod_settings, client, mapper)
     pos_itm_0dte = rm_itm.execute_entry(sig_nf, lots=1, option_ltp=275.0)
     assert pos_itm_0dte is not None
-    assert pos_itm_0dte.contract.strike == 25600
+    assert pos_itm_0dte.contract.strike == 25700
     assert pos_itm_0dte.contract.expiry == date(2026, 12, 22)
     prod_settings.atm_on_0dte_roll = True
 
-    # Non-0-DTE day (Wed Dec 16) still uses ITM-200 (25600) even with atm_on_0dte_roll=True
+    # Non-0-DTE day (Wed Dec 16) still uses ITM-100 (25700) even with atm_on_0dte_roll=True
     sig_nf_non0 = ORBSignal(
         index_name="NIFTY",
         signal_type="CE",
@@ -4165,11 +4165,11 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         india_vix=14.5,
         strategy_mode="NIFTY_04011_ST",
     )
-    assert mapper.get_effective_itm_offset("NIFTY", ref_date=date(2026, 12, 16)) == 200
+    assert mapper.get_effective_itm_offset("NIFTY", ref_date=date(2026, 12, 16)) == 100
     rm_non0 = RiskManager(prod_settings, client, mapper)
     pos_non0 = rm_non0.execute_entry(sig_nf_non0, lots=1, option_ltp=275.0)
     assert pos_non0 is not None
-    assert pos_non0.contract.strike == 25600
+    assert pos_non0.contract.strike == 25700
     assert pos_non0.contract.expiry == date(2026, 12, 22)
 
     assert rm.is_index_scheduled_today("NIFTY", check_time=_ist_dt(2026, 12, 15, 9, 30, 0)) is True
@@ -4224,9 +4224,9 @@ def test_itm_strike_offset_and_0dte_next_expiry_roll(tmp_path: Path, monkeypatch
         assert g.status_code == 200
         cfg = g.json()["strategy_config"]
         assert cfg["use_weekday_schedule"] is True
-        assert cfg["nifty_itm_offset"] == 200
-        assert cfg["banknifty_itm_offset"] == 300
-        assert cfg["sensex_itm_offset"] == 300
+        assert cfg["nifty_itm_offset"] == 100
+        assert cfg["banknifty_itm_offset"] == 200
+        assert cfg["sensex_itm_offset"] == 200
         assert cfg["roll_0dte_to_next_expiry"] is True
         assert cfg["atm_on_0dte_roll"] is True
 

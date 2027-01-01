@@ -2061,9 +2061,9 @@
         setV('ms-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
         setV('ms-nf-prem', cfg.nifty_target_premium ?? 0);
         setV('ms-bnf-prem', cfg.banknifty_target_premium ?? 0);
-        setV('ms-nf-itm', cfg.nifty_itm_offset ?? 200);
-        setV('ms-bnf-itm', cfg.banknifty_itm_offset ?? 300);
-        setV('ms-sx-itm', cfg.sensex_itm_offset ?? 300);
+        setV('ms-nf-itm', cfg.nifty_itm_offset ?? 100);
+        setV('ms-bnf-itm', cfg.banknifty_itm_offset ?? 200);
+        setV('ms-sx-itm', cfg.sensex_itm_offset ?? 200);
         setC('ms-roll-0dte', cfg.roll_0dte_to_next_expiry !== false);
         setV('ms-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('ms-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
@@ -2100,9 +2100,9 @@
             supertrend_multiplier: 4.0,
             nifty_target_premium: 0,
             banknifty_target_premium: 0,
-            nifty_itm_offset: 200,
-            banknifty_itm_offset: 300,
-            sensex_itm_offset: 300,
+            nifty_itm_offset: 100,
+            banknifty_itm_offset: 200,
+            sensex_itm_offset: 200,
             roll_0dte_to_next_expiry: true,
             tuesday_expiry_boost: false,
             max_weekly_losses: 0,

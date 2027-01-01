@@ -696,9 +696,9 @@ def create_app(orchestrator: Any) -> FastAPI:
                     else False
                 )
             )
-            nf_itm_val = max(0, int(pick("nifty_itm_offset", 200)))
-            bnf_itm_val = max(0, int(pick("banknifty_itm_offset", 300)))
-            sx_itm_val = max(0, int(pick("sensex_itm_offset", 300)))
+            nf_itm_val = max(0, int(pick("nifty_itm_offset", 100)))
+            bnf_itm_val = max(0, int(pick("banknifty_itm_offset", 200)))
+            sx_itm_val = max(0, int(pick("sensex_itm_offset", 200)))
             roll_0dte_val = bool(pick("roll_0dte_to_next_expiry", True))
             atm_0dte_val = bool(pick("atm_on_0dte_roll", True))
             eff_wd_map = (

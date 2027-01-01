@@ -371,9 +371,9 @@ class AppSettings(BaseModel):
     nifty_target_premium: float = Field(default=0.0)
     banknifty_target_premium: float = Field(default=0.0)
     sensex_target_premium: float = Field(default=0.0)
-    nifty_itm_offset: int = Field(default=200)
-    banknifty_itm_offset: int = Field(default=300)
-    sensex_itm_offset: int = Field(default=300)
+    nifty_itm_offset: int = Field(default=100)
+    banknifty_itm_offset: int = Field(default=200)
+    sensex_itm_offset: int = Field(default=200)
     roll_0dte_to_next_expiry: bool = Field(default=True)
     atm_on_0dte_roll: bool = Field(default=True)
     tuesday_expiry_boost: bool = Field(default=False)
@@ -562,9 +562,9 @@ def load_settings(env_path: str | Path | None = None) -> AppSettings:
         nifty_target_premium=float(os.getenv("NIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         banknifty_target_premium=float(os.getenv("BANKNIFTY_TARGET_PREMIUM", "0.0") or 0.0),
         sensex_target_premium=float(os.getenv("SENSEX_TARGET_PREMIUM", "0.0") or 0.0),
-        nifty_itm_offset=int(os.getenv("NIFTY_ITM_OFFSET", "200") or 200),
-        banknifty_itm_offset=int(os.getenv("BANKNIFTY_ITM_OFFSET", "300") or 300),
-        sensex_itm_offset=int(os.getenv("SENSEX_ITM_OFFSET", "300") or 300),
+        nifty_itm_offset=int(os.getenv("NIFTY_ITM_OFFSET", "100") or 100),
+        banknifty_itm_offset=int(os.getenv("BANKNIFTY_ITM_OFFSET", "200") or 200),
+        sensex_itm_offset=int(os.getenv("SENSEX_ITM_OFFSET", "200") or 200),
         roll_0dte_to_next_expiry=_parse_bool(os.getenv("ROLL_0DTE_TO_NEXT_EXPIRY"), default=True),
         atm_on_0dte_roll=_parse_bool(os.getenv("ATM_ON_0DTE_ROLL"), default=True),
         tuesday_expiry_boost=_parse_bool(os.getenv("TUESDAY_EXPIRY_BOOST"), default=False),

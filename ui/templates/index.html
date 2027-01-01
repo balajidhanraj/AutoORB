@@ -1216,9 +1216,9 @@
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NF Stop ATR Mult</label><input id="cfg-nf-stop" type="number" step="0.1" min="0.1" max="3" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">NIFTY Target Prem (₹)</label><input id="cfg-nf-prem" type="number" step="10" min="0" max="2000" placeholder="0=ATM" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF Target Prem (₹)</label><input id="cfg-bnf-prem" type="number" step="25" min="0" max="5000" placeholder="600 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">NF ITM Offset (pts)</label><input id="cfg-nf-itm" type="number" step="50" min="0" max="1000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF ITM Offset (pts)</label><input id="cfg-bnf-itm" type="number" step="100" min="0" max="2000" placeholder="300 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
-            <div><label class="font-label-caps text-on-surface-variant block mb-1">SX ITM Offset (pts)</label><input id="cfg-sx-itm" type="number" step="100" min="0" max="2000" placeholder="300 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">NF ITM Offset (pts)</label><input id="cfg-nf-itm" type="number" step="50" min="0" max="1000" placeholder="100 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">BNF ITM Offset (pts)</label><input id="cfg-bnf-itm" type="number" step="100" min="0" max="2000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
+            <div><label class="font-label-caps text-on-surface-variant block mb-1">SX ITM Offset (pts)</label><input id="cfg-sx-itm" type="number" step="100" min="0" max="2000" placeholder="200 (0=ATM)" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">09:15 Band %</label><input id="cfg-04011-pct" type="number" step="0.0001" min="0.1" max="2.0" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">0.4011 Max/Day</label><input id="cfg-04011-max" type="number" min="1" max="5" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
             <div><label class="font-label-caps text-on-surface-variant block mb-1">BE After IST</label><input id="cfg-04011-be-after" type="time" class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/50 font-data-mono-sm text-on-surface"/></div>
@@ -3398,9 +3398,9 @@
         setV('cfg-nf-stop', cfg.nifty_htf_stop_atr_mult ?? 0.5);
         setV('cfg-nf-prem', cfg.nifty_target_premium ?? 0);
         setV('cfg-bnf-prem', cfg.banknifty_target_premium ?? 0);
-        setV('cfg-nf-itm', cfg.nifty_itm_offset ?? 200);
-        setV('cfg-bnf-itm', cfg.banknifty_itm_offset ?? 300);
-        setV('cfg-sx-itm', cfg.sensex_itm_offset ?? 300);
+        setV('cfg-nf-itm', cfg.nifty_itm_offset ?? 100);
+        setV('cfg-bnf-itm', cfg.banknifty_itm_offset ?? 200);
+        setV('cfg-sx-itm', cfg.sensex_itm_offset ?? 200);
         setC('cfg-roll-0dte', cfg.roll_0dte_to_next_expiry !== false);
         setV('cfg-04011-pct', cfg.nifty_04011_pct ?? 0.4011);
         setV('cfg-04011-max', cfg.nifty_04011_max_trades_per_day ?? 1);
@@ -3439,9 +3439,9 @@
             tuesday_expiry_boost: false,
             nifty_target_premium: 0,
             banknifty_target_premium: 0,
-            nifty_itm_offset: 200,
-            banknifty_itm_offset: 300,
-            sensex_itm_offset: 300,
+            nifty_itm_offset: 100,
+            banknifty_itm_offset: 200,
+            sensex_itm_offset: 200,
             roll_0dte_to_next_expiry: true,
             max_weekly_losses: 0,
             nifty_04011_pct: 0.4011,
